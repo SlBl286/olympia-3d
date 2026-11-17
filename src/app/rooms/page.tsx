@@ -1,48 +1,208 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
+import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
-import { Plus, Search, Flame, Award, Play, Trash2, Bot } from "lucide-react";
+import {
+  Plus,
+  Search,
+  Play,
+  Trash2,
+  Bot,
+  Users,
+  Globe,
+  Lock,
+  LogIn,
+  Loader2,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
+
+interface QuizItem {
+  id: string;
+  userId?: string | null;
+  title: string;
+  topic: string;
+  format: "STANDARD" | "OLYMPIA";
+  difficulty?: string;
+  timePerQuestion?: number;
+  isPublic: boolean;
+  questions: any[];
+  cnvData?: any;
+  createdAt?: string;
+}
 
 export default function RoomsPage() {
   const router = useRouter();
-  const rooms = useRoomStore((s) => s.rooms);
-  const deleteRoom = useRoomStore((s) => s.deleteRoom);
-  const getRoomByCode = useRoomStore((s) => s.getRoomByCode);
+  const user = useAuthStore((s) => s.user);
+  const guestName = useAuthStore((s) => s.guestName);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
 
+  const localRooms = useRoomStore((s) => s.rooms);
+  const deleteRoomLocal = useRoomStore((s) => s.deleteRoom);
+  const getRoomByCodeLocal = useRoomStore((s) => s.getRoomByCode);
+
+  const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [pinCode, setPinCode] = useState("");
+  const [isJoiningPin, setIsJoiningPin] = useState(false);
   const [filterFormat, setFilterFormat] = useState<string>("ALL");
+  const [filterVisibility, setFilterVisibility] = useState<"ALL" | "PUBLIC" | "PRIVATE">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [showAIModal, setShowAIModal] = useState(false);
+  const [hostingQuizId, setHostingQuizId] = useState<string | null>(null);
 
-  const filteredRooms = rooms.filter((r) => {
-    const matchesFormat = filterFormat === "ALL" || r.format === filterFormat;
-    const matchesSearch =
-      r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.topic.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.code.includes(searchQuery);
-    return matchesFormat && matchesSearch;
-  });
-
-  const handleJoinByPin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pinCode.trim()) return;
-
-    sound.playClick();
-    const found = getRoomByCode(pinCode.trim());
-    if (found) {
-      sound.playCorrect();
-      router.push(`/room/${found.id}`);
-    } else {
-      sound.playWrong();
-      alert("Mã PIN không tồn tại!");
+  // Fetch quizzes from PostgreSQL database
+  const loadQuizzes = async () => {
+    setIsLoading(true);
+    try {
+      const url = user?.id ? `/api/quizzes?userId=${user.id}` : "/api/quizzes";
+      const res = await fetch(url);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setQuizzes(data.data);
+      } else {
+        // Fallback to local default rooms mapped to QuizItem
+        setQuizzes(
+          localRooms.map((r) => ({
+            id: r.id,
+            title: r.title,
+            topic: r.topic,
+            format: r.format,
+            difficulty: r.difficulty,
+            timePerQuestion: r.timePerQuestion,
+            isPublic: true,
+            questions: r.questions,
+            cnvData: r.cnvData,
+          }))
+        );
+      }
+    } catch {
+      setQuizzes(
+        localRooms.map((r) => ({
+          id: r.id,
+          title: r.title,
+          topic: r.topic,
+          format: r.format,
+          difficulty: r.difficulty,
+          timePerQuestion: r.timePerQuestion,
+          isPublic: true,
+          questions: r.questions,
+          cnvData: r.cnvData,
+        }))
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadQuizzes();
+  }, [user?.id]);
+
+  // Join via 6-digit PIN code
+  const handleJoinByPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPin = pinCode.trim();
+    if (!cleanPin) return;
+
+    sound.playClick();
+    setIsJoiningPin(true);
+
+    try {
+      // 1. Try finding live room from PostgreSQL
+      const res = await fetch(`/api/rooms?code=${cleanPin}`);
+      const data = await res.json();
+
+      if (data.success && data.data) {
+        sound.playCorrect();
+        // Send JOIN event so player appears in live lobby
+        await fetch("/api/rooms", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "JOIN",
+            roomId: data.data.id,
+            player: {
+              id: user?.id || `guest-${Date.now()}`,
+              name: user?.username || guestName || "Thí sinh mới",
+              avatar: user?.avatar || "⚡",
+            },
+          }),
+        }).catch(() => {});
+
+        router.push(`/room/${data.data.id}`);
+        return;
+      }
+
+      // 2. Check local room store
+      const localFound = getRoomByCodeLocal(cleanPin);
+      if (localFound) {
+        sound.playCorrect();
+        router.push(`/room/${localFound.id}`);
+        return;
+      }
+
+      sound.playWrong();
+      alert("Mã PIN không tồn tại hoặc phòng đã đóng!");
+    } catch {
+      sound.playWrong();
+      alert("Lỗi khi kiểm tra mã PIN.");
+    } finally {
+      setIsJoiningPin(false);
+    }
+  };
+
+  // Host a live room lobby for a quiz
+  const handleHostLobby = async (quiz: QuizItem) => {
+    sound.playClick();
+    setHostingQuizId(quiz.id);
+
+    try {
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quizId: quiz.id,
+          hostId: user?.id || `host-${Date.now()}`,
+          hostName: user?.username || guestName || "Chủ phòng",
+          title: quiz.title,
+          topic: quiz.topic,
+          format: quiz.format,
+          isPublic: quiz.isPublic,
+          questions: quiz.questions,
+          cnvData: quiz.cnvData,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.data?.id) {
+        sound.playCorrect();
+        router.push(`/room/${data.data.id}`);
+      } else {
+        router.push(`/room/${quiz.id}`);
+      }
+    } catch {
+      router.push(`/room/${quiz.id}`);
+    } finally {
+      setHostingQuizId(null);
+    }
+  };
+
+  const filteredQuizzes = quizzes.filter((q) => {
+    const matchesFormat = filterFormat === "ALL" || q.format === filterFormat;
+    const matchesVisibility =
+      filterVisibility === "ALL" ||
+      (filterVisibility === "PUBLIC" && q.isPublic) ||
+      (filterVisibility === "PRIVATE" && !q.isPublic);
+    const matchesSearch =
+      q.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      q.topic.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesFormat && matchesVisibility && matchesSearch;
+  });
 
   return (
     <div className="flex-1 bg-[#FDFBF7] py-8 px-4">
@@ -51,9 +211,11 @@ export default function RoomsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-black pb-5">
           <div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              PHÒNG THI
+              BỘ ĐỀ & PHÒNG THI
             </h1>
-            <p className="text-xs text-slate-500 font-medium">Chọn phòng hoặc nhập mã PIN để vào thi.</p>
+            <p className="text-xs text-slate-500 font-medium">
+              Chọn bộ đề công khai hoặc tạo phòng riêng tư để mời bạn bè.
+            </p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -79,7 +241,7 @@ export default function RoomsPage() {
 
         {/* Enter PIN Row */}
         <div className="bg-[#FFA39E]/30 p-4 rounded-3xl border-2 border-black shadow-[3px_3px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="text-xs font-black text-black">Vào phòng bằng mã PIN:</span>
+          <span className="text-xs font-black text-black">Vào phòng bằng mã Game PIN:</span>
           <form onSubmit={handleJoinByPin} className="flex items-center gap-2 w-full sm:w-auto">
             <input
               type="text"
@@ -91,16 +253,18 @@ export default function RoomsPage() {
             />
             <button
               type="submit"
-              className="px-5 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+              disabled={isJoiningPin}
+              className="px-5 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-60"
             >
-              Vào
+              {isJoiningPin ? "..." : "Vào"}
             </button>
           </form>
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+        {/* Filters Bar */}
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Format Tabs */}
             {[
               { id: "ALL", label: "Tất cả" },
               { id: "STANDARD", label: "Trắc nghiệm" },
@@ -113,7 +277,7 @@ export default function RoomsPage() {
                   setFilterFormat(tab.id);
                 }}
                 className={cn(
-                  "px-3.5 py-1.5 rounded-full text-xs font-black border-2 border-black transition-all",
+                  "px-3 py-1.5 rounded-full text-xs font-black border-2 border-black transition-all",
                   filterFormat === tab.id
                     ? "bg-[#FFB74D] text-black shadow-[2px_2px_0px_#000]"
                     : "bg-white text-slate-700 hover:bg-slate-100"
@@ -122,88 +286,223 @@ export default function RoomsPage() {
                 {tab.label}
               </button>
             ))}
+
+            <span className="text-slate-300 font-bold hidden sm:inline">|</span>
+
+            {/* Visibility Tabs */}
+            <button
+              onClick={() => {
+                sound.playClick();
+                setFilterVisibility("ALL");
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-xs font-black border-2 border-black transition-all",
+                filterVisibility === "ALL"
+                  ? "bg-[#C7F284] text-black shadow-[2px_2px_0px_#000]"
+                  : "bg-white text-slate-700 hover:bg-slate-100"
+              )}
+            >
+              Tất cả quyền
+            </button>
+
+            <button
+              onClick={() => {
+                sound.playClick();
+                setFilterVisibility("PUBLIC");
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-xs font-black border-2 border-black transition-all flex items-center gap-1",
+                filterVisibility === "PUBLIC"
+                  ? "bg-[#C7F284] text-black shadow-[2px_2px_0px_#000]"
+                  : "bg-white text-slate-700 hover:bg-slate-100"
+              )}
+            >
+              <Globe className="w-3 h-3" /> Công khai
+            </button>
+
+            <button
+              onClick={() => {
+                sound.playClick();
+                if (!user) {
+                  openAuthModal("LOGIN");
+                  return;
+                }
+                setFilterVisibility("PRIVATE");
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-full text-xs font-black border-2 border-black transition-all flex items-center gap-1",
+                filterVisibility === "PRIVATE"
+                  ? "bg-[#FFA39E] text-black shadow-[2px_2px_0px_#000]"
+                  : "bg-white text-slate-700 hover:bg-slate-100"
+              )}
+            >
+              <Lock className="w-3 h-3" /> Bộ đề của tôi {!user && "(🔒)"}
+            </button>
           </div>
 
+          {/* Search box */}
           <div className="relative w-full sm:w-60">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm phòng..."
+              placeholder="Tìm kiếm bộ đề..."
               className="w-full pl-8 pr-3 py-1.5 rounded-full bg-white border-2 border-black text-xs font-bold focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Rooms Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredRooms.map((room) => {
-            const isStandard = room.format === "STANDARD";
-
-            return (
-              <div
-                key={room.id}
-                className="bg-white rounded-3xl p-5 border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-col justify-between gap-4"
+        {/* Quizzes Grid */}
+        {isLoading ? (
+          <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
+            <Loader2 className="w-6 h-6 animate-spin text-black" />
+            <span className="text-xs font-bold">Đang tải bộ đề từ máy chủ...</span>
+          </div>
+        ) : filteredQuizzes.length === 0 ? (
+          <div className="bg-white p-8 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] text-center flex flex-col items-center gap-3">
+            <span className="text-3xl">📂</span>
+            <h3 className="text-sm font-black text-slate-900">Chưa có bộ đề nào phù hợp</h3>
+            <p className="text-xs text-slate-500 max-w-sm">
+              {filterVisibility === "PRIVATE" && !user
+                ? "Đăng nhập để xem và lưu các bộ đề riêng tư của bạn."
+                : "Hãy tạo bộ đề mới hoặc sử dụng tính năng tạo đề bằng AI."}
+            </p>
+            {filterVisibility === "PRIVATE" && !user ? (
+              <button
+                onClick={() => openAuthModal("LOGIN")}
+                className="px-5 py-2 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-1.5"
               >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span
-                      className={cn(
-                        "text-[10px] font-black uppercase px-2 py-0.5 rounded-full border border-black",
-                        isStandard ? "bg-[#FF8E8E] text-black" : "bg-[#FFB74D] text-black"
-                      )}
-                    >
-                      {isStandard ? "Trắc nghiệm" : "Olympia"}
-                    </span>
-                    <span className="text-[11px] font-mono font-black text-slate-500">
-                      PIN: {room.code}
-                    </span>
+                <LogIn className="w-3.5 h-3.5" /> Đăng nhập ngay
+              </button>
+            ) : (
+              <Link
+                href="/rooms/create"
+                className="px-5 py-2 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tạo bộ đề ngay
+              </Link>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredQuizzes.map((quiz) => {
+              const isStandard = quiz.format === "STANDARD";
+              const isHostingThis = hostingQuizId === quiz.id;
+
+              return (
+                <div
+                  key={quiz.id}
+                  className="bg-white rounded-3xl p-5 border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    {/* Tags */}
+                    <div className="flex items-center justify-between mb-2 gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "text-[10px] font-black uppercase px-2 py-0.5 rounded-full border border-black",
+                            isStandard ? "bg-[#FF8E8E] text-black" : "bg-[#FFB74D] text-black"
+                          )}
+                        >
+                          {isStandard ? "Trắc nghiệm" : "Olympia"}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-[10px] font-black uppercase px-2 py-0.5 rounded-full border border-black flex items-center gap-1",
+                            quiz.isPublic
+                              ? "bg-slate-100 text-slate-700"
+                              : "bg-[#FFA39E] text-black"
+                          )}
+                        >
+                          {quiz.isPublic ? (
+                            <>
+                              <Globe className="w-2.5 h-2.5" /> Công khai
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-2.5 h-2.5" /> Riêng tư
+                            </>
+                          )}
+                        </span>
+                      </div>
+
+                      <span className="text-[11px] font-mono font-bold text-slate-400">
+                        {quiz.questions?.length || 0} câu
+                      </span>
+                    </div>
+
+                    <h3 className="text-sm font-black text-slate-900 leading-snug mb-1">
+                      {quiz.title}
+                    </h3>
+                    <p className="text-xs text-slate-500 line-clamp-1 mb-2">{quiz.topic}</p>
+
+                    <div className="text-[11px] font-bold text-slate-400 flex items-center gap-2">
+                      <span>{quiz.timePerQuestion || 20}s/câu</span>
+                      <span>•</span>
+                      <span>{quiz.difficulty || "Trung bình"}</span>
+                    </div>
                   </div>
 
-                  <h3 className="text-sm font-black text-slate-900 leading-snug mb-1">
-                    {room.title}
-                  </h3>
-                  <p className="text-xs text-slate-500 line-clamp-1 mb-2">{room.topic}</p>
-
-                  <div className="text-[11px] font-bold text-slate-400 flex items-center gap-2">
-                    <span>{room.questions.length} câu</span>
-                    <span>•</span>
-                    <span>{room.timePerQuestion}s/câu</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                  <button
-                    onClick={() => {
-                      if (confirm("Xóa phòng thi này?")) {
-                        sound.playClick();
-                        deleteRoom(room.id);
-                      }
-                    }}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                    title="Xóa"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-
-                  <Link
-                    href={`/room/${room.id}`}
-                    onClick={() => sound.playClick()}
-                    className={cn(
-                      "px-4 py-1.5 rounded-full font-black text-xs border-2 border-black text-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1",
-                      isStandard ? "bg-[#C7F284]" : "bg-[#FFB74D]"
+                  {/* Action Buttons: Host Lobby vs Play Solo */}
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                    {/* Delete if owned by user */}
+                    {quiz.userId === user?.id && (
+                      <button
+                        onClick={() => {
+                          if (confirm("Xóa bộ đề này khỏi tài khoản?")) {
+                            sound.playClick();
+                            deleteRoomLocal(quiz.id);
+                            setQuizzes(quizzes.filter((q) => q.id !== quiz.id));
+                          }
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                        title="Xóa bộ đề"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
-                  >
-                    <Play className="w-3 h-3" /> Vào thi
-                  </Link>
-                </div>
-              </div>
-            );
-          })}
-        </div>
 
-        <AIGeneratorModal isOpen={showAIModal} onClose={() => setShowAIModal(false)} />
+                    <div className="flex items-center gap-2 ml-auto">
+                      {/* Host Lobby Button (Quiz.com style: Mở phòng chờ để mời mọi người rồi ấn bắt đầu!) */}
+                      <button
+                        onClick={() => handleHostLobby(quiz)}
+                        disabled={isHostingThis}
+                        className="px-3.5 py-1.5 rounded-full bg-[#183A37] text-white font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1 disabled:opacity-60"
+                        title="Tạo phòng chờ để chia sẻ PIN và mời người chơi"
+                      >
+                        {isHostingThis ? (
+                          <Loader2 className="w-3 h-3 animate-spin text-[#FFB74D]" />
+                        ) : (
+                          <Users className="w-3 h-3 text-[#FFB74D]" />
+                        )}
+                        <span>Mở phòng</span>
+                      </button>
+
+                      {/* Solo / Direct Play */}
+                      <Link
+                        href={`/room/${quiz.id}`}
+                        onClick={() => sound.playClick()}
+                        className={cn(
+                          "px-3.5 py-1.5 rounded-full font-black text-xs border-2 border-black text-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1",
+                          isStandard ? "bg-[#C7F284]" : "bg-[#FFB74D]"
+                        )}
+                      >
+                        <Play className="w-3 h-3" /> Chơi
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <AIGeneratorModal
+          isOpen={showAIModal}
+          onClose={() => setShowAIModal(false)}
+          onRoomCreated={() => loadQuizzes()}
+        />
       </div>
     </div>
   );

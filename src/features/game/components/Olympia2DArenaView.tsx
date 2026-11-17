@@ -9,7 +9,7 @@ import { KhoiDongRoundView } from "@/features/game/components/KhoiDongRoundView"
 import { VuotCNVRoundView } from "@/features/game/components/VuotCNVRoundView";
 import { TangTocRoundView } from "@/features/game/components/TangTocRoundView";
 import { VeDichRoundView } from "@/features/game/components/VeDichRoundView";
-import { Trophy, RotateCcw, Award, Sparkles, LogIn, CheckCircle2, ShieldAlert } from "lucide-react";
+import { Trophy, RotateCcw, CheckCircle2, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
@@ -26,7 +26,6 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
   const gameId = useGameStore((s) => s.gameId);
 
   const user = useAuthStore((s) => s.user);
-  const guestName = useAuthStore((s) => s.guestName);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
 
   const [savedStatus, setSavedStatus] = useState<{ saved: boolean; message: string } | null>(null);
@@ -64,7 +63,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
 
   return (
     <div className="w-full flex flex-col gap-4 pb-12">
-      {/* --- TOP 2D OLYMPIA HEADER BAR --- */}
+      {/* --- TOP HEADER BAR --- */}
       <div className="bg-[#FFFDF9] rounded-3xl border-[2.5px] border-black p-4 shadow-[3px_4px_0px_#000] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#FFB74D] border-2 border-black flex items-center justify-center text-xl shadow-[2px_2px_0px_#000]">
@@ -73,7 +72,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-black uppercase text-black bg-[#C7F284] px-2.5 py-0.5 rounded-full border border-black shadow-[1px_1px_0px_#000]">
-                Format Olympia 2D
+                Olympia
               </span>
               <span className="text-xs text-slate-400">•</span>
               <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
@@ -81,7 +80,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
               </h1>
             </div>
             <p className="text-xs text-slate-500 font-semibold">
-              Giao diện 2D trực quan • 4 Vòng thi chính thức • Chuẩn thể thức VTV
+              4 vòng: Khởi Động, VCNV, Tăng Tốc, Về Đích.
             </p>
           </div>
         </div>
@@ -89,7 +88,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              if (confirm("Làm mới trận đấu và đặt lại điểm số?")) {
+              if (confirm("Đặt lại điểm số trận đấu?")) {
                 resetGame();
                 setSavedStatus(null);
               }
@@ -104,7 +103,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
             onClick={() => sound.playClick()}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFB74D] text-black text-xs font-black border-2 border-black shadow-[2px_2px_0px_#000] transition-all"
           >
-            <Trophy className="w-3.5 h-3.5" /> Bảng Xếp Hạng
+            <Trophy className="w-3.5 h-3.5" /> Xếp hạng
           </Link>
         </div>
       </div>
@@ -112,7 +111,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
       {/* --- 4 ROUNDS TAB SELECTOR --- */}
       <RoundTabBar />
 
-      {/* --- 4 CONTESTANT 2D STATUS CARDS --- */}
+      {/* --- 4 CONTESTANT STATUS CARDS --- */}
       <PlayerCardsBar />
 
       {/* --- ACTIVE ROUND VIEW --- */}
@@ -128,13 +127,13 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
             </div>
 
             <span className="text-xs font-black uppercase text-black bg-[#C7F284] px-3.5 py-1 rounded-full border-2 border-black shadow-[1px_1px_0px_#000] mb-2">
-              TRẬN ĐẤU HOÀN TẤT
+              KẾT QUẢ
             </span>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mb-2">
               QUÁN QUÂN: {champion?.name} ({champion?.score} ĐIỂM)
             </h2>
             <p className="text-xs text-slate-600 max-w-md mb-6">
-              Các nhà leo núi đã xuất sắc chinh phục đỉnh núi tri thức qua 4 vòng thi đầy kịch tính!
+              Chúc mừng các thí sinh đã hoàn thành 4 vòng thi!
             </p>
 
             {/* Save to Leaderboard Action & Status */}
@@ -144,7 +143,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
                   onClick={handleSaveToLeaderboard}
                   className="w-full py-3 rounded-full bg-[#C7F284] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center gap-2"
                 >
-                  <Trophy className="w-4 h-4" /> Lưu điểm Quán quân vào Bảng Xếp Hạng
+                  <Trophy className="w-4 h-4" /> Lưu điểm vào Bảng Xếp Hạng
                 </button>
               ) : (
                 <div
@@ -176,15 +175,15 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Link
                 href="/game/result/match-2026-chungket"
-                className="px-6 py-3 rounded-full bg-[#FFB74D] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] hover:scale-105 transition-all"
+                className="px-6 py-2.5 rounded-full bg-[#FFB74D] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] hover:scale-105 transition-all"
               >
-                👑 Xem Chi Tiết Bục Vinh Danh & Thống Kê
+                👑 Xem bục vinh danh
               </Link>
               <Link
                 href="/leaderboard"
-                className="px-6 py-3 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] hover:scale-105 transition-all flex items-center gap-1.5"
+                className="px-6 py-2.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] hover:scale-105 transition-all flex items-center gap-1.5"
               >
-                <Trophy className="w-3.5 h-3.5" /> Xem Bảng Xếp Hạng Toàn Quốc
+                <Trophy className="w-3.5 h-3.5" /> Xem bảng xếp hạng
               </Link>
             </div>
           </div>

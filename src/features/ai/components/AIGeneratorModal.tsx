@@ -2,10 +2,21 @@
 
 import React, { useState } from "react";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
+import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { QuizFormat } from "@/features/rooms/types";
 import { Question, CNVData } from "@/features/questions/types";
 import { sound } from "@/lib/sound";
-import { Bot, Key, CheckCircle, Loader2, X, ArrowRight, Flame, Award } from "lucide-react";
+import {
+  Bot,
+  Key,
+  CheckCircle,
+  Loader2,
+  X,
+  ArrowRight,
+  Globe,
+  Lock,
+  LogIn,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 
@@ -21,18 +32,23 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   onRoomCreated,
 }) => {
   const router = useRouter();
-  const createRoom = useRoomStore((s) => s.createRoom);
+  const user = useAuthStore((s) => s.user);
+  const guestName = useAuthStore((s) => s.guestName);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+  const createRoomLocal = useRoomStore((s) => s.createRoom);
   const deepseekApiKey = useRoomStore((s) => s.deepseekApiKey);
   const setDeepseekApiKey = useRoomStore((s) => s.setDeepseekApiKey);
 
   const [topic, setTopic] = useState("");
   const [format, setFormat] = useState<QuizFormat>("STANDARD");
+  const [isPublic, setIsPublic] = useState<boolean>(true);
   const [questionCount, setQuestionCount] = useState(6);
   const [difficulty, setDifficulty] = useState<"Dễ" | "Trung bình" | "Khó" | "Chuyên sâu">("Trung bình");
   const [apiKeyInput, setApiKeyInput] = useState(deepseekApiKey);
   const [showKeyConfig, setShowKeyConfig] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [generatedQuestions, setGeneratedQuestions] = useState<Question[] | null>(null);
   const [generatedCnv, setGeneratedCnv] = useState<CNVData | undefined>(undefined);
@@ -43,6 +59,12 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     e.preventDefault();
     if (!topic.trim()) {
       alert("Vui lòng nhập chủ đề!");
+      return;
+    }
+
+    if (!isPublic && !user) {
+      alert("Bạn cần đăng nhập để tạo bộ đề Riêng tư!");
+      openAuthModal("LOGIN");
       return;
     }
 
@@ -83,25 +105,76 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     }
   };
 
-  const handleCreateRoomWithAI = () => {
+  const handleCreateRoomWithAI = async () => {
     if (!generatedQuestions || generatedQuestions.length === 0) return;
 
-    sound.playCorrect();
-    const newRoom = createRoom({
-      title: topic,
-      topic,
-      format,
-      difficulty,
-      questions: generatedQuestions,
-      cnvData: generatedCnv,
-      isAiGenerated: true,
-    });
+    sound.playClick();
+    setIsSavingRoom(true);
 
-    onClose();
-    if (onRoomCreated) {
-      onRoomCreated(newRoom.id);
-    } else {
-      router.push(`/room/${newRoom.id}`);
+    try {
+      // 1. Save quiz in PostgreSQL quizzes table
+      const quizRes = await fetch("/api/quizzes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: topic,
+          topic,
+          format,
+          difficulty,
+          timePerQuestion: format === "STANDARD" ? 20 : 15,
+          isPublic,
+          questions: generatedQuestions,
+          cnvData: generatedCnv,
+          userId: user?.id || null,
+        }),
+      });
+      const quizData = await quizRes.json();
+      const quizId = quizData.quizId || `quiz-${Date.now()}`;
+
+      // 2. Create Live Room lobby with PIN in PostgreSQL live_rooms
+      const roomRes = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quizId,
+          hostId: user?.id || `host-${Date.now()}`,
+          hostName: user?.username || guestName || "Chủ phòng",
+          title: topic,
+          topic,
+          format,
+          isPublic,
+          questions: generatedQuestions,
+          cnvData: generatedCnv,
+        }),
+      });
+      const roomData = await roomRes.json();
+
+      // Sync local Zustand
+      const localRoom = createRoomLocal({
+        title: topic,
+        topic,
+        format,
+        difficulty,
+        questions: generatedQuestions,
+        cnvData: generatedCnv,
+        isAiGenerated: true,
+      });
+
+      sound.playCorrect();
+      onClose();
+
+      const finalRoomId = roomData.success && roomData.data?.id ? roomData.data.id : localRoom.id;
+      if (onRoomCreated) {
+        onRoomCreated(finalRoomId);
+      } else {
+        router.push(`/room/${finalRoomId}`);
+      }
+    } catch (e) {
+      console.error(e);
+      onClose();
+      router.push("/rooms");
+    } finally {
+      setIsSavingRoom(false);
     }
   };
 
@@ -119,7 +192,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
             <Bot className="w-5 h-5 text-indigo-600" /> Tạo Đề Bằng AI
           </h3>
-          <p className="text-xs text-slate-500 font-medium">Nhập chủ đề để AI tự động soạn đề thi.</p>
+          <p className="text-xs text-slate-500 font-medium">
+            AI tự động soạn câu hỏi và tạo phòng chờ với mã Game PIN.
+          </p>
         </div>
 
         {/* API Key setting */}
@@ -175,7 +250,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               required
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder="VD: Lịch sử, AI, Toán học..."
+              placeholder="VD: Lịch sử, AI, Toán học, Địa lý..."
               className="w-full px-3.5 py-2 rounded-xl bg-white border-2 border-black text-xs font-bold focus:outline-none"
             />
           </div>
@@ -232,6 +307,51 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
             </div>
           </div>
 
+          {/* Access: Public vs Private */}
+          <div>
+            <label className="text-xs font-black text-slate-800 uppercase block mb-1">
+              Quyền riêng tư:
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setIsPublic(true);
+                }}
+                className={cn(
+                  "p-2 rounded-xl border-2 border-black text-left text-xs font-black flex items-center justify-between",
+                  isPublic ? "bg-[#C7F284] shadow-[1px_2px_0px_#000]" : "bg-white"
+                )}
+              >
+                <span className="flex items-center gap-1">
+                  <Globe className="w-3.5 h-3.5" /> Công khai
+                </span>
+                {isPublic && <CheckCircle className="w-3 h-3" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  if (!user) {
+                    openAuthModal("LOGIN");
+                  }
+                  setIsPublic(false);
+                }}
+                className={cn(
+                  "p-2 rounded-xl border-2 border-black text-left text-xs font-black flex items-center justify-between",
+                  !isPublic ? "bg-[#FFA39E] shadow-[1px_2px_0px_#000]" : "bg-white"
+                )}
+              >
+                <span className="flex items-center gap-1">
+                  <Lock className="w-3.5 h-3.5" /> Riêng tư {!user && "(🔒)"}
+                </span>
+                {!isPublic && <CheckCircle className="w-3 h-3" />}
+              </button>
+            </div>
+          </div>
+
           {/* Submit */}
           <button
             type="submit"
@@ -256,14 +376,23 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           </div>
         )}
 
-        {/* Generated Questions */}
+        {/* Generated Questions action */}
         {generatedQuestions && generatedQuestions.length > 0 && (
           <div className="flex flex-col gap-2 pt-2 border-t border-slate-200">
             <button
               onClick={handleCreateRoomWithAI}
-              className="w-full py-2.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5"
+              disabled={isSavingRoom}
+              className="w-full py-2.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              Mở phòng thi ngay <ArrowRight className="w-3.5 h-3.5" />
+              {isSavingRoom ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang chuẩn bị phòng...
+                </>
+              ) : (
+                <>
+                  Mở phòng chờ ngay <ArrowRight className="w-3.5 h-3.5" />
+                </>
+              )}
             </button>
           </div>
         )}

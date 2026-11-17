@@ -14,11 +14,11 @@ interface RoundTab {
 }
 
 const ROUNDS: RoundTab[] = [
-  { id: "KHOI_DONG", label: "Khởi Động", sublabel: "Tốc độ 10s", icon: Zap },
-  { id: "VUOT_CNV", label: "Vượt Chướng Ngại Vật", sublabel: "4 hàng ngang & từ khóa", icon: HelpCircle },
-  { id: "TANG_TOC", label: "Tăng Tốc", sublabel: "30s • 40-30-20-10đ", icon: Gauge },
-  { id: "VE_DICH", label: "Về Đích", sublabel: "Gói câu hỏi & Ngôi sao", icon: Flag },
-  { id: "FINISHED", label: "Vinh Quang", sublabel: "Bục 3D & Vòng nguyệt quế", icon: Award },
+  { id: "KHOI_DONG", label: "Khởi Động", sublabel: "10s", icon: Zap },
+  { id: "VUOT_CNV", label: "VCNV", sublabel: "Từ khóa", icon: HelpCircle },
+  { id: "TANG_TOC", label: "Tăng Tốc", sublabel: "30s", icon: Gauge },
+  { id: "VE_DICH", label: "Về Đích", sublabel: "Gói câu hỏi", icon: Flag },
+  { id: "FINISHED", label: "Vinh Quang", sublabel: "Bục vinh danh", icon: Award },
 ];
 
 export const RoundTabBar: React.FC = () => {
@@ -26,38 +26,32 @@ export const RoundTabBar: React.FC = () => {
   const setRound = useGameStore((s) => s.setRound);
 
   return (
-    <div className="w-full bg-white/90 backdrop-blur border-b border-sky-100 px-4 py-2.5">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+    <div className="w-full bg-[#FFFDF9] rounded-2xl border-2 border-black p-2 shadow-[2px_3px_0px_#000]">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
         {ROUNDS.map((r, idx) => {
-          const Icon = r.icon;
           const isActive = currentRound === r.id;
           return (
             <button
               key={r.id}
               onClick={() => setRound(r.id)}
               className={cn(
-                "flex items-center gap-2.5 px-4 py-2 rounded-xl text-left transition-all duration-200 shrink-0",
+                "flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-left transition-all duration-150 shrink-0 border-2 border-black",
                 isActive
-                  ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/25 scale-[1.02]"
-                  : "bg-slate-50 text-slate-600 hover:bg-sky-50/80 hover:text-sky-700 border border-slate-200/60"
+                  ? "bg-[#FFB74D] text-black shadow-[2px_2px_0px_#000] scale-[1.02]"
+                  : "bg-white text-slate-700 hover:bg-slate-100"
               )}
             >
               <div
                 className={cn(
-                  "w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs",
-                  isActive ? "bg-white/20 text-white" : "bg-sky-100 text-sky-700"
+                  "w-5 h-5 rounded-lg flex items-center justify-center font-black text-[11px] border border-black",
+                  isActive ? "bg-white text-black" : "bg-slate-100 text-slate-800"
                 )}
               >
                 {idx + 1}
               </div>
               <div>
-                <div className="text-xs font-bold leading-tight">{r.label}</div>
-                <div
-                  className={cn(
-                    "text-[10px] leading-tight",
-                    isActive ? "text-sky-100" : "text-slate-400"
-                  )}
-                >
+                <div className="text-xs font-black leading-tight">{r.label}</div>
+                <div className="text-[10px] text-slate-500 leading-tight font-medium">
                   {r.sublabel}
                 </div>
               </div>
@@ -68,4 +62,3 @@ export const RoundTabBar: React.FC = () => {
     </div>
   );
 };
-
