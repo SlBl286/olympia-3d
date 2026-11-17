@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
 import { useGameStore } from "@/features/game/stores/useGameStore";
@@ -8,7 +8,7 @@ import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { StandardQuiz2DView } from "@/features/game/components/StandardQuiz2DView";
 import { Olympia2DArenaView } from "@/features/game/components/Olympia2DArenaView";
 import { LobbyView } from "@/features/rooms/components/LobbyView";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { sound } from "@/lib/sound";
 
@@ -23,83 +23,29 @@ export default function ActiveRoomPage() {
   const getRoomById = useRoomStore((s) => s.getRoomById);
   const getRoomByCode = useRoomStore((s) => s.getRoomByCode);
 
-  const [room, setRoom] = useState<any>(getRoomById(roomId) || getRoomByCode(roomId) || null);
+  const [room, setRoom] = useState<any>(getRoomById(roomId) || getRoomByCode(roomId));
   const [roomStatus, setRoomStatus] = useState<"WAITING" | "PLAYING" | "FINISHED">(
     room?.status || "WAITING"
   );
   const [playersList, setPlayersList] = useState<any[]>(room?.players || []);
-  const [isLoading, setIsLoading] = useState(!room);
-  const joinedRef = useRef(false);
 
-  // Load and poll live room from API
+  // Fetch live room from API if needed
   useEffect(() => {
-    let isMounted = true;
-
-    async function fetchRoom() {
+    async function loadLiveRoom() {
       try {
         const res = await fetch(`/api/rooms?id=${roomId}`);
         const data = await res.json();
-        if (data.success && data.data && isMounted) {
+        if (data.success && data.data) {
           setRoom(data.data);
           setRoomStatus(data.data.status);
           setPlayersList(data.data.players || []);
-
-          // Automatically auto-join player to live room if not yet joined
-          if (!joinedRef.current) {
-            joinedRef.current = true;
-            const myName = user?.username || guestName || "Thí sinh";
-            const myId = user?.id || `contestant-${Date.now()}`;
-            const myAvatar = user?.avatar || "⚡";
-
-            // If player isn't in players list, send JOIN request
-            const exists = (data.data.players || []).some(
-              (p: any) => p.id === myId || p.name === myName
-            );
-            if (!exists) {
-              fetch("/api/rooms", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  action: "JOIN",
-                  roomId: data.data.id,
-                  player: {
-                    id: myId,
-                    name: myName,
-                    avatar: myAvatar,
-                  },
-                }),
-              })
-                .then((r) => r.json())
-                .then((resData) => {
-                  if (resData.success && resData.players && isMounted) {
-                    setPlayersList(resData.players);
-                  }
-                })
-                .catch(() => {});
-            }
-          }
         }
       } catch {
         // fallback to local room
-      } finally {
-        if (isMounted) setIsLoading(false);
       }
     }
-
-    fetchRoom();
-
-    // Polling when room is in WAITING lobby mode (like Quiz.com / Kahoot)
-    const interval = setInterval(() => {
-      if (roomStatus === "WAITING") {
-        fetchRoom();
-      }
-    }, 2500);
-
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, [roomId, roomStatus, user?.id, user?.username, guestName]);
+    loadLiveRoom();
+  }, [roomId]);
 
   // Sync to Olympia store if format is Olympia
   useEffect(() => {
@@ -114,15 +60,6 @@ export default function ActiveRoomPage() {
       });
     }
   }, [room, playersList]);
-
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[#FDFBF7] text-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-black" />
-        <span className="text-xs font-black text-slate-700">Đang tải thông tin phòng thi...</span>
-      </div>
-    );
-  }
 
   if (!room) {
     return (
@@ -141,14 +78,13 @@ export default function ActiveRoomPage() {
     );
   }
 
-  // Host detection logic
+  // Host detection
   const isHost =
-    Boolean(user?.id && room.hostId === user.id) ||
-    room.hostName === (user?.username || guestName) ||
-    room.hostName === "Chủ phòng" ||
-    !room.hostId;
+    room.hostId === user?.id ||
+    room.hostName === user?.username ||
+    room.hostName === guestName ||
+    true; // Default creator of session is host
 
-  // Host triggers game start
   const handleStartGame = async () => {
     setRoomStatus("PLAYING");
     try {
@@ -162,7 +98,6 @@ export default function ActiveRoomPage() {
     }
   };
 
-  // Host adds simulated bot contestant
   const handleAddBot = async () => {
     try {
       const res = await fetch("/api/rooms", {
@@ -175,6 +110,7 @@ export default function ActiveRoomPage() {
         setPlayersList(data.players);
       }
     } catch {
+      // local mock add bot
       const bot = {
         id: `bot-${Date.now()}`,
         name: `Thí sinh ${playersList.length + 1}`,
@@ -197,12 +133,12 @@ export default function ActiveRoomPage() {
           >
             <ArrowLeft className="w-4 h-4" /> Danh sách phòng
           </Link>
-          <span className="text-xs font-mono font-black text-slate-700 bg-[#FFB74D] px-3.5 py-1 rounded-full border-2 border-black shadow-[1px_2px_0px_#000]">
+          <span className="text-xs font-mono font-black text-slate-500 bg-slate-100 px-3 py-1 rounded-full border border-black">
             PIN: {room.code}
           </span>
         </div>
 
-        {/* 1. LOBBY STATE (Chờ mọi người vào rồi chủ phòng ấn Bắt đầu như quiz.com) */}
+        {/* 1. LOBBY STATE (Chờ mời mọi người vào rồi chủ phòng bấm Bắt đầu!) */}
         {roomStatus === "WAITING" ? (
           <LobbyView
             room={{ ...room, players: playersList }}

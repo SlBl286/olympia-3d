@@ -5,19 +5,19 @@ import { Question } from "@/features/questions/types";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { sound } from "@/lib/sound";
 import { playConfetti } from "@/lib/utils";
+import { getYouTubeEmbedUrl, isValidImageUrl } from "@/lib/media";
 import {
   Clock,
   Flame,
-  Award,
   CheckCircle2,
   XCircle,
   ArrowRight,
   RotateCcw,
-  Sparkles,
   Trophy,
-  LogIn,
-  User,
   ShieldAlert,
+  CheckSquare,
+  Keyboard,
+  Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
@@ -49,10 +49,12 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]);
+  const [typedAnswer, setTypedAnswer] = useState("");
   const [isAnswered, setIsAnswered] = useState(false);
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
 
-  // Gamification metrics (Quizizz style)
+  // Gamification metrics
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [highestStreak, setHighestStreak] = useState(0);
@@ -64,6 +66,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
   const currentQ = questions[currentIndex];
   const totalQuestions = questions.length;
+  const qType = currentQ?.type || "SINGLE";
+  const youtubeEmbed = getYouTubeEmbedUrl(currentQ?.youtubeUrl);
 
   // Sync player name if user logs in
   useEffect(() => {
@@ -98,10 +102,32 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setIsCorrect(false);
     setSelectedOption(null);
     setStreak(0);
+    setEarnedPoints(0);
   };
 
-  // Submit Answer
-  const handleSelectOption = (option: string) => {
+  // Calculate score for correct answer
+  const awardPoints = () => {
+    sound.playCorrect();
+    const nextStreak = streak + 1;
+    setStreak(nextStreak);
+    if (nextStreak > highestStreak) setHighestStreak(nextStreak);
+    setCorrectCount((prev) => prev + 1);
+
+    const speedBonus = Math.floor(timeRemaining * 35);
+    const streakBonus = Math.min(nextStreak * 150, 600);
+    const pts = (currentQ.points || 1000) + speedBonus + streakBonus;
+    setEarnedPoints(pts);
+    setScore((prev) => prev + pts);
+  };
+
+  const punishIncorrect = () => {
+    sound.playWrong();
+    setStreak(0);
+    setEarnedPoints(0);
+  };
+
+  // Case 1: Select Single Option
+  const handleSelectSingle = (option: string) => {
     if (isAnswered || !currentQ) return;
 
     const correct = option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
@@ -110,25 +136,69 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setIsCorrect(correct);
 
     if (correct) {
-      sound.playCorrect();
-      const nextStreak = streak + 1;
-      setStreak(nextStreak);
-      if (nextStreak > highestStreak) setHighestStreak(nextStreak);
-      setCorrectCount((prev) => prev + 1);
-
-      const speedBonus = Math.floor(timeRemaining * 30);
-      const streakBonus = Math.min(nextStreak * 150, 600);
-      const pts = (currentQ.points || 1000) + speedBonus + streakBonus;
-      setEarnedPoints(pts);
-      setScore((prev) => prev + pts);
+      awardPoints();
     } else {
-      sound.playWrong();
-      setStreak(0);
-      setEarnedPoints(0);
+      punishIncorrect();
     }
   };
 
-  // Save to leaderboard on finish
+  // Case 2: Toggle Multiple Choice item
+  const handleToggleMultiple = (option: string) => {
+    if (isAnswered) return;
+    sound.playClick();
+    setSelectedMultiple((prev) =>
+      prev.includes(option) ? prev.filter((o) => o !== option) : [...prev, option]
+    );
+  };
+
+  // Submit Multiple Choice
+  const handleConfirmMultiple = () => {
+    if (isAnswered || selectedMultiple.length === 0) return;
+
+    const targetList =
+      currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+        ? currentQ.correctAnswers
+        : currentQ.correctAnswer.split(",").map((s) => s.trim());
+
+    const normTarget = targetList.map((s) => s.toLowerCase().trim()).sort();
+    const normSelected = selectedMultiple.map((s) => s.toLowerCase().trim()).sort();
+
+    const correct =
+      normTarget.length === normSelected.length &&
+      normTarget.every((val, idx) => val === normSelected[idx]);
+
+    setIsAnswered(true);
+    setIsCorrect(correct);
+
+    if (correct) {
+      awardPoints();
+    } else {
+      punishIncorrect();
+    }
+  };
+
+  // Case 3: Submit Type Answer
+  const handleConfirmTypeAnswer = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (isAnswered || !typedAnswer.trim()) return;
+
+    const inputNorm = typedAnswer.trim().toLowerCase();
+    const primaryNorm = currentQ.correctAnswer.trim().toLowerCase();
+    const acceptedNorm = (currentQ.acceptedAnswers || []).map((a) => a.trim().toLowerCase());
+
+    const correct = inputNorm === primaryNorm || acceptedNorm.includes(inputNorm);
+
+    setIsAnswered(true);
+    setIsCorrect(correct);
+
+    if (correct) {
+      awardPoints();
+    } else {
+      punishIncorrect();
+    }
+  };
+
+  // Save to PostgreSQL leaderboard on finish
   const saveLeaderboardScore = async (finalScore: number, accuracy: number, maxStreak: number) => {
     try {
       const res = await fetch("/api/leaderboard", {
@@ -167,11 +237,14 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       saveLeaderboardScore(finalScore, accuracy, highestStreak);
       onFinish?.(finalScore, accuracy);
     } else {
-      setCurrentIndex((prev) => prev + 1);
+      const nextIdx = currentIndex + 1;
+      setCurrentIndex(nextIdx);
       setSelectedOption(null);
+      setSelectedMultiple([]);
+      setTypedAnswer("");
       setIsAnswered(false);
       setIsCorrect(null);
-      setTimeRemaining(questions[currentIndex + 1]?.timeLimit || timePerQuestion);
+      setTimeRemaining(questions[nextIdx]?.timeLimit || timePerQuestion);
     }
   };
 
@@ -180,6 +253,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     sound.playClick();
     setCurrentIndex(0);
     setSelectedOption(null);
+    setSelectedMultiple([]);
+    setTypedAnswer("");
     setIsAnswered(false);
     setIsCorrect(null);
     setScore(0);
@@ -191,7 +266,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setTimeRemaining(questions[0]?.timeLimit || timePerQuestion);
   };
 
-  // Color theme for options A, B, C, D (Neo-Brutalist Pop Style)
+  // Color theme for options (Neo-Brutalist Pop Style)
   const optionThemes = [
     {
       bg: "bg-[#FF8E8E] hover:bg-[#ff7a7a] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
@@ -212,6 +287,16 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       bg: "bg-[#C7F284] hover:bg-[#bde672] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
       shape: "■",
       letter: "D",
+    },
+    {
+      bg: "bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
+      shape: "★",
+      letter: "E",
+    },
+    {
+      bg: "bg-[#95E1D3] hover:bg-[#80d8c8] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
+      shape: "✦",
+      letter: "F",
     },
   ];
 
@@ -296,7 +381,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               href="/leaderboard"
               className="flex items-center gap-1.5 px-6 py-3 rounded-full bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
-              <Trophy className="w-4 h-4" /> Xem Bảng Xếp Hạng
+              <Trophy className="w-4 h-4" /> Bảng xếp hạng
             </Link>
             {onExit && (
               <button
@@ -312,14 +397,13 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     );
   }
 
-  const progressPercent = Math.round(((currentIndex + 1) / totalQuestions) * 100);
   const timePercent = Math.round((timeRemaining / (currentQ?.timeLimit || timePerQuestion)) * 100);
 
   return (
     <div className="w-full max-w-4xl mx-auto py-4 px-4 flex flex-col gap-4">
-      {/* --- TOP 2D QUIZ HEADER --- */}
+      {/* Top Bar */}
       <div className="w-full bg-[#FFFDF9] rounded-3xl p-4 border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-wrap items-center justify-between gap-4">
-        {/* Player Name Tag (Editable for guests, locked for logged in) */}
+        {/* Player Name */}
         <div className="flex items-center gap-2.5">
           <div className="w-10 h-10 rounded-2xl bg-[#FFB74D] border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center font-black text-sm">
             {user ? user.avatar : "👤"}
@@ -363,8 +447,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
           </div>
         </div>
 
-        {/* Question Counter & Score & Streak */}
-        <div className="flex items-center gap-3">
+        {/* Counter, Score, Streak, Timer */}
+        <div className="flex items-center gap-2.5">
           {streak > 1 && (
             <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#FFA39E] border-2 border-black shadow-[2px_2px_0px_#000] text-black text-xs font-black animate-pulse">
               <Flame className="w-3.5 h-3.5 text-rose-600 fill-rose-600" />
@@ -395,7 +479,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         </div>
       </div>
 
-      {/* --- TIME PROGRESS BAR --- */}
+      {/* Progress Bar */}
       <div className="w-full h-2.5 bg-slate-200 rounded-full border-2 border-black overflow-hidden">
         <div
           className={cn(
@@ -406,63 +490,212 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         />
       </div>
 
-      {/* --- MAIN QUESTION CARD --- */}
-      <div className="w-full bg-white rounded-3xl p-6 sm:p-10 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-4 text-center">
+      {/* Question Card */}
+      <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-4 text-center">
+        {/* Badges: Category, Type indicator, Points */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
             {currentQ.category || "Tổng hợp"}
           </span>
+
+          {/* Question Type Badge */}
+          <span
+            className={cn(
+              "text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border border-black",
+              qType === "MULTIPLE"
+                ? "bg-[#70B4FF] text-black"
+                : qType === "TYPE_ANSWER"
+                ? "bg-[#FFC069] text-black"
+                : "bg-slate-100 text-slate-700"
+            )}
+          >
+            {qType === "MULTIPLE"
+              ? "Chọn nhiều đáp án"
+              : qType === "TYPE_ANSWER"
+              ? "Gõ câu trả lời"
+              : "Chọn 1 đáp án"}
+          </span>
+
           <span className="text-xs font-black text-black bg-[#C7F284] px-2.5 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
             +{currentQ.points || 1000} đ
           </span>
         </div>
 
-        <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 leading-snug py-4">
+        {/* Media: Image / YouTube Video Embed */}
+        {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
+          <div className="w-full max-h-64 rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-50 flex items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={currentQ.imageUrl}
+              alt="Question Illustration"
+              className="max-h-64 w-full object-contain"
+            />
+          </div>
+        )}
+
+        {youtubeEmbed && (
+          <div className="w-full aspect-video max-w-2xl mx-auto rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black">
+            <iframe
+              src={youtubeEmbed}
+              title="YouTube Video"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              className="w-full h-full"
+            />
+          </div>
+        )}
+
+        {/* Question Text */}
+        <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 leading-snug py-2">
           {currentQ.prompt}
         </h2>
       </div>
 
-      {/* --- 4 NEO-BRUTALIST OPTION BUTTONS --- */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        {currentQ.options?.map((option, idx) => {
-          const theme = optionThemes[idx % optionThemes.length];
-          const isSelected = selectedOption === option;
-          const isCorrectAnswer =
-            option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+      {/* --- INTERACTIVE ANSWER VIEWS ACCORDING TO QUESTION TYPE --- */}
 
-          let cardStyle = theme.bg;
+      {/* 1. SINGLE CHOICE VIEW */}
+      {qType === "SINGLE" && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {currentQ.options?.map((option, idx) => {
+            const theme = optionThemes[idx % optionThemes.length];
+            const isSelected = selectedOption === option;
+            const isCorrectAnswer =
+              option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
 
-          if (isAnswered) {
-            if (isCorrectAnswer) {
-              cardStyle =
-                "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[4px_5px_0px_#000] scale-[1.01]";
-            } else if (isSelected && !isCorrect) {
-              cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black opacity-90";
-            } else {
-              cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
+            let cardStyle = theme.bg;
+
+            if (isAnswered) {
+              if (isCorrectAnswer) {
+                cardStyle =
+                  "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[4px_5px_0px_#000] scale-[1.01]";
+              } else if (isSelected && !isCorrect) {
+                cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black opacity-90";
+              } else {
+                cardStyle =
+                  "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
+              }
             }
-          }
 
-          return (
-            <button
-              key={idx}
-              disabled={isAnswered}
-              onClick={() => handleSelectOption(option)}
-              className={cn(
-                "p-5 rounded-2xl flex items-center gap-4 text-left font-black text-base transition-all duration-150 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none group",
-                cardStyle
-              )}
-            >
-              <div className="w-10 h-10 rounded-xl bg-black/10 border border-black/20 flex items-center justify-center text-lg font-black shrink-0">
-                {theme.shape}
-              </div>
-              <span className="flex-1 leading-snug">{option}</span>
-            </button>
-          );
-        })}
-      </div>
+            return (
+              <button
+                key={idx}
+                disabled={isAnswered}
+                onClick={() => handleSelectSingle(option)}
+                className={cn(
+                  "p-5 rounded-2xl flex items-center gap-4 text-left font-black text-base transition-all duration-150 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none group",
+                  cardStyle
+                )}
+              >
+                <div className="w-10 h-10 rounded-xl bg-black/10 border border-black/20 flex items-center justify-center text-lg font-black shrink-0">
+                  {theme.shape}
+                </div>
+                <span className="flex-1 leading-snug">{option}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      {/* --- POST-ANSWER FEEDBACK BANNER --- */}
+      {/* 2. MULTIPLE CHOICE VIEW (Quiz.com Multi-select) */}
+      {qType === "MULTIPLE" && (
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {currentQ.options?.map((option, idx) => {
+              const theme = optionThemes[idx % optionThemes.length];
+              const isChecked = selectedMultiple.includes(option);
+              const targetList =
+                currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                  ? currentQ.correctAnswers
+                  : currentQ.correctAnswer.split(",").map((s) => s.trim());
+              const isTargetAnswer = targetList.some(
+                (t) => t.trim().toLowerCase() === option.trim().toLowerCase()
+              );
+
+              let cardStyle = isChecked
+                ? "bg-[#70B4FF] text-black border-[2.5px] border-black ring-2 ring-black shadow-[3px_4px_0px_#000]"
+                : "bg-white hover:bg-slate-50 text-black border-2 border-black shadow-[2px_3px_0px_#000]";
+
+              if (isAnswered) {
+                if (isTargetAnswer) {
+                  cardStyle =
+                    "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[4px_5px_0px_#000]";
+                } else if (isChecked && !isTargetAnswer) {
+                  cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black";
+                } else {
+                  cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40";
+                }
+              }
+
+              return (
+                <button
+                  key={idx}
+                  disabled={isAnswered}
+                  onClick={() => handleToggleMultiple(option)}
+                  className={cn(
+                    "p-5 rounded-2xl flex items-center gap-4 text-left font-black text-base transition-all duration-150 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none",
+                    cardStyle
+                  )}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-black/10 border border-black flex items-center justify-center text-sm font-black shrink-0">
+                    {isChecked ? "✓" : String.fromCharCode(65 + idx)}
+                  </div>
+                  <span className="flex-1 leading-snug">{option}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Submit Button for Multiple Choice */}
+          {!isAnswered && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                disabled={selectedMultiple.length === 0}
+                onClick={handleConfirmMultiple}
+                className="px-8 py-3.5 rounded-full bg-[#70B4FF] hover:bg-[#5ca5f5] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                <CheckSquare className="w-4 h-4" /> Xác nhận gửi đáp án ({selectedMultiple.length} đã chọn)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. TYPE ANSWER VIEW (Quiz.com Fill-in-the-blank) */}
+      {qType === "TYPE_ANSWER" && (
+        <div className="w-full bg-white rounded-3xl p-6 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-3">
+          <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <input
+                type="text"
+                disabled={isAnswered}
+                value={typedAnswer}
+                onChange={(e) => setTypedAnswer(e.target.value)}
+                autoFocus
+                placeholder="Gõ câu trả lời của bạn..."
+                className="w-full px-5 py-3.5 rounded-2xl bg-[#FFFDF9] border-2 border-black text-black font-black text-base focus:outline-none shadow-inner"
+              />
+            </div>
+            {!isAnswered && (
+              <button
+                type="submit"
+                disabled={!typedAnswer.trim()}
+                className="px-7 py-3.5 rounded-2xl bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                <Send className="w-4 h-4" /> Gửi câu trả lời
+              </button>
+            )}
+          </form>
+
+          {isAnswered && (
+            <div className="text-xs font-bold text-slate-700 text-left pt-1">
+              Câu trả lời của bạn: <span className="font-black text-black underline">{typedAnswer}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Post-Answer Feedback Banner */}
       {isAnswered && (
         <div
           className={cn(
@@ -488,7 +721,11 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               <p className="text-xs font-semibold text-slate-800 mt-1 leading-relaxed">
                 {isCorrect
                   ? currentQ.explanation || "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
-                  : `Đáp án đúng là: ${currentQ.correctAnswer}. ${currentQ.explanation || ""}`}
+                  : `Đáp án đúng là: ${
+                      currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                        ? currentQ.correctAnswers.join(", ")
+                        : currentQ.correctAnswer
+                    }. ${currentQ.explanation || ""}`}
               </p>
             </div>
           </div>

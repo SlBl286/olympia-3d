@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
 import { QuizFormat } from "@/features/rooms/types";
-import { Question } from "@/features/questions/types";
+import { Question, QuestionType, MediaType } from "@/features/questions/types";
 import { DEFAULT_CNV } from "@/data/defaultQuestions";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
+import { getYouTubeEmbedUrl, isValidImageUrl } from "@/lib/media";
 import {
   Plus,
   Flame,
@@ -22,8 +23,31 @@ import {
   Globe,
   LogIn,
   Loader2,
+  Image as ImageIcon,
+  Video as VideoIcon,
+  Copy,
+  CheckSquare,
+  CircleDot,
+  Keyboard,
+  Clock,
+  Sparkles,
+  X,
+  ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+// Quick media presets for users to test easily
+const SAMPLE_IMAGES = [
+  { label: "Bản đồ VN", url: "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80" },
+  { label: "Trái Đất", url: "https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?w=800&auto=format&fit=crop&q=80" },
+  { label: "AI & Tech", url: "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=800&auto=format&fit=crop&q=80" },
+  { label: "Vũ trụ", url: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80" },
+];
+
+const SAMPLE_VIDEOS = [
+  { label: "Khám phá Vũ trụ", url: "https://www.youtube.com/watch?v=libKVRa01L8" },
+  { label: "Khoa học 3D", url: "https://www.youtube.com/watch?v=kJQP7kiw5Fk" },
+];
 
 export default function CreateRoomPage() {
   const router = useRouter();
@@ -41,46 +65,119 @@ export default function CreateRoomPage() {
   const [showAIModal, setShowAIModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Default questions
+  // Multi-type default questions (Quiz.com style: Single, Multi-select, Type answer)
   const [questions, setQuestions] = useState<Question[]>([
     {
       id: "manual-1",
       round: "STANDARD" as any,
-      prompt: "Thủ đô của Việt Nam là thành phố nào?",
+      type: "SINGLE",
+      prompt: "Thủ đô của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam là thành phố nào?",
       category: "Địa lý",
-      options: ["Hà Nội", "Hồ Chí Minh", "Đà Nẵng", "Huế"],
+      mediaType: "IMAGE",
+      imageUrl: "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80",
+      options: ["Hà Nội", "Hồ Chí Minh", "Đà Nẵng", "Cần Thơ"],
       correctAnswer: "Hà Nội",
       timeLimit: 20,
       points: 1000,
-      explanation: "Hà Nội là thủ đô của nước CHXHCN Việt Nam.",
+      explanation: "Hà Nội là thủ đô của Việt Nam từ năm 1976 đến nay.",
     },
     {
       id: "manual-2",
       round: "STANDARD" as any,
-      prompt: "Hành tinh nào gần Mặt Trời nhất trong Hệ Mặt Trời?",
+      type: "MULTIPLE",
+      prompt: "Những hành tinh nào sau đây thuộc nhóm hành tinh đất đá (Terrestrial Planets)?",
       category: "Khoa học",
-      options: ["Sao Thủy", "Sao Kim", "Trái Đất", "Sao Hỏa"],
-      correctAnswer: "Sao Thủy",
-      timeLimit: 20,
-      points: 1000,
-      explanation: "Sao Thủy (Mercury) là hành tinh gần Mặt Trời nhất.",
+      mediaType: "NONE",
+      options: ["Sao Thủy", "Sao Kim", "Sao Mộc", "Sao Hỏa"],
+      correctAnswer: "Sao Thủy, Sao Kim, Sao Hỏa",
+      correctAnswers: ["Sao Thủy", "Sao Kim", "Sao Hỏa"],
+      timeLimit: 25,
+      points: 1500,
+      explanation: "4 hành tinh đất đá gần Mặt Trời gồm: Sao Thủy, Sao Kim, Trái Đất và Sao Hỏa. Sao Mộc là hành tinh khí khổng lồ.",
+    },
+    {
+      id: "manual-3",
+      round: "STANDARD" as any,
+      type: "TYPE_ANSWER",
+      prompt: "Đỉnh núi nào được mệnh danh là 'Nóc nhà Đông Dương'?",
+      category: "Địa lý",
+      mediaType: "NONE",
+      correctAnswer: "Fansipan",
+      acceptedAnswers: ["Fansipan", "Phan Xi Păng", "Phanxipang"],
+      timeLimit: 30,
+      points: 1500,
+      explanation: "Fansipan cao 3.143m thuộc dãy Hoàng Liên Sơn, là ngọn núi cao nhất Đông Dương.",
     },
   ]);
 
-  const handleAddQuestion = () => {
+  // Add question with chosen type
+  const handleAddQuestion = (type: QuestionType = "SINGLE") => {
     sound.playClick();
-    const newQ: Question = {
-      id: `manual-${Date.now()}`,
-      round: format === "STANDARD" ? ("STANDARD" as any) : "KHOI_DONG",
-      prompt: `Câu hỏi số ${questions.length + 1}...`,
-      category: topic || "Tổng hợp",
-      options: ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
-      correctAnswer: "Phương án A",
-      timeLimit: timePerQuestion,
-      points: format === "STANDARD" ? 1000 : 10,
-      explanation: "",
-    };
+    const idx = questions.length + 1;
+    let newQ: Question;
+
+    if (type === "MULTIPLE") {
+      newQ = {
+        id: `manual-${Date.now()}`,
+        round: format === "STANDARD" ? ("STANDARD" as any) : "KHOI_DONG",
+        type: "MULTIPLE",
+        prompt: `Câu hỏi chọn nhiều số ${idx}...`,
+        category: topic || "Tổng hợp",
+        options: ["Lựa chọn 1", "Lựa chọn 2", "Lựa chọn 3", "Lựa chọn 4"],
+        correctAnswer: "Lựa chọn 1, Lựa chọn 2",
+        correctAnswers: ["Lựa chọn 1", "Lựa chọn 2"],
+        timeLimit: timePerQuestion,
+        points: 1500,
+        mediaType: "NONE",
+        explanation: "",
+      };
+    } else if (type === "TYPE_ANSWER") {
+      newQ = {
+        id: `manual-${Date.now()}`,
+        round: format === "STANDARD" ? ("STANDARD" as any) : "KHOI_DONG",
+        type: "TYPE_ANSWER",
+        prompt: `Câu hỏi gõ từ số ${idx}...`,
+        category: topic || "Tổng hợp",
+        correctAnswer: "Đáp án chính xác",
+        acceptedAnswers: ["Đáp án chính xác"],
+        timeLimit: timePerQuestion,
+        points: 1500,
+        mediaType: "NONE",
+        explanation: "",
+      };
+    } else {
+      newQ = {
+        id: `manual-${Date.now()}`,
+        round: format === "STANDARD" ? ("STANDARD" as any) : "KHOI_DONG",
+        type: "SINGLE",
+        prompt: `Câu hỏi trắc nghiệm số ${idx}...`,
+        category: topic || "Tổng hợp",
+        options: ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
+        correctAnswer: "Phương án A",
+        timeLimit: timePerQuestion,
+        points: 1000,
+        mediaType: "NONE",
+        explanation: "",
+      };
+    }
+
     setQuestions([...questions, newQ]);
+  };
+
+  const handleDuplicateQuestion = (idx: number) => {
+    sound.playClick();
+    const target = questions[idx];
+    const copy: Question = {
+      ...target,
+      id: `manual-${Date.now()}`,
+      prompt: `${target.prompt} (Bản sao)`,
+      options: target.options ? [...target.options] : undefined,
+      correctAnswers: target.correctAnswers ? [...target.correctAnswers] : undefined,
+      acceptedAnswers: target.acceptedAnswers ? [...target.acceptedAnswers] : undefined,
+    };
+    const updated = [...questions];
+    updated.splice(idx + 1, 0, copy);
+    setQuestions(updated);
   };
 
   const handleUpdateQuestion = (idx: number, field: keyof Question, value: any) => {
@@ -94,9 +191,94 @@ export default function CreateRoomPage() {
   const handleUpdateOption = (qIdx: number, oIdx: number, val: string) => {
     setQuestions((prev) => {
       const copy = [...prev];
-      const opts = [...(copy[qIdx].options || [])];
+      const q = copy[qIdx];
+      const oldVal = q.options?.[oIdx] || "";
+      const opts = [...(q.options || [])];
       opts[oIdx] = val;
-      copy[qIdx] = { ...copy[qIdx], options: opts };
+
+      let nextCorrect = q.correctAnswer;
+      let nextCorrectAnswers = q.correctAnswers ? [...q.correctAnswers] : [];
+
+      // Update correct answer reference if it changed
+      if (q.type === "SINGLE" && q.correctAnswer === oldVal) {
+        nextCorrect = val;
+      } else if (q.type === "MULTIPLE") {
+        nextCorrectAnswers = nextCorrectAnswers.map((ca) => (ca === oldVal ? val : ca));
+        nextCorrect = nextCorrectAnswers.join(", ");
+      }
+
+      copy[qIdx] = {
+        ...q,
+        options: opts,
+        correctAnswer: nextCorrect,
+        correctAnswers: nextCorrectAnswers,
+      };
+      return copy;
+    });
+  };
+
+  // Switch question type (Single / Multiple / Type Answer)
+  const handleChangeQuestionType = (qIdx: number, newType: QuestionType) => {
+    sound.playClick();
+    setQuestions((prev) => {
+      const copy = [...prev];
+      const q = copy[qIdx];
+      const opts = q.options && q.options.length >= 2 ? q.options : ["Lựa chọn 1", "Lựa chọn 2", "Lựa chọn 3", "Lựa chọn 4"];
+
+      if (newType === "SINGLE") {
+        copy[qIdx] = {
+          ...q,
+          type: "SINGLE",
+          options: opts,
+          correctAnswer: opts[0],
+          correctAnswers: undefined,
+        };
+      } else if (newType === "MULTIPLE") {
+        copy[qIdx] = {
+          ...q,
+          type: "MULTIPLE",
+          options: opts,
+          correctAnswers: [opts[0]],
+          correctAnswer: opts[0],
+        };
+      } else {
+        // TYPE_ANSWER
+        copy[qIdx] = {
+          ...q,
+          type: "TYPE_ANSWER",
+          options: undefined,
+          correctAnswer: q.correctAnswer || "Đáp án",
+          acceptedAnswers: [q.correctAnswer || "Đáp án"],
+        };
+      }
+      return copy;
+    });
+  };
+
+  // Toggle correct choice for MULTIPLE question
+  const handleToggleMultipleAnswer = (qIdx: number, opt: string) => {
+    sound.playClick();
+    setQuestions((prev) => {
+      const copy = [...prev];
+      const q = copy[qIdx];
+      const cur = q.correctAnswers || [];
+      let next: string[];
+
+      if (cur.includes(opt)) {
+        if (cur.length <= 1) {
+          alert("Cần ít nhất 1 đáp án chính xác!");
+          return prev;
+        }
+        next = cur.filter((item) => item !== opt);
+      } else {
+        next = [...cur, opt];
+      }
+
+      copy[qIdx] = {
+        ...q,
+        correctAnswers: next,
+        correctAnswer: next.join(", "),
+      };
       return copy;
     });
   };
@@ -110,6 +292,7 @@ export default function CreateRoomPage() {
     setQuestions(questions.filter((_, i) => i !== idx));
   };
 
+  // Submit and open lobby
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !topic.trim()) {
@@ -117,7 +300,28 @@ export default function CreateRoomPage() {
       return;
     }
 
-    // Check private quiz permission
+    // Validate all questions
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      if (!q.prompt.trim()) {
+        alert(`Câu hỏi #${i + 1} chưa có nội dung!`);
+        return;
+      }
+      if (q.type === "SINGLE" && !q.correctAnswer.trim()) {
+        alert(`Câu hỏi #${i + 1} chưa chọn đáp án đúng!`);
+        return;
+      }
+      if (q.type === "MULTIPLE" && (!q.correctAnswers || q.correctAnswers.length === 0)) {
+        alert(`Câu hỏi #${i + 1} cần tích chọn ít nhất 1 đáp án đúng!`);
+        return;
+      }
+      if (q.type === "TYPE_ANSWER" && !q.correctAnswer.trim()) {
+        alert(`Câu hỏi #${i + 1} chưa điền đáp án gõ từ!`);
+        return;
+      }
+    }
+
+    // Check private permission
     if (!isPublic && !user) {
       sound.playWrong();
       alert("Bạn cần đăng nhập để lưu bộ đề Riêng tư vào tài khoản!");
@@ -129,7 +333,7 @@ export default function CreateRoomPage() {
     setIsSubmitting(true);
 
     try {
-      // 1. Save quiz to PostgreSQL database
+      // 1. Save to PostgreSQL quizzes table
       const quizRes = await fetch("/api/quizzes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -168,7 +372,7 @@ export default function CreateRoomPage() {
 
       const roomData = await roomRes.json();
 
-      // Also sync to local Zustand store as fallback
+      // Sync Zustand local
       createRoomLocal({
         title,
         topic,
@@ -210,10 +414,10 @@ export default function CreateRoomPage() {
             </Link>
             <div>
               <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                TẠO BỘ ĐỀ MỚI
+                TẠO BỘ ĐỀ QUIZ
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                Tạo bộ đề trắc nghiệm hoặc thể thức Olympia.
+                Nhiều dạng câu hỏi: Chọn 1, chọn nhiều, gõ từ kèm ảnh và video YouTube.
               </p>
             </div>
           </div>
@@ -227,7 +431,7 @@ export default function CreateRoomPage() {
             }}
             className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#183A37] text-white font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all self-start sm:self-auto"
           >
-            <Bot className="w-4 h-4 text-[#FFB74D]" /> Sinh đề tự động bằng AI
+            <Bot className="w-4 h-4 text-[#FFB74D]" /> Sinh đề bằng AI
           </button>
         </div>
 
@@ -254,12 +458,12 @@ export default function CreateRoomPage() {
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                    <Flame className="w-4 h-4 text-black" /> Trắc Nghiệm
+                    <Flame className="w-4 h-4 text-black" /> Trắc Nghiệm Tương Tác
                   </span>
                   {format === "STANDARD" && <CheckCircle className="w-4 h-4 text-black" />}
                 </div>
                 <p className="text-xs text-slate-700 leading-relaxed font-medium">
-                  Trắc nghiệm 4 lựa chọn, tính điểm tốc độ và chuỗi streak combo.
+                  Hỗ trợ đầy đủ chọn 1, chọn nhiều, gõ từ, hình ảnh & video YouTube.
                 </p>
               </button>
 
@@ -289,7 +493,7 @@ export default function CreateRoomPage() {
             </div>
           </div>
 
-          {/* Public vs Private Selector (YÊU CẦU CỐT LÕI) */}
+          {/* Public vs Private Selector */}
           <div className="bg-white p-5 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <label className="text-xs font-black text-slate-800 uppercase tracking-wider">
@@ -307,7 +511,6 @@ export default function CreateRoomPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Option: Public */}
               <button
                 type="button"
                 onClick={() => {
@@ -328,18 +531,15 @@ export default function CreateRoomPage() {
                   {isPublic && <CheckCircle className="w-4 h-4 text-black" />}
                 </div>
                 <p className="text-xs text-slate-700 font-medium">
-                  Ai cũng có thể dùng mà không cần đăng nhập. Bạn tạo phòng và mời mọi người vào rồi ấn bắt đầu.
+                  Ai cũng có thể dùng không cần đăng nhập. Mở phòng với Game PIN để mời người chơi.
                 </p>
               </button>
 
-              {/* Option: Private */}
               <button
                 type="button"
                 onClick={() => {
                   sound.playClick();
-                  if (!user) {
-                    openAuthModal("LOGIN");
-                  }
+                  if (!user) openAuthModal("LOGIN");
                   setIsPublic(false);
                 }}
                 className={cn(
@@ -356,33 +556,28 @@ export default function CreateRoomPage() {
                   {!isPublic && <CheckCircle className="w-4 h-4 text-black" />}
                 </div>
                 <p className="text-xs text-slate-700 font-medium">
-                  Lưu độc quyền vào tài khoản cá nhân. Đăng nhập để lưu và quản lý bộ đề riêng tư.
+                  Lưu vào tài khoản cá nhân trong cơ sở dữ liệu. Cần đăng nhập để quản lý.
                 </p>
-                {!user && (
-                  <span className="text-[11px] font-black text-rose-700 bg-white/60 px-2 py-0.5 rounded-lg border border-black self-start mt-1">
-                    🔒 Cần đăng nhập
-                  </span>
-                )}
               </button>
             </div>
           </div>
 
-          {/* Room Metadata */}
+          {/* Topic & Metadata */}
           <div className="bg-white p-5 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-4">
             <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">
-              3. Thông tin đề thi:
+              3. Thông tin bộ đề:
             </h3>
 
             <div>
               <label className="text-xs font-black text-slate-700 uppercase block mb-1">
-                Tiêu đề:
+                Tiêu đề bộ đề:
               </label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="VD: Kiểm tra kiến thức Khoa học tự nhiên..."
+                placeholder="VD: Khám phá Địa lý & Khoa học Tự nhiên..."
                 className="w-full px-4 py-2.5 rounded-2xl bg-white border-2 border-black text-xs font-bold focus:outline-none"
               />
             </div>
@@ -390,14 +585,14 @@ export default function CreateRoomPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs font-black text-slate-700 uppercase block mb-1">
-                  Chủ đề:
+                  Chủ đề / Thể loại:
                 </label>
                 <input
                   type="text"
                   required
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
-                  placeholder="Công nghệ, Khoa học..."
+                  placeholder="Khoa học, Lịch sử, Đố vui..."
                   className="w-full px-3.5 py-2 rounded-2xl bg-white border-2 border-black text-xs font-bold focus:outline-none"
                 />
               </div>
@@ -420,7 +615,7 @@ export default function CreateRoomPage() {
 
               <div>
                 <label className="text-xs font-black text-slate-700 uppercase block mb-1">
-                  Thời gian / câu:
+                  Thời gian mặc định:
                 </label>
                 <select
                   value={timePerQuestion}
@@ -437,88 +632,494 @@ export default function CreateRoomPage() {
             </div>
           </div>
 
-          {/* Question List Editor */}
+          {/* Question List Editor (QUIZ.COM STYLE) */}
           <div className="bg-white p-5 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">
                   4. Danh sách câu hỏi ({questions.length} câu):
                 </h3>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  Tùy chỉnh dạng chọn 1, chọn nhiều, gõ từ và đính kèm đa phương tiện.
+                </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleAddQuestion}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" /> Thêm câu
-              </button>
+              {/* Add Question Buttons Bar */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleAddQuestion("SINGLE")}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+                  title="Thêm câu hỏi trắc nghiệm 1 đáp án"
+                >
+                  <CircleDot className="w-3.5 h-3.5" /> + Chọn 1
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleAddQuestion("MULTIPLE")}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#70B4FF] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+                  title="Thêm câu hỏi chọn nhiều đáp án"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" /> + Chọn nhiều
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleAddQuestion("TYPE_ANSWER")}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFC069] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+                  title="Thêm câu hỏi gõ từ"
+                >
+                  <Keyboard className="w-3.5 h-3.5" /> + Gõ từ
+                </button>
+              </div>
             </div>
 
             {/* Questions List */}
-            <div className="flex flex-col gap-3">
-              {questions.map((q, idx) => (
-                <div
-                  key={q.id || idx}
-                  className="p-4 rounded-2xl border-2 border-black bg-[#FFFDF9] flex flex-col gap-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-black bg-[#FFB74D] px-2.5 py-0.5 rounded-full border border-black">
-                      Câu #{idx + 1}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteQuestion(idx)}
-                      className="text-slate-400 hover:text-rose-600 p-1"
-                      title="Xóa câu"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+            <div className="flex flex-col gap-5">
+              {questions.map((q, idx) => {
+                const qType = q.type || "SINGLE";
+                const mediaType = q.mediaType || (q.youtubeUrl ? "YOUTUBE" : q.imageUrl ? "IMAGE" : "NONE");
+                const youtubeEmbed = getYouTubeEmbedUrl(q.youtubeUrl);
 
-                  <div>
-                    <label className="text-[11px] font-black text-slate-600 uppercase block mb-1">
-                      Nội dung câu hỏi:
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={q.prompt}
-                      onChange={(e) => handleUpdateQuestion(idx, "prompt", e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-black text-xs font-bold focus:outline-none"
-                    />
-                  </div>
-
-                  {/* 4 Options */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {q.options?.map((opt, oIdx) => (
-                      <div key={oIdx} className="flex items-center gap-1.5">
-                        <span className="w-6 h-6 rounded-lg bg-slate-200 border border-black text-black font-black text-xs flex items-center justify-center shrink-0">
-                          {String.fromCharCode(65 + oIdx)}
+                return (
+                  <div
+                    key={q.id || idx}
+                    className="p-5 rounded-3xl border-2 border-black bg-[#FFFDF9] shadow-[3px_3px_0px_#000] flex flex-col gap-4"
+                  >
+                    {/* Card Top: Number, Type Selector, Tools */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
+                          Câu #{idx + 1}
                         </span>
-                        <input
-                          type="text"
-                          value={opt}
-                          onChange={(e) => handleUpdateOption(idx, oIdx, e.target.value)}
-                          className="flex-1 px-3 py-1.5 rounded-xl border border-black text-xs font-medium focus:outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
 
-                  {/* Correct Answer */}
-                  <div>
-                    <label className="text-[11px] font-black text-emerald-800 uppercase block mb-1">
-                      Đáp án chính xác:
-                    </label>
-                    <input
-                      type="text"
-                      value={q.correctAnswer}
-                      onChange={(e) => handleUpdateQuestion(idx, "correctAnswer", e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-xl border-2 border-emerald-600 bg-emerald-50 text-xs font-black text-emerald-900 focus:outline-none"
-                    />
+                        {/* Type Picker */}
+                        <div className="flex items-center gap-1 bg-white p-1 rounded-full border border-black">
+                          <button
+                            type="button"
+                            onClick={() => handleChangeQuestionType(idx, "SINGLE")}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all flex items-center gap-1",
+                              qType === "SINGLE"
+                                ? "bg-[#C7F284] text-black border border-black shadow-[1px_1px_0px_#000]"
+                                : "text-slate-600 hover:text-black"
+                            )}
+                          >
+                            <CircleDot className="w-3 h-3" /> Chọn 1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleChangeQuestionType(idx, "MULTIPLE")}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all flex items-center gap-1",
+                              qType === "MULTIPLE"
+                                ? "bg-[#70B4FF] text-black border border-black shadow-[1px_1px_0px_#000]"
+                                : "text-slate-600 hover:text-black"
+                            )}
+                          >
+                            <CheckSquare className="w-3 h-3" /> Chọn nhiều
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleChangeQuestionType(idx, "TYPE_ANSWER")}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all flex items-center gap-1",
+                              qType === "TYPE_ANSWER"
+                                ? "bg-[#FFC069] text-black border border-black shadow-[1px_1px_0px_#000]"
+                                : "text-slate-600 hover:text-black"
+                            )}
+                          >
+                            <Keyboard className="w-3 h-3" /> Gõ từ
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Right toolbar: Time & Duplicate & Delete */}
+                      <div className="flex items-center gap-2">
+                        {/* Time select */}
+                        <div className="flex items-center gap-1 text-[11px] font-black text-slate-700 bg-white px-2 py-1 rounded-xl border border-black">
+                          <Clock className="w-3 h-3 text-slate-500" />
+                          <select
+                            value={q.timeLimit || 20}
+                            onChange={(e) =>
+                              handleUpdateQuestion(idx, "timeLimit", parseInt(e.target.value) || 20)
+                            }
+                            className="bg-transparent focus:outline-none font-black text-xs cursor-pointer"
+                          >
+                            <option value={10}>10s</option>
+                            <option value={15}>15s</option>
+                            <option value={20}>20s</option>
+                            <option value={30}>30s</option>
+                            <option value={45}>45s</option>
+                            <option value={60}>60s</option>
+                          </select>
+                        </div>
+
+                        {/* Duplicate */}
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateQuestion(idx)}
+                          className="p-1.5 rounded-lg border border-black bg-white hover:bg-slate-100 text-slate-700"
+                          title="Nhân bản câu này"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+
+                        {/* Delete */}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteQuestion(idx)}
+                          className="p-1.5 rounded-lg border border-black bg-white hover:bg-rose-50 text-rose-600"
+                          title="Xóa câu này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Question Prompt */}
+                    <div>
+                      <label className="text-[11px] font-black text-slate-700 uppercase block mb-1">
+                        Nội dung câu hỏi:
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={q.prompt}
+                        onChange={(e) => handleUpdateQuestion(idx, "prompt", e.target.value)}
+                        placeholder="Nhập câu hỏi của bạn ở đây..."
+                        className="w-full px-3.5 py-2.5 rounded-2xl border-2 border-black text-xs font-bold focus:outline-none bg-white"
+                      />
+                    </div>
+
+                    {/* --- MEDIA ATTACHMENT SECTION (IMAGE / YOUTUBE) --- */}
+                    <div className="p-3.5 rounded-2xl bg-white border-2 border-black flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-black text-slate-800 uppercase flex items-center gap-1.5">
+                          <span>Đính kèm Media:</span>
+                        </span>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              handleUpdateQuestion(idx, "mediaType", "NONE");
+                              handleUpdateQuestion(idx, "imageUrl", "");
+                              handleUpdateQuestion(idx, "youtubeUrl", "");
+                            }}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[10px] font-black border transition-all",
+                              mediaType === "NONE"
+                                ? "bg-slate-800 text-white border-black"
+                                : "bg-slate-100 text-slate-600 hover:text-black border-slate-300"
+                            )}
+                          >
+                            Không có
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              handleUpdateQuestion(idx, "mediaType", "IMAGE");
+                            }}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[10px] font-black border transition-all flex items-center gap-1",
+                              mediaType === "IMAGE"
+                                ? "bg-[#C7F284] text-black border-black shadow-[1px_1px_0px_#000]"
+                                : "bg-slate-100 text-slate-600 hover:text-black border-slate-300"
+                            )}
+                          >
+                            <ImageIcon className="w-3 h-3" /> Hình ảnh
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              handleUpdateQuestion(idx, "mediaType", "YOUTUBE");
+                            }}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[10px] font-black border transition-all flex items-center gap-1",
+                              mediaType === "YOUTUBE"
+                                ? "bg-[#FFA39E] text-black border-black shadow-[1px_1px_0px_#000]"
+                                : "bg-slate-100 text-slate-600 hover:text-black border-slate-300"
+                            )}
+                          >
+                            <VideoIcon className="w-3 h-3" /> Video YouTube
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Case 1: Image URL Input & Preview */}
+                      {mediaType === "IMAGE" && (
+                        <div className="flex flex-col gap-2 pt-1 border-t border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={q.imageUrl || ""}
+                              onChange={(e) => handleUpdateQuestion(idx, "imageUrl", e.target.value)}
+                              placeholder="Dán đường dẫn ảnh (https://...)"
+                              className="flex-1 px-3 py-1.5 rounded-xl border border-black text-xs font-medium focus:outline-none bg-slate-50"
+                            />
+                            {q.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateQuestion(idx, "imageUrl", "")}
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Quick Sample Images */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-bold text-slate-400">Ảnh mẫu:</span>
+                            {SAMPLE_IMAGES.map((sample, sIdx) => (
+                              <button
+                                key={sIdx}
+                                type="button"
+                                onClick={() => handleUpdateQuestion(idx, "imageUrl", sample.url)}
+                                className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700 border border-slate-300"
+                              >
+                                {sample.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Image Live Preview */}
+                          {q.imageUrl && isValidImageUrl(q.imageUrl) && (
+                            <div className="mt-1 relative w-full max-h-48 rounded-xl overflow-hidden border border-black bg-slate-100 flex items-center justify-center">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={q.imageUrl}
+                                alt="Preview"
+                                className="max-h-48 object-contain"
+                                onError={(e) => {
+                                  (e.target as any).style.display = "none";
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Case 2: YouTube URL Input & Embed Preview */}
+                      {mediaType === "YOUTUBE" && (
+                        <div className="flex flex-col gap-2 pt-1 border-t border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={q.youtubeUrl || ""}
+                              onChange={(e) => handleUpdateQuestion(idx, "youtubeUrl", e.target.value)}
+                              placeholder="Dán link YouTube (VD: https://www.youtube.com/watch?v=... hoặc youtu.be/...)"
+                              className="flex-1 px-3 py-1.5 rounded-xl border border-black text-xs font-medium focus:outline-none bg-slate-50"
+                            />
+                            {q.youtubeUrl && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateQuestion(idx, "youtubeUrl", "")}
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Quick Sample Videos */}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-bold text-slate-400">Video mẫu:</span>
+                            {SAMPLE_VIDEOS.map((sample, sIdx) => (
+                              <button
+                                key={sIdx}
+                                type="button"
+                                onClick={() => handleUpdateQuestion(idx, "youtubeUrl", sample.url)}
+                                className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700 border border-slate-300"
+                              >
+                                {sample.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* YouTube Live Embed Preview */}
+                          {youtubeEmbed && (
+                            <div className="mt-1 w-full aspect-video rounded-xl overflow-hidden border-2 border-black bg-black">
+                              <iframe
+                                src={youtubeEmbed}
+                                title="YouTube Preview"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                                className="w-full h-full"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* --- OPTIONS / ANSWER EDITORS ACCORDING TO QUESTION TYPE --- */}
+                    {/* TYPE 1: SINGLE CHOICE (1 Đáp Án) */}
+                    {qType === "SINGLE" && (
+                      <div className="flex flex-col gap-2">
+                        <label className="text-[11px] font-black text-slate-700 uppercase flex items-center justify-between">
+                          <span>Các phương án lựa chọn (Bấm nút tròn để chọn đáp án đúng):</span>
+                          <span className="text-[10px] font-bold text-emerald-700">
+                            Đáp án đúng: {q.correctAnswer}
+                          </span>
+                        </label>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {q.options?.map((opt, oIdx) => {
+                            const isCorrect = opt === q.correctAnswer;
+                            return (
+                              <div
+                                key={oIdx}
+                                className={cn(
+                                  "flex items-center gap-2 p-2 rounded-2xl border-2 transition-all",
+                                  isCorrect
+                                    ? "bg-[#C7F284]/50 border-black shadow-[2px_2px_0px_#000]"
+                                    : "bg-white border-black/40"
+                                )}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    sound.playClick();
+                                    handleUpdateQuestion(idx, "correctAnswer", opt);
+                                  }}
+                                  className={cn(
+                                    "w-7 h-7 rounded-full border-2 border-black flex items-center justify-center shrink-0 font-black text-xs transition-all",
+                                    isCorrect ? "bg-[#C7F284] text-black" : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                                  )}
+                                  title="Chọn làm đáp án đúng"
+                                >
+                                  {isCorrect ? "✓" : String.fromCharCode(65 + oIdx)}
+                                </button>
+                                <input
+                                  type="text"
+                                  value={opt}
+                                  onChange={(e) => handleUpdateOption(idx, oIdx, e.target.value)}
+                                  placeholder={`Phương án ${String.fromCharCode(65 + oIdx)}`}
+                                  className="flex-1 px-2.5 py-1 rounded-xl border border-black/30 text-xs font-bold bg-transparent focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TYPE 2: MULTIPLE CHOICE (Chọn Nhiều Đáp Án) */}
+                    {qType === "MULTIPLE" && (
+                      <div className="flex flex-col gap-2">
+                        <label className="text-[11px] font-black text-slate-700 uppercase flex items-center justify-between">
+                          <span>Các phương án lựa chọn (Tích chọn tất cả đáp án đúng):</span>
+                          <span className="text-[10px] font-bold text-sky-700">
+                            Đã chọn {q.correctAnswers?.length || 0} đáp án đúng
+                          </span>
+                        </label>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {q.options?.map((opt, oIdx) => {
+                            const isChecked = q.correctAnswers?.includes(opt) || false;
+                            return (
+                              <div
+                                key={oIdx}
+                                className={cn(
+                                  "flex items-center gap-2 p-2 rounded-2xl border-2 transition-all",
+                                  isChecked
+                                    ? "bg-[#70B4FF]/40 border-black shadow-[2px_2px_0px_#000]"
+                                    : "bg-white border-black/40"
+                                )}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMultipleAnswer(idx, opt)}
+                                  className={cn(
+                                    "w-7 h-7 rounded-xl border-2 border-black flex items-center justify-center shrink-0 font-black text-xs transition-all",
+                                    isChecked
+                                      ? "bg-[#70B4FF] text-black"
+                                      : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                                  )}
+                                  title="Tích chọn đáp án đúng"
+                                >
+                                  {isChecked ? "✓" : String.fromCharCode(65 + oIdx)}
+                                </button>
+                                <input
+                                  type="text"
+                                  value={opt}
+                                  onChange={(e) => handleUpdateOption(idx, oIdx, e.target.value)}
+                                  placeholder={`Phương án ${String.fromCharCode(65 + oIdx)}`}
+                                  className="flex-1 px-2.5 py-1 rounded-xl border border-black/30 text-xs font-bold bg-transparent focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TYPE 3: TYPE_ANSWER (Gõ Từ) */}
+                    {qType === "TYPE_ANSWER" && (
+                      <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-amber-50/60 border-2 border-black">
+                        <div>
+                          <label className="text-[11px] font-black text-amber-900 uppercase block mb-1">
+                            Đáp án chính xác (Thí sinh cần gõ khớp từ này):
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={q.correctAnswer}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              handleUpdateQuestion(idx, "correctAnswer", val);
+                              handleUpdateQuestion(idx, "acceptedAnswers", [
+                                val,
+                                ...(q.acceptedAnswers?.filter((a) => a !== val) || []),
+                              ]);
+                            }}
+                            placeholder="VD: Fansipan"
+                            className="w-full px-3.5 py-2 rounded-xl border-2 border-black bg-white text-xs font-black text-slate-900 focus:outline-none shadow-inner"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] font-black text-slate-600 uppercase block mb-1">
+                            Các từ đồng nghĩa / chấp nhận thêm (Cách nhau bởi dấu phẩy):
+                          </label>
+                          <input
+                            type="text"
+                            value={q.acceptedAnswers?.join(", ") || ""}
+                            onChange={(e) => {
+                              const arr = e.target.value
+                                .split(",")
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                              handleUpdateQuestion(idx, "acceptedAnswers", arr);
+                            }}
+                            placeholder="VD: Fansipan, Phan Xi Pang, Phanxipang"
+                            className="w-full px-3 py-1.5 rounded-xl border border-black bg-white text-xs font-medium focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Explanation */}
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-500 uppercase block mb-1">
+                        Giải thích đáp án (Tùy chọn):
+                      </label>
+                      <input
+                        type="text"
+                        value={q.explanation || ""}
+                        onChange={(e) => handleUpdateQuestion(idx, "explanation", e.target.value)}
+                        placeholder="Giải thích vì sao đáp án này đúng..."
+                        className="w-full px-3 py-1.5 rounded-xl border border-black/40 text-xs font-medium bg-white focus:outline-none"
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
