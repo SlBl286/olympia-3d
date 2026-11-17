@@ -22,3 +22,4 @@ export async function query(text: string, params?: any[]) {
   const p = getDbPool();
   return p.query(text, params);
 }
+

@@ -4,23 +4,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
-import { QuizFormat } from "@/features/rooms/types";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
-import {
-  Sparkles,
-  Plus,
-  Search,
-  Key,
-  Flame,
-  Award,
-  Users,
-  Clock,
-  ArrowRight,
-  Bot,
-  Play,
-  Trash2,
-} from "lucide-react";
+import { Plus, Search, Flame, Award, Play, Trash2, Bot } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function RoomsPage() {
@@ -54,86 +40,71 @@ export default function RoomsPage() {
       router.push(`/room/${found.id}`);
     } else {
       sound.playWrong();
-      alert("Không tìm thấy phòng thi với mã PIN này. Vui lòng kiểm tra lại!");
+      alert("Mã PIN không tồn tại!");
     }
   };
 
   return (
-    <div className="flex-1 bg-slate-50 py-10 px-4">
-      <div className="max-w-6xl mx-auto flex flex-col gap-8">
-        {/* Header & Quick Action */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-200 pb-8">
+    <div className="flex-1 bg-[#FDFBF7] py-8 px-4">
+      <div className="max-w-5xl mx-auto flex flex-col gap-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-black pb-5">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-sky-800 text-xs font-bold mb-2">
-              <Flame className="w-3.5 h-3.5 text-rose-500" /> Sảnh Phòng Thi 2D (Quizizz Style)
-            </div>
-            <h1 className="text-3xl font-black text-slate-900 tracking-tight">
-              PHÒNG THI & BỘ ĐỀ TRẮC NGHIỆM
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+              PHÒNG THI
             </h1>
-            <p className="text-sm text-slate-500">
-              Chọn phòng thi theo Kiểu Bình Thường hoặc Format Olympia, hoặc tạo đề mới bằng DeepSeek AI.
-            </p>
+            <p className="text-xs text-slate-500 font-medium">Chọn phòng hoặc nhập mã PIN để vào thi.</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
             <button
               onClick={() => {
                 sound.playClick();
                 setShowAIModal(true);
               }}
-              className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-600 to-amber-500 text-white font-black text-sm shadow-lg shadow-sky-500/25 hover:scale-105 transition-all"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#183A37] text-white font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
-              <Bot className="w-4 h-4" /> Sinh đề AI DeepSeek
+              <Bot className="w-3.5 h-3.5 text-[#FFB74D]" /> Tạo bằng AI
             </button>
 
             <Link
               href="/rooms/create"
               onClick={() => sound.playClick()}
-              className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm border border-slate-200 shadow-sm transition-all"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] hover:bg-slate-50 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
-              <Plus className="w-4 h-4 text-slate-500" /> Tạo phòng thủ công
+              <Plus className="w-3.5 h-3.5" /> Tạo thủ công
             </Link>
           </div>
         </div>
 
-        {/* Enter PIN Code Box (Quizizz / Kahoot Style) */}
-        <div className="w-full bg-gradient-to-r from-sky-500 via-indigo-600 to-amber-500 rounded-3xl p-6 sm:p-8 text-white shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="flex flex-col text-center sm:text-left">
-            <span className="text-xs font-bold uppercase tracking-widest text-sky-200 mb-1">
-              Tham gia nhanh bằng mã PIN
-            </span>
-            <h3 className="text-xl sm:text-2xl font-black">Nhập mã phòng thi 6 số</h3>
-            <p className="text-xs text-sky-100 mt-1">
-              Nhập mã game PIN do giáo viên hoặc chủ phòng cung cấp để vào thi ngay.
-            </p>
-          </div>
-
+        {/* Enter PIN Row */}
+        <div className="bg-[#FFA39E]/30 p-4 rounded-3xl border-2 border-black shadow-[3px_3px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span className="text-xs font-black text-black">Vào phòng bằng mã PIN:</span>
           <form onSubmit={handleJoinByPin} className="flex items-center gap-2 w-full sm:w-auto">
             <input
               type="text"
               maxLength={6}
               value={pinCode}
               onChange={(e) => setPinCode(e.target.value)}
-              placeholder="VD: 202688"
-              className="w-full sm:w-44 px-4 py-3 rounded-2xl bg-white text-slate-900 font-black text-base text-center uppercase tracking-widest shadow-inner focus:outline-none focus:ring-4 focus:ring-white/40"
+              placeholder="123 456"
+              className="px-4 py-1.5 rounded-full bg-white border-2 border-black text-xs font-black text-center tracking-widest uppercase focus:outline-none w-32"
             />
             <button
               type="submit"
-              className="px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-sm shadow-md transition-all shrink-0 hover:scale-105"
+              className="px-5 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
             >
-              Vào thi
+              Vào
             </button>
           </form>
         </div>
 
-        {/* Filters & Search */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-          {/* Format Tabs */}
-          <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar">
+        {/* Filters */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
             {[
-              { id: "ALL", label: "Tất cả phòng" },
-              { id: "STANDARD", label: "Kiểu Bình Thường (2D Quiz)" },
-              { id: "OLYMPIA", label: "Format Olympia (4 Vòng)" },
+              { id: "ALL", label: "Tất cả" },
+              { id: "STANDARD", label: "Trắc nghiệm" },
+              { id: "OLYMPIA", label: "Olympia" },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -142,10 +113,10 @@ export default function RoomsPage() {
                   setFilterFormat(tab.id);
                 }}
                 className={cn(
-                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0",
+                  "px-3.5 py-1.5 rounded-full text-xs font-black border-2 border-black transition-all",
                   filterFormat === tab.id
-                    ? "bg-sky-500 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100"
+                    ? "bg-[#FFB74D] text-black shadow-[2px_2px_0px_#000]"
+                    : "bg-white text-slate-700 hover:bg-slate-100"
                 )}
               >
                 {tab.label}
@@ -153,94 +124,65 @@ export default function RoomsPage() {
             ))}
           </div>
 
-          {/* Search */}
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full sm:w-60">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo tên, chủ đề, mã PIN..."
-              className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
+              placeholder="Tìm phòng..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-full bg-white border-2 border-black text-xs font-bold focus:outline-none"
             />
           </div>
         </div>
 
         {/* Rooms Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredRooms.map((room) => {
             const isStandard = room.format === "STANDARD";
 
             return (
               <div
                 key={room.id}
-                className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm hover:border-sky-300 hover:shadow-md transition-all flex flex-col justify-between gap-4 group"
+                className="bg-white rounded-3xl p-5 border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-col justify-between gap-4"
               >
                 <div>
-                  {/* Top Badges */}
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center justify-between mb-2">
                     <span
                       className={cn(
-                        "text-[10px] font-black uppercase px-2.5 py-1 rounded-full flex items-center gap-1",
-                        isStandard
-                          ? "bg-rose-50 text-rose-700 border border-rose-200"
-                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                        "text-[10px] font-black uppercase px-2 py-0.5 rounded-full border border-black",
+                        isStandard ? "bg-[#FF8E8E] text-black" : "bg-[#FFB74D] text-black"
                       )}
                     >
-                      {isStandard ? (
-                        <>
-                          <Flame className="w-3 h-3 text-rose-500" /> Kiểu Bình Thường
-                        </>
-                      ) : (
-                        <>
-                          <Award className="w-3 h-3 text-amber-600" /> Format Olympia
-                        </>
-                      )}
+                      {isStandard ? "Trắc nghiệm" : "Olympia"}
                     </span>
-
-                    <span className="text-xs font-mono font-black text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-lg">
+                    <span className="text-[11px] font-mono font-black text-slate-500">
                       PIN: {room.code}
                     </span>
                   </div>
 
-                  {/* Title & Topic */}
-                  <h3 className="text-base font-black text-slate-900 group-hover:text-sky-600 transition-colors leading-snug mb-1">
+                  <h3 className="text-sm font-black text-slate-900 leading-snug mb-1">
                     {room.title}
                   </h3>
-                  <p className="text-xs text-slate-500 line-clamp-2 mb-3">{room.topic}</p>
+                  <p className="text-xs text-slate-500 line-clamp-1 mb-2">{room.topic}</p>
 
-                  {/* Metrics */}
-                  <div className="grid grid-cols-3 gap-2 py-3 px-3.5 bg-slate-50 rounded-2xl border border-slate-100 text-center">
-                    <div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Số câu</div>
-                      <div className="text-xs font-black text-slate-800">
-                        {room.questions.length} câu
-                      </div>
-                    </div>
-                    <div className="border-x border-slate-200">
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Thời gian</div>
-                      <div className="text-xs font-black text-slate-800">
-                        {room.timePerQuestion}s/câu
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Độ khó</div>
-                      <div className="text-xs font-black text-slate-800">{room.difficulty}</div>
-                    </div>
+                  <div className="text-[11px] font-bold text-slate-400 flex items-center gap-2">
+                    <span>{room.questions.length} câu</span>
+                    <span>•</span>
+                    <span>{room.timePerQuestion}s/câu</span>
                   </div>
                 </div>
 
-                {/* Bottom Actions */}
                 <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                   <button
                     onClick={() => {
-                      if (confirm("Bạn có chắc chắn muốn xóa phòng thi này?")) {
+                      if (confirm("Xóa phòng thi này?")) {
                         sound.playClick();
                         deleteRoom(room.id);
                       }
                     }}
-                    className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-colors"
-                    title="Xóa phòng thi"
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                    title="Xóa"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -249,11 +191,11 @@ export default function RoomsPage() {
                     href={`/room/${room.id}`}
                     onClick={() => sound.playClick()}
                     className={cn(
-                      "flex items-center gap-1.5 px-4 py-2 rounded-xl text-white font-bold text-xs shadow transition-transform hover:scale-105",
-                      isStandard ? "bg-sky-500 hover:bg-sky-600" : "bg-amber-500 hover:bg-amber-600"
+                      "px-4 py-1.5 rounded-full font-black text-xs border-2 border-black text-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1",
+                      isStandard ? "bg-[#C7F284]" : "bg-[#FFB74D]"
                     )}
                   >
-                    <Play className="w-3.5 h-3.5" /> Bắt đầu thi <ArrowRight className="w-3.5 h-3.5" />
+                    <Play className="w-3 h-3" /> Vào thi
                   </Link>
                 </div>
               </div>
@@ -261,10 +203,8 @@ export default function RoomsPage() {
           })}
         </div>
 
-        {/* AI Generator Modal */}
         <AIGeneratorModal isOpen={showAIModal} onClose={() => setShowAIModal(false)} />
       </div>
     </div>
   );
 }
-
