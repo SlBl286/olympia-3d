@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Question } from "@/features/questions/types";
+import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { sound } from "@/lib/sound";
 import { playConfetti } from "@/lib/utils";
 import {
@@ -14,16 +15,18 @@ import {
   RotateCcw,
   Sparkles,
   Trophy,
-  Volume2,
-  VolumeX,
-  Zap,
+  LogIn,
+  User,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import Link from "next/link";
 
 interface StandardQuiz2DViewProps {
   questions: Question[];
   roomTitle: string;
   timePerQuestion?: number;
+  roomId?: string;
   onFinish?: (score: number, accuracy: number) => void;
   onExit?: () => void;
 }
@@ -32,9 +35,18 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   questions,
   roomTitle,
   timePerQuestion = 20,
+  roomId = "default-room",
   onFinish,
   onExit,
 }) => {
+  const user = useAuthStore((s) => s.user);
+  const guestName = useAuthStore((s) => s.guestName);
+  const setGuestName = useAuthStore((s) => s.setGuestName);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+
+  const [playerName, setPlayerName] = useState(user ? user.username : guestName);
+  const [isEditingName, setIsEditingName] = useState(false);
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [isAnswered, setIsAnswered] = useState(false);
@@ -48,9 +60,17 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const [timeRemaining, setTimeRemaining] = useState(timePerQuestion);
   const [earnedPoints, setEarnedPoints] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
+  const [savedStatus, setSavedStatus] = useState<{ saved: boolean; message: string } | null>(null);
 
   const currentQ = questions[currentIndex];
   const totalQuestions = questions.length;
+
+  // Sync player name if user logs in
+  useEffect(() => {
+    if (user) {
+      setPlayerName(user.username);
+    }
+  }, [user]);
 
   // Countdown timer
   useEffect(() => {
@@ -96,7 +116,6 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       if (nextStreak > highestStreak) setHighestStreak(nextStreak);
       setCorrectCount((prev) => prev + 1);
 
-      // Quizizz formula: Base (1000) + speed bonus (remaining * 30) + streak bonus (streak * 150)
       const speedBonus = Math.floor(timeRemaining * 30);
       const streakBonus = Math.min(nextStreak * 150, 600);
       const pts = (currentQ.points || 1000) + speedBonus + streakBonus;
@@ -109,6 +128,33 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     }
   };
 
+  // Save to leaderboard on finish
+  const saveLeaderboardScore = async (finalScore: number, accuracy: number, maxStreak: number) => {
+    try {
+      const res = await fetch("/api/leaderboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: user?.id || null,
+          username: playerName,
+          roomId,
+          roomTitle,
+          format: "STANDARD",
+          score: finalScore,
+          accuracy,
+          highestStreak: maxStreak,
+        }),
+      });
+      const data = await res.json();
+      setSavedStatus({
+        saved: data.saved,
+        message: data.message,
+      });
+    } catch {
+      // ignore
+    }
+  };
+
   // Advance to next question
   const handleNext = () => {
     sound.playClick();
@@ -117,7 +163,9 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       sound.playVictory();
       playConfetti();
       const accuracy = Math.round(((correctCount + (isCorrect ? 1 : 0)) / totalQuestions) * 100);
-      onFinish?.(score, accuracy);
+      const finalScore = score + (isCorrect ? earnedPoints : 0);
+      saveLeaderboardScore(finalScore, accuracy, highestStreak);
+      onFinish?.(finalScore, accuracy);
     } else {
       setCurrentIndex((prev) => prev + 1);
       setSelectedOption(null);
@@ -139,28 +187,29 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setHighestStreak(0);
     setCorrectCount(0);
     setIsFinished(false);
+    setSavedStatus(null);
     setTimeRemaining(questions[0]?.timeLimit || timePerQuestion);
   };
 
-  // Color theme for options A, B, C, D (Quizizz Style)
+  // Color theme for options A, B, C, D (Neo-Brutalist Pop Style)
   const optionThemes = [
     {
-      bg: "bg-rose-500 hover:bg-rose-600 text-white border-rose-600 shadow-rose-500/20",
+      bg: "bg-[#FF8E8E] hover:bg-[#ff7a7a] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
       shape: "▲",
       letter: "A",
     },
     {
-      bg: "bg-blue-500 hover:bg-blue-600 text-white border-blue-600 shadow-blue-500/20",
+      bg: "bg-[#70B4FF] hover:bg-[#5ca5f5] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
       shape: "◆",
       letter: "B",
     },
     {
-      bg: "bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-amber-500/20",
+      bg: "bg-[#FFC069] hover:bg-[#ffb44d] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
       shape: "●",
       letter: "C",
     },
     {
-      bg: "bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-emerald-500/20",
+      bg: "bg-[#C7F284] hover:bg-[#bde672] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
       shape: "■",
       letter: "D",
     },
@@ -170,57 +219,91 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   if (isFinished) {
     const accuracy = Math.round((correctCount / totalQuestions) * 100);
     return (
-      <div className="w-full max-w-3xl mx-auto py-10 px-4 flex flex-col items-center">
-        <div className="w-full bg-white rounded-3xl p-8 border border-sky-100 shadow-2xl flex flex-col items-center text-center animate-scaleUp">
-          <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-400 via-yellow-300 to-amber-200 flex items-center justify-center text-4xl shadow-xl border-4 border-amber-300 mb-4 animate-bounce">
+      <div className="w-full max-w-2xl mx-auto py-8 px-4 flex flex-col items-center">
+        <div className="w-full bg-[#FFFDF9] rounded-3xl p-8 border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col items-center text-center animate-scaleUp">
+          <div className="w-20 h-20 rounded-full bg-[#FFB74D] border-[2.5px] border-black flex items-center justify-center text-4xl shadow-[3px_3px_0px_#000] mb-4 animate-bounce">
             🏆
           </div>
 
-          <span className="text-xs font-black uppercase tracking-widest text-amber-600 bg-amber-50 px-3 py-1 rounded-full border border-amber-200 mb-2">
+          <span className="text-xs font-black uppercase tracking-widest text-black bg-[#C7F284] px-3.5 py-1 rounded-full border-2 border-black shadow-[1px_1px_0px_#000] mb-2">
             HOÀN THÀNH BÀI THI
           </span>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mb-1">{roomTitle}</h2>
-          <p className="text-xs text-slate-500 mb-6">Đấu trường trắc nghiệm 2D Quizizz Style</p>
+
+          {/* Player Name Display */}
+          <div className="text-xs font-bold text-slate-600 mb-5">
+            Thí sinh: <span className="text-black font-black underline">{playerName}</span>
+            {!user && <span className="text-rose-600 ml-1.5">(Chưa đăng nhập)</span>}
+          </div>
 
           {/* Big Score Card */}
-          <div className="w-full grid grid-cols-3 gap-3 p-4 rounded-2xl bg-gradient-to-r from-sky-50 via-indigo-50/50 to-amber-50 border border-sky-200/80 mb-6">
+          <div className="w-full grid grid-cols-3 gap-2 p-4 rounded-2xl bg-white border-2 border-black shadow-[3px_3px_0px_#000] mb-5">
             <div className="flex flex-col items-center">
-              <span className="text-[11px] font-bold text-slate-400 uppercase">Tổng điểm</span>
-              <span className="text-2xl sm:text-3xl font-black text-amber-600">
+              <span className="text-[10px] font-black text-slate-400 uppercase">Tổng điểm</span>
+              <span className="text-2xl sm:text-3xl font-black text-[#B45309]">
                 {score.toLocaleString()}
               </span>
             </div>
-            <div className="flex flex-col items-center border-x border-slate-200/60">
-              <span className="text-[11px] font-bold text-slate-400 uppercase">Độ chính xác</span>
+            <div className="flex flex-col items-center border-x-2 border-slate-200">
+              <span className="text-[10px] font-black text-slate-400 uppercase">Chính xác</span>
               <span className="text-2xl sm:text-3xl font-black text-emerald-600">{accuracy}%</span>
             </div>
             <div className="flex flex-col items-center">
-              <span className="text-[11px] font-bold text-slate-400 uppercase">Chuỗi Streak</span>
+              <span className="text-[10px] font-black text-slate-400 uppercase">Streak cao nhất</span>
               <span className="text-2xl sm:text-3xl font-black text-rose-500 flex items-center gap-1">
                 🔥 {highestStreak}
               </span>
             </div>
           </div>
 
-          <div className="text-xs text-slate-600 mb-6">
-            Bạn đã trả lời đúng <span className="font-bold text-emerald-600">{correctCount}</span> trên tổng số{" "}
-            <span className="font-bold text-slate-900">{totalQuestions}</span> câu hỏi!
-          </div>
+          {/* Database Saving Status Banner */}
+          {savedStatus && (
+            <div
+              className={cn(
+                "w-full p-4 rounded-2xl border-2 border-black shadow-[2px_2px_0px_#000] mb-6 text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs",
+                savedStatus.saved ? "bg-[#C7F284]/40 text-black" : "bg-[#FFA39E]/40 text-black"
+              )}
+            >
+              <div className="flex items-start gap-2">
+                {savedStatus.saved ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldAlert className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
+                )}
+                <span className="font-bold leading-relaxed">{savedStatus.message}</span>
+              </div>
+
+              {!user && (
+                <button
+                  onClick={() => openAuthModal("LOGIN")}
+                  className="px-4 py-2 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0"
+                >
+                  Đăng nhập ngay
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-3 w-full">
             <button
               onClick={handleRestart}
-              className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white font-black text-sm shadow-lg shadow-sky-500/25 hover:scale-105 transition-all"
+              className="flex items-center gap-2 px-6 py-3 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
               <RotateCcw className="w-4 h-4" /> Làm lại bài thi
             </button>
+            <Link
+              href="/leaderboard"
+              className="flex items-center gap-1.5 px-6 py-3 rounded-full bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+            >
+              <Trophy className="w-4 h-4" /> Xem Bảng Xếp Hạng
+            </Link>
             {onExit && (
               <button
                 onClick={onExit}
-                className="px-6 py-3.5 rounded-2xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50 transition-colors"
+                className="px-5 py-3 rounded-full bg-white text-slate-700 font-bold text-xs border-2 border-black shadow-[2px_2px_0px_#000] hover:bg-slate-50 transition-colors"
               >
-                Rời phòng thi
+                Rời phòng
               </button>
             )}
           </div>
@@ -233,76 +316,103 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const timePercent = Math.round((timeRemaining / (currentQ?.timeLimit || timePerQuestion)) * 100);
 
   return (
-    <div className="w-full max-w-4xl mx-auto py-6 px-4 flex flex-col gap-5">
+    <div className="w-full max-w-4xl mx-auto py-4 px-4 flex flex-col gap-4">
       {/* --- TOP 2D QUIZ HEADER --- */}
-      <div className="w-full bg-white rounded-2xl p-4 border border-sky-100 shadow-md flex items-center justify-between gap-4">
-        {/* Progress & Question Counter */}
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center font-black text-sm text-indigo-700">
-            {currentIndex + 1}/{totalQuestions}
+      <div className="w-full bg-[#FFFDF9] rounded-3xl p-4 border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-wrap items-center justify-between gap-4">
+        {/* Player Name Tag (Editable for guests, locked for logged in) */}
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-[#FFB74D] border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center font-black text-sm">
+            {user ? user.avatar : "👤"}
           </div>
-          <div className="flex flex-col">
-            <span className="text-xs font-bold text-slate-900 truncate max-w-[180px] sm:max-w-xs">
-              {roomTitle}
-            </span>
-            <div className="w-28 sm:w-40 h-2 bg-slate-100 rounded-full overflow-hidden mt-1">
-              <div
-                className="h-full bg-gradient-to-r from-sky-500 to-indigo-600 transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
+          <div>
+            <div className="flex items-center gap-1.5">
+              {isEditingName && !user ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={playerName}
+                    onChange={(e) => {
+                      setPlayerName(e.target.value);
+                      setGuestName(e.target.value);
+                    }}
+                    onBlur={() => setIsEditingName(false)}
+                    autoFocus
+                    className="px-2 py-0.5 rounded-lg border-2 border-black text-xs font-black w-32"
+                  />
+                  <button
+                    onClick={() => setIsEditingName(false)}
+                    className="px-2 py-0.5 rounded bg-[#C7F284] text-black font-black text-[10px] border border-black"
+                  >
+                    Xong
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => !user && setIsEditingName(true)}
+                  className="font-black text-xs text-slate-900 hover:underline flex items-center gap-1"
+                  title={!user ? "Nhấn để đổi tên thí sinh" : "Tài khoản chính thức"}
+                >
+                  <span>{playerName}</span>
+                  {!user && <span className="text-[10px] text-slate-400 font-normal">✎</span>}
+                </button>
+              )}
             </div>
+            <span className="text-[10px] font-bold text-slate-400">
+              {user ? "Đã đăng nhập (Sẽ lưu điểm)" : "Khách (Chưa lưu điểm)"}
+            </span>
           </div>
         </div>
 
-        {/* Live Score & Streak */}
+        {/* Question Counter & Score & Streak */}
         <div className="flex items-center gap-3">
           {streak > 1 && (
-            <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-600 text-xs font-black animate-pulse">
-              <Flame className="w-4 h-4 fill-rose-500 text-rose-600" />
+            <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#FFA39E] border-2 border-black shadow-[2px_2px_0px_#000] text-black text-xs font-black animate-pulse">
+              <Flame className="w-3.5 h-3.5 text-rose-600 fill-rose-600" />
               <span>x{streak} Streak!</span>
             </div>
           )}
 
-          <div className="flex flex-col items-end">
-            <span className="text-[10px] font-bold text-slate-400 uppercase">Điểm</span>
-            <span className="text-lg font-black text-amber-600 leading-none">
-              {score.toLocaleString()}
+          <div className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#FFC069] border-2 border-black shadow-[2px_2px_0px_#000]">
+            <span className="text-xs font-black text-black">{score.toLocaleString()} đ</span>
+          </div>
+
+          <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border-2 border-black font-black text-xs">
+            <span>
+              {currentIndex + 1}/{totalQuestions}
             </span>
           </div>
 
-          {/* Time Remaining Pill */}
+          {/* Time Remaining */}
           <div
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-sm border transition-colors",
-              timeRemaining <= 4
-                ? "bg-rose-50 text-rose-600 border-rose-300 animate-pulse"
-                : "bg-slate-50 text-slate-800 border-slate-200"
+              "flex items-center gap-1 px-3 py-1.5 rounded-full border-2 border-black font-black text-xs transition-colors shadow-[2px_2px_0px_#000]",
+              timeRemaining <= 4 ? "bg-[#FFA39E] text-rose-950 animate-pulse" : "bg-white text-black"
             )}
           >
-            <Clock className="w-4 h-4 text-sky-600" />
+            <Clock className="w-3.5 h-3.5" />
             <span>{timeRemaining}s</span>
           </div>
         </div>
       </div>
 
       {/* --- TIME PROGRESS BAR --- */}
-      <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+      <div className="w-full h-2.5 bg-slate-200 rounded-full border-2 border-black overflow-hidden">
         <div
           className={cn(
             "h-full transition-all duration-1000 linear",
-            timeRemaining <= 5 ? "bg-rose-500" : "bg-sky-500"
+            timeRemaining <= 5 ? "bg-[#FFA39E]" : "bg-[#C7F284]"
           )}
           style={{ width: `${timePercent}%` }}
         />
       </div>
 
-      {/* --- MAIN 2D QUESTION CARD --- */}
-      <div className="w-full bg-white rounded-3xl p-6 sm:p-10 border border-sky-100 shadow-xl flex flex-col gap-4 text-center relative overflow-hidden">
+      {/* --- MAIN QUESTION CARD --- */}
+      <div className="w-full bg-white rounded-3xl p-6 sm:p-10 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-4 text-center">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full">
+          <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
             {currentQ.category || "Tổng hợp"}
           </span>
-          <span className="text-xs font-black text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
+          <span className="text-xs font-black text-black bg-[#C7F284] px-2.5 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
             +{currentQ.points || 1000} đ
           </span>
         </div>
@@ -312,7 +422,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         </h2>
       </div>
 
-      {/* --- 4 QUIZIZZ-STYLE OPTION CARDS --- */}
+      {/* --- 4 NEO-BRUTALIST OPTION BUTTONS --- */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {currentQ.options?.map((option, idx) => {
           const theme = optionThemes[idx % optionThemes.length];
@@ -320,16 +430,16 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
           const isCorrectAnswer =
             option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
 
-          let cardStyle = `${theme.bg} shadow-md`;
+          let cardStyle = theme.bg;
 
           if (isAnswered) {
             if (isCorrectAnswer) {
               cardStyle =
-                "bg-emerald-500 text-white border-emerald-600 ring-4 ring-emerald-300 shadow-lg scale-[1.02]";
+                "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[4px_5px_0px_#000] scale-[1.01]";
             } else if (isSelected && !isCorrect) {
-              cardStyle = "bg-rose-600 text-white border-rose-700 opacity-90 ring-4 ring-rose-300";
+              cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black opacity-90";
             } else {
-              cardStyle = "bg-slate-200 text-slate-400 border-slate-300 opacity-40 cursor-not-allowed";
+              cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
             }
           }
 
@@ -339,12 +449,11 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               disabled={isAnswered}
               onClick={() => handleSelectOption(option)}
               className={cn(
-                "p-5 rounded-2xl border-2 flex items-center gap-4 text-left font-bold text-base transition-all duration-200 active:scale-95 group",
+                "p-5 rounded-2xl flex items-center gap-4 text-left font-black text-base transition-all duration-150 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none group",
                 cardStyle
               )}
             >
-              {/* Shape / Icon Badge */}
-              <div className="w-10 h-10 rounded-xl bg-black/15 flex items-center justify-center text-lg font-black shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-black/10 border border-black/20 flex items-center justify-center text-lg font-black shrink-0">
                 {theme.shape}
               </div>
               <span className="flex-1 leading-snug">{option}</span>
@@ -353,32 +462,30 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         })}
       </div>
 
-      {/* --- POST-ANSWER FEEDBACK BANNER (QUIZIZZ STYLE) --- */}
+      {/* --- POST-ANSWER FEEDBACK BANNER --- */}
       {isAnswered && (
         <div
           className={cn(
-            "p-5 rounded-2xl border-2 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-4 animate-scaleUp",
-            isCorrect
-              ? "bg-emerald-50 border-emerald-300 text-emerald-950"
-              : "bg-rose-50 border-rose-300 text-rose-950"
+            "p-5 rounded-2xl border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-4 animate-scaleUp",
+            isCorrect ? "bg-[#C7F284] text-black" : "bg-[#FF8E8E] text-black"
           )}
         >
           <div className="flex items-start gap-3">
             {isCorrect ? (
-              <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-6 h-6 text-black shrink-0 mt-0.5" />
             ) : (
-              <XCircle className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+              <XCircle className="w-6 h-6 text-black shrink-0 mt-0.5" />
             )}
             <div>
               <div className="text-sm font-black flex items-center gap-2">
                 <span>{isCorrect ? "CHÍNH XÁC!" : "CHƯA CHÍNH XÁC!"}</span>
                 {isCorrect && (
-                  <span className="text-xs bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded-full">
+                  <span className="text-xs bg-white text-black px-2 py-0.5 rounded-full border border-black font-black">
                     +{earnedPoints} điểm
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+              <p className="text-xs font-semibold text-slate-800 mt-1 leading-relaxed">
                 {isCorrect
                   ? currentQ.explanation || "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
                   : `Đáp án đúng là: ${currentQ.correctAnswer}. ${currentQ.explanation || ""}`}
@@ -388,7 +495,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
           <button
             onClick={handleNext}
-            className="flex items-center gap-2 px-6 py-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-black text-sm shadow-md shrink-0 transition-transform hover:scale-105"
+            className="flex items-center gap-2 px-6 py-3 rounded-full bg-white text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
           >
             {currentIndex + 1 >= totalQuestions ? "Xem kết quả" : "Câu tiếp theo"}
             <ArrowRight className="w-4 h-4" />

@@ -159,3 +159,4 @@ export const DEFAULT_ROOMS: QuizRoom[] = [
     createdAt: "2026-11-17T22:00:00Z",
   },
 ];
+

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
+import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
 import {
@@ -19,12 +20,17 @@ import {
   Key,
   Shield,
   Layers,
+  Trophy,
+  LogIn,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function HomePage() {
   const router = useRouter();
   const getRoomByCode = useRoomStore((s) => s.getRoomByCode);
+  const user = useAuthStore((s) => s.user);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+
   const [pinCode, setPinCode] = useState("");
   const [showAIModal, setShowAIModal] = useState(false);
 
@@ -39,72 +45,96 @@ export default function HomePage() {
       router.push(`/room/${found.id}`);
     } else {
       sound.playWrong();
-      alert("Mã PIN không đúng. Vui lòng thử lại với mã 202688 hoặc 892145!");
+      alert("Mã PIN không đúng. Vui lòng thử lại với mã 892145 hoặc 202688!");
     }
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-50">
-      {/* --- HERO SECTION: QUIZIZZ / KAHOOT 2D STYLE --- */}
-      <section className="relative w-full py-16 sm:py-24 px-4 overflow-hidden bg-gradient-to-b from-sky-100/60 via-white to-slate-50">
-        <div className="max-w-6xl mx-auto flex flex-col items-center text-center gap-8 relative z-10">
-          {/* Top AI Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sky-100 text-sky-900 text-xs font-black tracking-wide border border-sky-300 shadow-sm animate-pulse-subtle">
-            <Bot className="w-4 h-4 text-sky-600" />
-            <span>Tích hợp DeepSeek AI Generator • Giao diện 2D Quizizz Siêu Nhanh</span>
-          </div>
-
-          {/* Main Headline */}
-          <div className="max-w-3xl flex flex-col gap-3">
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.15]">
-              ĐẤU TRƯỜNG TRÍ TUỆ 2D{" "}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-600 via-indigo-600 to-amber-500">
-                QUIZ & OLYMPIA
-              </span>
-            </h1>
-            <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
-              Nền tảng thi đấu trắc nghiệm phong cách Quiz.com. Hỗ trợ tạo đề linh hoạt theo{" "}
-              <strong className="text-slate-900">Kiểu Bình Thường</strong> hoặc{" "}
-              <strong className="text-slate-900">Format 4 Vòng Olympia</strong>, tự động sinh câu hỏi bằng{" "}
-              <strong className="text-sky-600">DeepSeek AI</strong>.
+    <div className="flex-1 flex flex-col bg-[#FDFBF7]">
+      {/* --- BANNER FROM UPLOADED IMAGE: Dark Teal Neo-Brutalist Banner --- */}
+      <section className="w-full max-w-6xl mx-auto px-4 pt-6">
+        <div className="w-full bg-[#183A37] rounded-3xl p-6 sm:p-8 border-[3px] border-black shadow-[4px_5px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-5 text-center sm:text-left">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-black uppercase tracking-widest text-[#C7F284]">
+              Đấu Trí Trực Tuyến 2D
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-[#FFFDF9] tracking-tight">
+              Can&apos;t decide? Let players vote
+            </h2>
+            <p className="text-xs text-slate-300 font-medium">
+              Chế độ bình chọn câu hỏi & khảo thí tương tác thời gian thực cho lớp học và nhóm bạn!
             </p>
           </div>
 
-          {/* Enter Game PIN Code Box (Quizizz Hero Centerpiece) */}
-          <div className="w-full max-w-xl bg-white rounded-3xl p-6 sm:p-8 border-2 border-sky-200 shadow-2xl flex flex-col items-center gap-4">
-            <div className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
-              <Key className="w-4 h-4 text-amber-500" /> Tham gia trận đấu ngay bằng mã PIN
+          <Link
+            href="/rooms"
+            onClick={() => sound.playClick()}
+            className="px-7 py-3 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all shrink-0"
+          >
+            Start vote mode
+          </Link>
+        </div>
+      </section>
+
+      {/* --- HERO SECTION --- */}
+      <section className="relative w-full py-12 px-4">
+        <div className="max-w-5xl mx-auto flex flex-col items-center text-center gap-7">
+          {/* Top Tag */}
+          <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-[#C7F284] border-2 border-black shadow-[2px_2px_0px_#000] text-black text-xs font-black">
+            <Bot className="w-4 h-4" />
+            <span>Tích hợp DeepSeek AI • Lưu Bảng Xếp Hạng PostgreSQL</span>
+          </div>
+
+          {/* Main Title */}
+          <div className="max-w-3xl flex flex-col gap-3">
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.15]">
+              ĐẤU TRƯỜNG QUIZ 2D &{" "}
+              <span className="text-[#B45309] underline decoration-[#FFB74D] decoration-wavy">
+                FORMAT OLYMPIA
+              </span>
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto font-medium">
+              Tạo phòng thi theo <strong className="text-black font-black">Kiểu Bình Thường</strong> (Quizizz 2D) hoặc{" "}
+              <strong className="text-black font-black">Format 4 Vòng Olympia</strong>. Đăng nhập để tự động lưu điểm lên Bảng Xếp Hạng!
+            </p>
+          </div>
+
+          {/* Enter Game PIN Box (Styled with Coral Pink & Black Borders from Image) */}
+          <div className="w-full max-w-lg bg-[#FFA39E]/30 rounded-3xl p-6 sm:p-7 border-[2.5px] border-black shadow-[5px_6px_0px_#000] flex flex-col items-center gap-4">
+            <div className="flex items-center gap-2 text-xs font-black uppercase text-black">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#FF8E8E] border border-black" />
+              <span>Vào nhanh bằng Game PIN</span>
             </div>
 
-            <form onSubmit={handleJoinPin} className="w-full flex flex-col sm:flex-row items-center gap-3">
+            <form onSubmit={handleJoinPin} className="w-full flex flex-col sm:flex-row items-center gap-2.5">
               <input
                 type="text"
                 maxLength={6}
                 value={pinCode}
                 onChange={(e) => setPinCode(e.target.value)}
-                placeholder="Nhập mã PIN (VD: 892145)"
-                className="w-full sm:flex-1 px-5 py-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-slate-900 font-black text-lg text-center tracking-widest uppercase focus:outline-none focus:border-sky-500 focus:bg-white transition-all shadow-inner"
+                placeholder="123 456"
+                className="w-full sm:flex-1 px-5 py-3 rounded-full bg-white border-2 border-black text-black font-black text-lg text-center tracking-widest uppercase shadow-inner focus:outline-none focus:ring-4 focus:ring-[#C7F284]"
               />
               <button
                 type="submit"
-                className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-600 hover:to-indigo-700 text-white font-black text-base shadow-lg shadow-sky-500/25 transition-transform hover:scale-105 active:scale-95 shrink-0"
+                className="w-full sm:w-auto px-7 py-3 rounded-full bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all shrink-0"
               >
                 Vào Thi Ngay
               </button>
             </form>
 
-            <div className="text-[11px] text-slate-400 flex items-center gap-2">
-              <span>Mã mẫu sẵn có:</span>
+            <div className="text-[11px] text-slate-600 font-bold flex items-center gap-2">
+              <span>Mã có sẵn:</span>
               <button
                 onClick={() => setPinCode("892145")}
-                className="font-mono font-bold text-sky-600 underline"
+                className="font-mono underline text-sky-700"
               >
                 892145 (Quiz 2D)
               </button>
               <span>•</span>
               <button
                 onClick={() => setPinCode("202688")}
-                className="font-mono font-bold text-amber-600 underline"
+                className="font-mono underline text-amber-700"
               >
                 202688 (Olympia)
               </button>
@@ -112,155 +142,126 @@ export default function HomePage() {
           </div>
 
           {/* Quick Buttons */}
-          <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               onClick={() => {
                 sound.playClick();
                 setShowAIModal(true);
               }}
-              className="flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-700 hover:to-sky-700 text-white font-black text-sm shadow-xl shadow-indigo-500/25 transition-all hover:scale-105"
+              className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#183A37] text-white font-black text-xs border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all hover:bg-[#122e2b]"
             >
-              <Bot className="w-5 h-5 text-amber-300" />
-              Sinh Đề Tự Động Bằng DeepSeek AI
+              <Bot className="w-4 h-4 text-[#FFB74D]" />
+              Sinh Đề DeepSeek AI
             </button>
 
             <Link
               href="/rooms"
               onClick={() => sound.playClick()}
-              className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm border border-slate-200 shadow-sm hover:border-sky-300 transition-all"
+              className="flex items-center gap-2 px-6 py-3.5 rounded-full bg-white hover:bg-slate-50 text-black font-black text-xs border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
               <Flame className="w-4 h-4 text-rose-500" />
-              Khám Phá Danh Sách Phòng Thi
+              Xem Các Phòng Thi
+            </Link>
+
+            <Link
+              href="/leaderboard"
+              onClick={() => sound.playClick()}
+              className="flex items-center gap-2 px-5 py-3.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-xs border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+            >
+              <Trophy className="w-4 h-4" />
+              Bảng Xếp Hạng
             </Link>
           </div>
         </div>
       </section>
 
-      {/* --- 2 ROOM FORMATS SHOWCASE --- */}
-      <section className="w-full py-16 bg-white border-y border-slate-200/80">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="text-center max-w-xl mx-auto mb-12">
-            <span className="text-xs font-black uppercase tracking-widest text-sky-600">
-              Linh Hoạt Cho Mọi Nhu Cầu
+      {/* --- 2 FORMATS CARDS (NEO-BRUTALIST STYLE) --- */}
+      <section className="w-full py-12 px-4 border-t-2 border-black bg-white">
+        <div className="max-w-5xl mx-auto flex flex-col gap-8">
+          <div className="text-center max-w-xl mx-auto">
+            <span className="text-xs font-black uppercase tracking-wider text-black bg-[#C7F284] px-3 py-1 rounded-full border-2 border-black shadow-[1px_1px_0px_#000]">
+              Chọn Kiểu Chơi
             </span>
-            <h2 className="text-3xl font-black text-slate-900 tracking-tight mt-1">
-              2 Định Dạng Phòng Thi Tùy Biến
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-2">
+              2 Định Dạng Tạo Phòng Tùy Chọn
             </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Format 1: Standard Quizizz */}
-            <div className="p-8 rounded-3xl bg-gradient-to-b from-rose-50/60 to-white border-2 border-rose-200/80 shadow-md flex flex-col justify-between gap-6 group hover:border-rose-400 transition-all">
+            {/* Format 1: Standard 2D */}
+            <div className="p-7 rounded-3xl bg-[#FFFDF9] border-[2.5px] border-black shadow-[5px_6px_0px_#000] flex flex-col justify-between gap-5">
               <div>
-                <div className="w-14 h-14 rounded-2xl bg-rose-500 text-white flex items-center justify-center text-2xl shadow-lg shadow-rose-500/30 mb-5 group-hover:scale-110 transition-transform">
+                <div className="w-12 h-12 rounded-2xl bg-[#FF8E8E] border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center text-xl mb-4">
                   ⚡
                 </div>
-                <span className="text-xs font-black uppercase text-rose-600 tracking-wider">
+                <span className="text-xs font-black uppercase text-rose-700 tracking-wider">
                   Định Dạng 1
                 </span>
-                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-3">
+                <h3 className="text-xl font-black text-slate-900 mt-0.5 mb-2">
                   Kiểu Bình Thường (2D Quizizz)
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                  Trắc nghiệm 4 lựa chọn tốc độ cao với các thẻ màu nổi bật. Tích hợp tính điểm thông minh:
-                  Điểm cơ bản + Thưởng thời gian phản xạ + Chuỗi Combo Streak 🔥 x2, x3!
+                <p className="text-xs font-medium text-slate-600 leading-relaxed mb-4">
+                  Trắc nghiệm 4 màu sắc trực quan, tính điểm theo tốc độ và chuỗi Streak 🔥 combo. Phù hợp kiểm tra nhanh 5-10 phút.
                 </p>
 
-                <ul className="flex flex-col gap-2 text-xs font-semibold text-slate-700">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-rose-500 shrink-0" /> Giao diện thẻ 4 màu rực rỡ A, B, C, D
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-rose-500 shrink-0" /> Chuỗi combo streak tăng điểm đột phá
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-rose-500 shrink-0" /> Bảng vinh danh tổng kết điểm và độ chính xác %
-                  </li>
-                </ul>
+                <div className="flex flex-col gap-2 text-xs font-bold text-slate-800">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Thẻ 4 phương án nổi bật (▲, ◆, ●, ■)
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Tự đặt tên thoải mái, đăng nhập để lưu rank
+                  </div>
+                </div>
               </div>
 
               <Link
                 href="/room/room-ai-tech-standard"
                 onClick={() => sound.playClick()}
-                className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-black text-sm shadow-md transition-all hover:scale-[1.02]"
+                className="w-full py-3 rounded-full bg-[#FF8E8E] hover:bg-[#ff7a7a] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all text-center flex items-center justify-center gap-2"
               >
-                <Play className="w-4 h-4" /> Thử Ngay Phòng Mẫu 2D Quizizz
+                <Play className="w-3.5 h-3.5" /> Chơi thử Phòng Quiz 2D
               </Link>
             </div>
 
             {/* Format 2: Olympia */}
-            <div className="p-8 rounded-3xl bg-gradient-to-b from-amber-50/60 to-white border-2 border-amber-200/80 shadow-md flex flex-col justify-between gap-6 group hover:border-amber-400 transition-all">
+            <div className="p-7 rounded-3xl bg-[#FFFDF9] border-[2.5px] border-black shadow-[5px_6px_0px_#000] flex flex-col justify-between gap-5">
               <div>
-                <div className="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-2xl shadow-lg shadow-amber-500/30 mb-5 group-hover:scale-110 transition-transform">
+                <div className="w-12 h-12 rounded-2xl bg-[#FFB74D] border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center text-xl mb-4">
                   👑
                 </div>
-                <span className="text-xs font-black uppercase text-amber-600 tracking-wider">
+                <span className="text-xs font-black uppercase text-amber-700 tracking-wider">
                   Định Dạng 2
                 </span>
-                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-3">
+                <h3 className="text-xl font-black text-slate-900 mt-0.5 mb-2">
                   Format Đường Lên Đỉnh Olympia
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                  Tái hiện chuẩn xác 4 vòng thi gameshow truyền thống: Khởi Động (10s), Vượt Chướng
-                  Ngại Vật (lật mở mảnh ghép ảnh +60đ), Tăng Tốc (40-30-20-10đ), và Về Đích (Ngôi Sao Hy Vọng x2, Cướp điểm).
+                <p className="text-xs font-medium text-slate-600 leading-relaxed mb-4">
+                  Đầy đủ 4 vòng thi: Khởi Động (10s), Vượt CNV (mảnh ghép ảnh +60đ), Tăng Tốc (40-30-20-10đ), và Về Đích (Ngôi sao hy vọng x2, cướp điểm).
                 </p>
 
-                <ul className="flex flex-col gap-2 text-xs font-semibold text-slate-700">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" /> Chuẩn thể thức 4 vòng thi của VTV
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" /> 4 Bục thí sinh tính điểm và chuông bấm trực tiếp
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" /> Bục vinh danh và trao Vòng Nguyệt Quế
-                  </li>
-                </ul>
+                <div className="flex flex-col gap-2 text-xs font-bold text-slate-800">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-amber-600" /> Chuẩn luật thi đấu và tính điểm gameshow
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-amber-600" /> Bục vinh danh và lưu kỷ lục vào cơ sở dữ liệu
+                  </div>
+                </div>
               </div>
 
               <Link
                 href="/game"
                 onClick={() => sound.playClick()}
-                className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm shadow-md transition-all hover:scale-[1.02]"
+                className="w-full py-3 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all text-center flex items-center justify-center gap-2"
               >
-                <Play className="w-4 h-4" /> Vào Đấu Trường Olympia
+                <Play className="w-3.5 h-3.5" /> Vào Đấu Trường Olympia
               </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* --- DEEPSEEK AI INTEGRATION BANNER --- */}
-      <section className="w-full py-16 bg-slate-50">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="p-8 sm:p-12 rounded-3xl bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-8">
-            <div className="flex flex-col gap-3 max-w-xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-sky-300 text-xs font-bold w-fit">
-                <Bot className="w-4 h-4 text-amber-400" /> Sẵn Sàng Tích Hợp DeepSeek API
-              </div>
-              <h3 className="text-2xl sm:text-3xl font-black">
-                Tự Động Sinh Đề Thi Mọi Chủ Đề Trong Vài Giây
-              </h3>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                Chỉ cần nhập chủ đề và độ khó, DeepSeek AI sẽ biên soạn toàn bộ câu hỏi kèm 4 phương án,
-                đáp án chính xác và lời giải chi tiết theo đúng format bạn yêu cầu.
-              </p>
-            </div>
-
-            <button
-              onClick={() => {
-                sound.playClick();
-                setShowAIModal(true);
-              }}
-              className="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 font-black text-sm shadow-xl hover:scale-105 transition-all shrink-0"
-            >
-              🚀 Mở Trình Sinh Đề DeepSeek AI
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Modal */}
+      {/* AI Modal */}
       <AIGeneratorModal isOpen={showAIModal} onClose={() => setShowAIModal(false)} />
     </div>
   );

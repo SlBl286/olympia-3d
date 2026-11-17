@@ -18,3 +18,4 @@ export interface QuizRoom {
   createdAt: string;
   isAiGenerated?: boolean;
 }
+
