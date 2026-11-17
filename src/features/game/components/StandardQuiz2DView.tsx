@@ -18,6 +18,11 @@ import {
   CheckSquare,
   Keyboard,
   Send,
+  ArrowUpDown,
+  Sliders,
+  Eye,
+  Minus,
+  Plus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
@@ -48,9 +53,17 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const [isEditingName, setIsEditingName] = useState(false);
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]);
-  const [typedAnswer, setTypedAnswer] = useState("");
+
+  // Answering states for all 5 question types
+  const [selectedOption, setSelectedOption] = useState<string | null>(null); // For SINGLE
+  const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]); // For MULTIPLE
+  const [typedAnswer, setTypedAnswer] = useState(""); // For TYPE_ANSWER
+  const [reorderItems, setReorderItems] = useState<string[]>([]); // For REORDER
+  const [sliderValue, setSliderValue] = useState<number>(0); // For RANGE
+
+  // Media states
+  const [manualUnveilImage, setManualUnveilImage] = useState(false);
+
   const [isAnswered, setIsAnswered] = useState(false);
   const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
 
@@ -67,7 +80,15 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const currentQ = questions[currentIndex];
   const totalQuestions = questions.length;
   const qType = currentQ?.type || "SINGLE";
-  const youtubeEmbed = getYouTubeEmbedUrl(currentQ?.youtubeUrl);
+  const imageEffect = currentQ?.imageEffect || "NONE";
+
+  // Youtube Embed URL with start/end capping at max 30s
+  const youtubeEmbed = getYouTubeEmbedUrl(currentQ?.youtubeUrl, {
+    start: currentQ?.youtubeStart || 0,
+    end: currentQ?.youtubeEnd || (currentQ?.youtubeStart || 0) + 30,
+    autoplay: currentQ?.youtubeAutoplay !== false,
+    mute: true,
+  });
 
   // Sync player name if user logs in
   useEffect(() => {
@@ -75,6 +96,26 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       setPlayerName(user.username);
     }
   }, [user]);
+
+  // Initialize question states when switching questions
+  useEffect(() => {
+    if (!currentQ) return;
+    setManualUnveilImage(false);
+
+    // Initialize Reorder items with shuffle
+    if (qType === "REORDER" && currentQ.options && currentQ.options.length > 0) {
+      const shuffled = [...currentQ.options].sort(() => Math.random() - 0.5);
+      setReorderItems(shuffled);
+    }
+
+    // Initialize Range slider
+    if (qType === "RANGE") {
+      const min = currentQ.rangeMin ?? 0;
+      const max = currentQ.rangeMax ?? 100;
+      const mid = Math.round((min + max) / 2);
+      setSliderValue(mid);
+    }
+  }, [currentIndex, qType, currentQ]);
 
   // Countdown timer
   useEffect(() => {
@@ -105,8 +146,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setEarnedPoints(0);
   };
 
-  // Calculate score for correct answer
-  const awardPoints = () => {
+  // Award Points
+  const awardPoints = (bonusMultiplier = 1) => {
     sound.playCorrect();
     const nextStreak = streak + 1;
     setStreak(nextStreak);
@@ -115,7 +156,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
     const speedBonus = Math.floor(timeRemaining * 35);
     const streakBonus = Math.min(nextStreak * 150, 600);
-    const pts = (currentQ.points || 1000) + speedBonus + streakBonus;
+    const basePts = (currentQ.points || 1000) * bonusMultiplier;
+    const pts = Math.round(basePts + speedBonus + streakBonus);
     setEarnedPoints(pts);
     setScore((prev) => prev + pts);
   };
@@ -126,7 +168,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setEarnedPoints(0);
   };
 
-  // Case 1: Select Single Option
+  // 1. Single Choice
   const handleSelectSingle = (option: string) => {
     if (isAnswered || !currentQ) return;
 
@@ -142,7 +184,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     }
   };
 
-  // Case 2: Toggle Multiple Choice item
+  // 2. Multiple Choice Toggle
   const handleToggleMultiple = (option: string) => {
     if (isAnswered) return;
     sound.playClick();
@@ -177,7 +219,70 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     }
   };
 
-  // Case 3: Submit Type Answer
+  // 3. Reorder: Move Item Up/Down
+  const handleMoveReorder = (idx: number, direction: "UP" | "DOWN") => {
+    if (isAnswered) return;
+    sound.playClick();
+    const targetIdx = direction === "UP" ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= reorderItems.length) return;
+
+    const copy = [...reorderItems];
+    const temp = copy[idx];
+    copy[idx] = copy[targetIdx];
+    copy[targetIdx] = temp;
+    setReorderItems(copy);
+  };
+
+  // Submit Reorder
+  const handleConfirmReorder = () => {
+    if (isAnswered || reorderItems.length === 0) return;
+
+    const targetOrder = currentQ.correctOrder || currentQ.options || [];
+    const correct =
+      targetOrder.length === reorderItems.length &&
+      targetOrder.every((item, idx) => item.trim().toLowerCase() === reorderItems[idx].trim().toLowerCase());
+
+    setIsAnswered(true);
+    setIsCorrect(correct);
+
+    if (correct) {
+      awardPoints();
+    } else {
+      punishIncorrect();
+    }
+  };
+
+  // 4. Range: Adjust Slider
+  const handleAdjustRange = (delta: number) => {
+    if (isAnswered) return;
+    sound.playClick();
+    const min = currentQ.rangeMin ?? 0;
+    const max = currentQ.rangeMax ?? 100;
+    const nextVal = Math.min(max, Math.max(min, sliderValue + delta));
+    setSliderValue(nextVal);
+  };
+
+  // Submit Range Slider
+  const handleConfirmRange = () => {
+    if (isAnswered) return;
+
+    const target = currentQ.rangeCorrect ?? (parseInt(currentQ.correctAnswer) || 0);
+    const tolerance = currentQ.rangeTolerance ?? 0;
+    const diff = Math.abs(sliderValue - target);
+    const correct = diff <= tolerance;
+
+    setIsAnswered(true);
+    setIsCorrect(correct);
+
+    if (correct) {
+      // If exact hit without using tolerance, bonus points!
+      awardPoints(diff === 0 ? 1.2 : 1.0);
+    } else {
+      punishIncorrect();
+    }
+  };
+
+  // 5. Type Answer
   const handleConfirmTypeAnswer = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isAnswered || !typedAnswer.trim()) return;
@@ -266,39 +371,19 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setTimeRemaining(questions[0]?.timeLimit || timePerQuestion);
   };
 
-  // Color theme for options (Neo-Brutalist Pop Style)
+  // Option theme palette
   const optionThemes = [
-    {
-      bg: "bg-[#FF8E8E] hover:bg-[#ff7a7a] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
-      shape: "▲",
-      letter: "A",
-    },
-    {
-      bg: "bg-[#70B4FF] hover:bg-[#5ca5f5] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
-      shape: "◆",
-      letter: "B",
-    },
-    {
-      bg: "bg-[#FFC069] hover:bg-[#ffb44d] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
-      shape: "●",
-      letter: "C",
-    },
-    {
-      bg: "bg-[#C7F284] hover:bg-[#bde672] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
-      shape: "■",
-      letter: "D",
-    },
-    {
-      bg: "bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
-      shape: "★",
-      letter: "E",
-    },
-    {
-      bg: "bg-[#95E1D3] hover:bg-[#80d8c8] text-black border-2 border-black shadow-[3px_4px_0px_#000]",
-      shape: "✦",
-      letter: "F",
-    },
+    { bg: "bg-[#FF8E8E] hover:bg-[#ff7a7a] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "▲" },
+    { bg: "bg-[#70B4FF] hover:bg-[#5ca5f5] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "◆" },
+    { bg: "bg-[#FFC069] hover:bg-[#ffb44d] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "●" },
+    { bg: "bg-[#C7F284] hover:bg-[#bde672] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "■" },
+    { bg: "bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "★" },
   ];
+
+  // Dynamic Image Blur/Pixel reveal calculation linked to timer countdown
+  const totalQTime = currentQ?.timeLimit || timePerQuestion;
+  const timeProgress = Math.min(1, Math.max(0, timeRemaining / Math.max(totalQTime, 1))); // 1 -> 0
+  const dynamicBlurPx = manualUnveilImage || isAnswered ? 0 : Math.round(timeProgress * 22);
 
   // --- GAME OVER VIEW ---
   if (isFinished) {
@@ -315,7 +400,6 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
           </span>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mb-1">{roomTitle}</h2>
 
-          {/* Player Name Display */}
           <div className="text-xs font-bold text-slate-600 mb-5">
             Thí sinh: <span className="text-black font-black underline">{playerName}</span>
             {!user && <span className="text-rose-600 ml-1.5">(Chưa đăng nhập)</span>}
@@ -341,7 +425,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
             </div>
           </div>
 
-          {/* Database Saving Status Banner */}
+          {/* Saved Status Banner */}
           {savedStatus && (
             <div
               className={cn(
@@ -397,7 +481,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     );
   }
 
-  const timePercent = Math.round((timeRemaining / (currentQ?.timeLimit || timePerQuestion)) * 100);
+  const timePercent = Math.round((timeRemaining / totalQTime) * 100);
 
   return (
     <div className="w-full max-w-4xl mx-auto py-4 px-4 flex flex-col gap-4">
@@ -466,7 +550,6 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
             </span>
           </div>
 
-          {/* Time Remaining */}
           <div
             className={cn(
               "flex items-center gap-1 px-3 py-1.5 rounded-full border-2 border-black font-black text-xs transition-colors shadow-[2px_2px_0px_#000]",
@@ -490,20 +573,23 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         />
       </div>
 
-      {/* Question Card */}
+      {/* Main Question Card with Media */}
       <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-4 text-center">
-        {/* Badges: Category, Type indicator, Points */}
+        {/* Top Badges */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
             {currentQ.category || "Tổng hợp"}
           </span>
 
-          {/* Question Type Badge */}
           <span
             className={cn(
               "text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border border-black",
               qType === "MULTIPLE"
                 ? "bg-[#70B4FF] text-black"
+                : qType === "REORDER"
+                ? "bg-[#FFB74D] text-black"
+                : qType === "RANGE"
+                ? "bg-[#E0BBE4] text-black"
                 : qType === "TYPE_ANSWER"
                 ? "bg-[#FFC069] text-black"
                 : "bg-slate-100 text-slate-700"
@@ -511,6 +597,10 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
           >
             {qType === "MULTIPLE"
               ? "Chọn nhiều đáp án"
+              : qType === "REORDER"
+              ? "Sắp xếp thứ tự"
+              : qType === "RANGE"
+              ? "Range số / Slider"
               : qType === "TYPE_ANSWER"
               ? "Gõ câu trả lời"
               : "Chọn 1 đáp án"}
@@ -521,27 +611,60 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
           </span>
         </div>
 
-        {/* Media: Image / YouTube Video Embed */}
+        {/* Media 1: Image with Blur / Pixel Progressive Reveal */}
         {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
-          <div className="w-full max-h-64 rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-50 flex items-center justify-center">
+          <div className="relative w-full max-h-72 rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={currentQ.imageUrl}
               alt="Question Illustration"
-              className="max-h-64 w-full object-contain"
+              className={cn("max-h-72 w-full object-contain transition-all duration-700 ease-out")}
+              style={{
+                filter:
+                  imageEffect === "BLUR"
+                    ? `blur(${dynamicBlurPx}px)`
+                    : imageEffect === "PIXEL"
+                    ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
+                    : undefined,
+              }}
             />
+
+            {/* Hint & Manual Unveil Button for blur/pixel effects */}
+            {imageEffect !== "NONE" && !isAnswered && (
+              <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setManualUnveilImage(!manualUnveilImage)}
+                  className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
+                >
+                  <Eye className="w-3 h-3" />
+                  {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
+                </button>
+              </div>
+            )}
+            {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
+              <span className="absolute bottom-2 left-2 bg-black/75 text-white text-[10px] font-mono px-2 py-0.5 rounded">
+                Ảnh đang tự động mở rõ dần theo thời gian ({Math.round(timeRemaining)}s)
+              </span>
+            )}
           </div>
         )}
 
+        {/* Media 2: YouTube Video Player (Max 30s playback & Autoplay) */}
         {youtubeEmbed && (
-          <div className="w-full aspect-video max-w-2xl mx-auto rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black">
-            <iframe
-              src={youtubeEmbed}
-              title="YouTube Video"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="w-full h-full"
-            />
+          <div className="flex flex-col gap-1 w-full max-w-2xl mx-auto">
+            <div className="w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black">
+              <iframe
+                src={youtubeEmbed}
+                title="YouTube Video"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="w-full h-full"
+              />
+            </div>
+            <div className="text-[11px] font-bold text-slate-500 text-center">
+              Clip phát từ {currentQ.youtubeStart || 0}s đến {currentQ.youtubeEnd || (currentQ.youtubeStart || 0) + 30}s (Tối đa 30s)
+            </div>
           </div>
         )}
 
@@ -551,9 +674,9 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         </h2>
       </div>
 
-      {/* --- INTERACTIVE ANSWER VIEWS ACCORDING TO QUESTION TYPE --- */}
+      {/* --- 5 INTERACTIVE GAMEPLAY VIEWS --- */}
 
-      {/* 1. SINGLE CHOICE VIEW */}
+      {/* 1. SINGLE CHOICE */}
       {qType === "SINGLE" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {currentQ.options?.map((option, idx) => {
@@ -596,12 +719,11 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         </div>
       )}
 
-      {/* 2. MULTIPLE CHOICE VIEW (Quiz.com Multi-select) */}
+      {/* 2. MULTIPLE CHOICE */}
       {qType === "MULTIPLE" && (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {currentQ.options?.map((option, idx) => {
-              const theme = optionThemes[idx % optionThemes.length];
               const isChecked = selectedMultiple.includes(option);
               const targetList =
                 currentQ.correctAnswers && currentQ.correctAnswers.length > 0
@@ -645,7 +767,6 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
             })}
           </div>
 
-          {/* Submit Button for Multiple Choice */}
           {!isAnswered && (
             <div className="flex justify-center pt-2">
               <button
@@ -661,7 +782,151 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         </div>
       )}
 
-      {/* 3. TYPE ANSWER VIEW (Quiz.com Fill-in-the-blank) */}
+      {/* 3. REORDER VIEW (Sắp Xếp Thứ Tự Chuẩn Quiz.com) */}
+      {qType === "REORDER" && (
+        <div className="w-full flex flex-col gap-3">
+          <div className="text-xs font-black text-slate-700 text-center uppercase tracking-wider">
+            Bấm các nút ▲ ▼ để hoán đổi vị trí sao cho đúng thứ tự:
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            {reorderItems.map((item, idx) => (
+              <div
+                key={idx}
+                className={cn(
+                  "p-4 rounded-2xl border-2 border-black flex items-center justify-between gap-3 shadow-[2px_3px_0px_#000] transition-all",
+                  isAnswered
+                    ? isCorrect
+                      ? "bg-[#C7F284]"
+                      : "bg-[#FF8E8E]"
+                    : "bg-white"
+                )}
+              >
+                <div className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-xl bg-black text-white font-black text-sm flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <span className="font-black text-sm text-slate-900 leading-snug">{item}</span>
+                </div>
+
+                {!isAnswered && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveReorder(idx, "UP")}
+                      className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-[#FFB74D] border-2 border-black font-black text-sm flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
+                      title="Lên trên"
+                    >
+                      ▲
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === reorderItems.length - 1}
+                      onClick={() => handleMoveReorder(idx, "DOWN")}
+                      className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-[#FFB74D] border-2 border-black font-black text-sm flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
+                      title="Xuống dưới"
+                    >
+                      ▼
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {!isAnswered && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={handleConfirmReorder}
+                className="px-8 py-3.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all flex items-center gap-2"
+              >
+                <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự đã sắp xếp
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. RANGE VIEW (Thanh Trượt / Range Số Chuẩn Quiz.com) */}
+      {qType === "RANGE" && (
+        <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-6">
+          <div className="flex flex-col items-center gap-2">
+            <span className="text-xs font-black text-slate-500 uppercase">
+              Con số bạn đang chọn:
+            </span>
+            <div className="px-8 py-3 rounded-2xl bg-[#E0BBE4] border-[2.5px] border-black shadow-[3px_4px_0px_#000] text-4xl sm:text-5xl font-black text-slate-900 font-mono tracking-wider">
+              {sliderValue}
+            </div>
+          </div>
+
+          {/* Stepper Buttons (-10, -1, +1, +10) */}
+          {!isAnswered && (
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleAdjustRange(-10)}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000]"
+              >
+                -10
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustRange(-1)}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000] flex items-center justify-center"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustRange(1)}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000] flex items-center justify-center"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustRange(10)}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000]"
+              >
+                +10
+              </button>
+            </div>
+          )}
+
+          {/* Range Slider */}
+          <div className="flex flex-col gap-2">
+            <input
+              type="range"
+              disabled={isAnswered}
+              min={currentQ.rangeMin ?? 0}
+              max={currentQ.rangeMax ?? 100}
+              value={sliderValue}
+              onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
+              className="w-full h-3 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-black border border-black"
+            />
+            <div className="flex justify-between text-xs font-black text-slate-500">
+              <span>Min: {currentQ.rangeMin ?? 0}</span>
+              <span>Max: {currentQ.rangeMax ?? 100}</span>
+            </div>
+          </div>
+
+          {!isAnswered && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={handleConfirmRange}
+                className="px-8 py-3.5 rounded-full bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all flex items-center gap-2"
+              >
+                <Sliders className="w-4 h-4" /> Xác nhận con số {sliderValue}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. TYPE ANSWER */}
       {qType === "TYPE_ANSWER" && (
         <div className="w-full bg-white rounded-3xl p-6 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-3">
           <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col sm:flex-row gap-3">
@@ -721,6 +986,10 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               <p className="text-xs font-semibold text-slate-800 mt-1 leading-relaxed">
                 {isCorrect
                   ? currentQ.explanation || "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
+                  : qType === "RANGE"
+                  ? `Đáp án đúng là ${currentQ.rangeCorrect ?? currentQ.correctAnswer} (Chấp nhận sai số ±${currentQ.rangeTolerance ?? 0}). ${currentQ.explanation || ""}`
+                  : qType === "REORDER"
+                  ? `Thứ tự đúng là: ${(currentQ.correctOrder || currentQ.options || []).join(" ➔ ")}. ${currentQ.explanation || ""}`
                   : `Đáp án đúng là: ${
                       currentQ.correctAnswers && currentQ.correctAnswers.length > 0
                         ? currentQ.correctAnswers.join(", ")

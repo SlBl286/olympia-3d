@@ -1,24 +1,44 @@
 export type OlympiaRoundType = "KHOI_DONG" | "VUOT_CNV" | "TANG_TOC" | "VE_DICH" | "STANDARD";
 
-export type QuestionType = "SINGLE" | "MULTIPLE" | "TYPE_ANSWER";
+export type QuestionType = "SINGLE" | "MULTIPLE" | "TYPE_ANSWER" | "REORDER" | "RANGE";
 export type MediaType = "NONE" | "IMAGE" | "YOUTUBE";
+export type ImageEffectType = "NONE" | "BLUR" | "PIXEL";
 
 export interface Question {
   id: string;
   round: OlympiaRoundType;
   prompt: string;
-  type?: QuestionType; // SINGLE (1 đáp án) | MULTIPLE (chọn nhiều) | TYPE_ANSWER (gõ từ)
+  type?: QuestionType; // SINGLE | MULTIPLE | TYPE_ANSWER | REORDER | RANGE
   explanation?: string;
+
+  // Options for SINGLE, MULTIPLE, REORDER
   options?: string[];
-  correctAnswer: string; // Primary answer (or text for TYPE_ANSWER)
+  correctAnswer: string; // Primary answer string / text representation
   correctAnswers?: string[]; // Array of correct options for MULTIPLE
   acceptedAnswers?: string[]; // Additional accepted variants for TYPE_ANSWER
+  correctOrder?: string[]; // Correct ordered items for REORDER
+
+  // RANGE type specific fields
+  rangeMin?: number;
+  rangeMax?: number;
+  rangeCorrect?: number;
+  rangeTolerance?: number; // e.g. ±1 or ±0
+
   timeLimit: number; // in seconds
   points: number;
   category?: string;
+
+  // Media
   mediaType?: MediaType;
   imageUrl?: string;
+  imageEffect?: ImageEffectType; // "NONE" | "BLUR" | "PIXEL"
+
+  // YouTube
   youtubeUrl?: string;
+  youtubeStart?: number; // start seconds (default 0)
+  youtubeEnd?: number; // end seconds (max 30s duration)
+  youtubeAutoplay?: boolean; // default true
+
   // Specific to VCNV
   rowNumber?: number;
   rowKeyword?: string;

@@ -6,7 +6,7 @@ export function extractYouTubeId(url?: string): string | null {
   if (!url) return null;
   const trimmed = url.trim();
 
-  // If already a clean 11-char ID
+  // If already an 11-char ID
   if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
     return trimmed;
   }
@@ -19,9 +19,47 @@ export function extractYouTubeId(url?: string): string | null {
   return match ? match[1] : null;
 }
 
-export function getYouTubeEmbedUrl(url?: string): string | null {
+export interface YouTubeEmbedOptions {
+  start?: number;
+  end?: number;
+  autoplay?: boolean;
+  mute?: boolean;
+}
+
+export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions): string | null {
   const id = extractYouTubeId(url);
-  return id ? `https://www.youtube.com/embed/${id}` : null;
+  if (!id) return null;
+
+  const params = new URLSearchParams();
+
+  // Autoplay enabled by default, muted so modern browsers allow auto-playback
+  if (options?.autoplay !== false) {
+    params.set("autoplay", "1");
+    params.set("mute", options?.mute ? "1" : "0");
+  }
+
+  // Start time in seconds
+  const startSec = typeof options?.start === "number" && options.start >= 0 ? Math.floor(options.start) : 0;
+  if (startSec > 0) {
+    params.set("start", startSec.toString());
+  }
+
+  // End time in seconds: rule of MAX 30 seconds duration
+  if (typeof options?.end === "number" && options.end > startSec) {
+    const maxAllowedEnd = startSec + 30; // Max 30s playback
+    const finalEnd = Math.min(Math.floor(options.end), maxAllowedEnd);
+    params.set("end", finalEnd.toString());
+  } else if (startSec >= 0) {
+    // If no end provided, cap at start + 30s
+    params.set("end", (startSec + 30).toString());
+  }
+
+  params.set("rel", "0");
+  params.set("modestbranding", "1");
+  params.set("playsinline", "1");
+
+  const query = params.toString();
+  return `https://www.youtube.com/embed/${id}${query ? `?${query}` : ""}`;
 }
 
 export function isValidImageUrl(url?: string): boolean {

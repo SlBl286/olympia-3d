@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
 import { QuizFormat } from "@/features/rooms/types";
-import { Question, QuestionType, MediaType } from "@/features/questions/types";
+import { Question, QuestionType, MediaType, ImageEffectType } from "@/features/questions/types";
 import { DEFAULT_CNV } from "@/data/defaultQuestions";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
@@ -30,9 +30,11 @@ import {
   CircleDot,
   Keyboard,
   Clock,
-  Sparkles,
   X,
-  ExternalLink,
+  ArrowUpDown,
+  Sliders,
+  Sparkles,
+  Play,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -45,8 +47,8 @@ const SAMPLE_IMAGES = [
 ];
 
 const SAMPLE_VIDEOS = [
-  { label: "Khám phá Vũ trụ", url: "https://www.youtube.com/watch?v=libKVRa01L8" },
-  { label: "Khoa học 3D", url: "https://www.youtube.com/watch?v=kJQP7kiw5Fk" },
+  { label: "Vũ trụ (0-20s)", url: "https://www.youtube.com/watch?v=libKVRa01L8", start: 0, end: 20 },
+  { label: "Khoa học (5-30s)", url: "https://www.youtube.com/watch?v=kJQP7kiw5Fk", start: 5, end: 30 },
 ];
 
 export default function CreateRoomPage() {
@@ -65,7 +67,7 @@ export default function CreateRoomPage() {
   const [showAIModal, setShowAIModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Multi-type default questions (Quiz.com style: Single, Multi-select, Type answer)
+  // Full Quiz.com question types default list: Single, Multi, Type, Reorder, Range
   const [questions, setQuestions] = useState<Question[]>([
     {
       id: "manual-1",
@@ -75,11 +77,12 @@ export default function CreateRoomPage() {
       category: "Địa lý",
       mediaType: "IMAGE",
       imageUrl: "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80",
+      imageEffect: "BLUR", // Blur reveal mode!
       options: ["Hà Nội", "Hồ Chí Minh", "Đà Nẵng", "Cần Thơ"],
       correctAnswer: "Hà Nội",
       timeLimit: 20,
       points: 1000,
-      explanation: "Hà Nội là thủ đô của Việt Nam từ năm 1976 đến nay.",
+      explanation: "Hà Nội là thủ đô của Việt Nam.",
     },
     {
       id: "manual-2",
@@ -93,20 +96,64 @@ export default function CreateRoomPage() {
       correctAnswers: ["Sao Thủy", "Sao Kim", "Sao Hỏa"],
       timeLimit: 25,
       points: 1500,
-      explanation: "4 hành tinh đất đá gần Mặt Trời gồm: Sao Thủy, Sao Kim, Trái Đất và Sao Hỏa. Sao Mộc là hành tinh khí khổng lồ.",
+      explanation: "4 hành tinh đất đá gồm: Sao Thủy, Sao Kim, Trái Đất, Sao Hỏa.",
     },
     {
       id: "manual-3",
       round: "STANDARD" as any,
-      type: "TYPE_ANSWER",
-      prompt: "Đỉnh núi nào được mệnh danh là 'Nóc nhà Đông Dương'?",
-      category: "Địa lý",
+      type: "REORDER",
+      prompt: "Sắp xếp các sự kiện lịch sử Việt Nam sau theo đúng thứ tự thời gian từ trước đến sau:",
+      category: "Lịch sử",
       mediaType: "NONE",
+      options: [
+        "Cách mạng Tháng Tám (1945)",
+        "Chiến thắng Điện Biên Phủ (1954)",
+        "Hiệp định Paris (1973)",
+        "Giải phóng hoàn toàn miền Nam (1975)",
+      ],
+      correctAnswer: "1945 -> 1954 -> 1973 -> 1975",
+      correctOrder: [
+        "Cách mạng Tháng Tám (1945)",
+        "Chiến thắng Điện Biên Phủ (1954)",
+        "Hiệp định Paris (1973)",
+        "Giải phóng hoàn toàn miền Nam (1975)",
+      ],
+      timeLimit: 30,
+      points: 1500,
+      explanation: "Thứ tự niên đại: 1945 -> 1954 -> 1973 -> 1975.",
+    },
+    {
+      id: "manual-4",
+      round: "STANDARD" as any,
+      type: "RANGE",
+      prompt: "Chiến dịch Điện Biên Phủ 'lừng lẫy năm châu, chấn động địa cầu' diễn ra vào năm nào?",
+      category: "Lịch sử",
+      mediaType: "NONE",
+      rangeMin: 1940,
+      rangeMax: 1970,
+      rangeCorrect: 1954,
+      rangeTolerance: 1, // Sai số ±1 năm
+      correctAnswer: "1954",
+      timeLimit: 25,
+      points: 1500,
+      explanation: "Chiến dịch Điện Biên Phủ toàn thắng vào ngày 7/5/1954.",
+    },
+    {
+      id: "manual-5",
+      round: "STANDARD" as any,
+      type: "TYPE_ANSWER",
+      prompt: "Xem đoạn clip ngắn và cho biết tên ngọn núi cao nhất Đông Dương?",
+      category: "Địa lý",
+      mediaType: "YOUTUBE",
+      youtubeUrl: "https://www.youtube.com/watch?v=libKVRa01L8",
+      youtubeStart: 0,
+      youtubeEnd: 15,
+      youtubeAutoplay: true,
       correctAnswer: "Fansipan",
       acceptedAnswers: ["Fansipan", "Phan Xi Păng", "Phanxipang"],
       timeLimit: 30,
       points: 1500,
-      explanation: "Fansipan cao 3.143m thuộc dãy Hoàng Liên Sơn, là ngọn núi cao nhất Đông Dương.",
+      explanation: "Đỉnh Fansipan cao 3.143m tại Sa Pa, Lào Cai.",
     },
   ]);
 
@@ -131,6 +178,38 @@ export default function CreateRoomPage() {
         mediaType: "NONE",
         explanation: "",
       };
+    } else if (type === "REORDER") {
+      newQ = {
+        id: `manual-${Date.now()}`,
+        round: format === "STANDARD" ? ("STANDARD" as any) : "KHOI_DONG",
+        type: "REORDER",
+        prompt: `Sắp xếp các bước theo thứ tự đúng ${idx}:`,
+        category: topic || "Tổng hợp",
+        options: ["Bước 1: Chuẩn bị", "Bước 2: Thực thi", "Bước 3: Kiểm thử", "Bước 4: Hoàn thành"],
+        correctAnswer: "Bước 1 -> Bước 2 -> Bước 3 -> Bước 4",
+        correctOrder: ["Bước 1: Chuẩn bị", "Bước 2: Thực thi", "Bước 3: Kiểm thử", "Bước 4: Hoàn thành"],
+        timeLimit: 30,
+        points: 1500,
+        mediaType: "NONE",
+        explanation: "",
+      };
+    } else if (type === "RANGE") {
+      newQ = {
+        id: `manual-${Date.now()}`,
+        round: format === "STANDARD" ? ("STANDARD" as any) : "KHOI_DONG",
+        type: "RANGE",
+        prompt: `Kéo thanh trượt để chọn con số chính xác cho câu ${idx}:`,
+        category: topic || "Tổng hợp",
+        rangeMin: 0,
+        rangeMax: 100,
+        rangeCorrect: 50,
+        rangeTolerance: 2,
+        correctAnswer: "50",
+        timeLimit: 25,
+        points: 1500,
+        mediaType: "NONE",
+        explanation: "",
+      };
     } else if (type === "TYPE_ANSWER") {
       newQ = {
         id: `manual-${Date.now()}`,
@@ -138,8 +217,8 @@ export default function CreateRoomPage() {
         type: "TYPE_ANSWER",
         prompt: `Câu hỏi gõ từ số ${idx}...`,
         category: topic || "Tổng hợp",
-        correctAnswer: "Đáp án chính xác",
-        acceptedAnswers: ["Đáp án chính xác"],
+        correctAnswer: "Đáp án",
+        acceptedAnswers: ["Đáp án"],
         timeLimit: timePerQuestion,
         points: 1500,
         mediaType: "NONE",
@@ -174,6 +253,7 @@ export default function CreateRoomPage() {
       options: target.options ? [...target.options] : undefined,
       correctAnswers: target.correctAnswers ? [...target.correctAnswers] : undefined,
       acceptedAnswers: target.acceptedAnswers ? [...target.acceptedAnswers] : undefined,
+      correctOrder: target.correctOrder ? [...target.correctOrder] : undefined,
     };
     const updated = [...questions];
     updated.splice(idx + 1, 0, copy);
@@ -198,13 +278,16 @@ export default function CreateRoomPage() {
 
       let nextCorrect = q.correctAnswer;
       let nextCorrectAnswers = q.correctAnswers ? [...q.correctAnswers] : [];
+      let nextCorrectOrder = q.correctOrder ? [...q.correctOrder] : [];
 
-      // Update correct answer reference if it changed
       if (q.type === "SINGLE" && q.correctAnswer === oldVal) {
         nextCorrect = val;
       } else if (q.type === "MULTIPLE") {
         nextCorrectAnswers = nextCorrectAnswers.map((ca) => (ca === oldVal ? val : ca));
         nextCorrect = nextCorrectAnswers.join(", ");
+      } else if (q.type === "REORDER") {
+        nextCorrectOrder = opts;
+        nextCorrect = opts.join(" -> ");
       }
 
       copy[qIdx] = {
@@ -212,12 +295,37 @@ export default function CreateRoomPage() {
         options: opts,
         correctAnswer: nextCorrect,
         correctAnswers: nextCorrectAnswers,
+        correctOrder: nextCorrectOrder,
       };
       return copy;
     });
   };
 
-  // Switch question type (Single / Multiple / Type Answer)
+  // Reorder options in REORDER editor
+  const handleMoveReorderItem = (qIdx: number, itemIdx: number, direction: "UP" | "DOWN") => {
+    sound.playClick();
+    setQuestions((prev) => {
+      const copy = [...prev];
+      const q = copy[qIdx];
+      const opts = [...(q.options || [])];
+      const targetIdx = direction === "UP" ? itemIdx - 1 : itemIdx + 1;
+      if (targetIdx < 0 || targetIdx >= opts.length) return prev;
+
+      const temp = opts[itemIdx];
+      opts[itemIdx] = opts[targetIdx];
+      opts[targetIdx] = temp;
+
+      copy[qIdx] = {
+        ...q,
+        options: opts,
+        correctOrder: opts,
+        correctAnswer: opts.join(" -> "),
+      };
+      return copy;
+    });
+  };
+
+  // Switch question type
   const handleChangeQuestionType = (qIdx: number, newType: QuestionType) => {
     sound.playClick();
     setQuestions((prev) => {
@@ -232,6 +340,7 @@ export default function CreateRoomPage() {
           options: opts,
           correctAnswer: opts[0],
           correctAnswers: undefined,
+          correctOrder: undefined,
         };
       } else if (newType === "MULTIPLE") {
         copy[qIdx] = {
@@ -240,6 +349,27 @@ export default function CreateRoomPage() {
           options: opts,
           correctAnswers: [opts[0]],
           correctAnswer: opts[0],
+          correctOrder: undefined,
+        };
+      } else if (newType === "REORDER") {
+        copy[qIdx] = {
+          ...q,
+          type: "REORDER",
+          options: opts,
+          correctOrder: opts,
+          correctAnswer: opts.join(" -> "),
+          correctAnswers: undefined,
+        };
+      } else if (newType === "RANGE") {
+        copy[qIdx] = {
+          ...q,
+          type: "RANGE",
+          rangeMin: 0,
+          rangeMax: 100,
+          rangeCorrect: 50,
+          rangeTolerance: 2,
+          correctAnswer: "50",
+          options: undefined,
         };
       } else {
         // TYPE_ANSWER
@@ -300,7 +430,7 @@ export default function CreateRoomPage() {
       return;
     }
 
-    // Validate all questions
+    // Validate questions
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
       if (!q.prompt.trim()) {
@@ -319,9 +449,25 @@ export default function CreateRoomPage() {
         alert(`Câu hỏi #${i + 1} chưa điền đáp án gõ từ!`);
         return;
       }
+      if (q.type === "REORDER" && (!q.options || q.options.length < 2)) {
+        alert(`Câu hỏi #${i + 1} cần ít nhất 2 mục để sắp xếp!`);
+        return;
+      }
+      if (q.type === "RANGE" && (q.rangeCorrect === undefined || q.rangeMin === undefined || q.rangeMax === undefined)) {
+        alert(`Câu hỏi #${i + 1} chưa thiết lập khoảng giá trị đầy đủ!`);
+        return;
+      }
+      // Validate YouTube duration max 30s
+      if (q.mediaType === "YOUTUBE" && q.youtubeUrl) {
+        const start = q.youtubeStart || 0;
+        const end = q.youtubeEnd || start + 30;
+        if (end - start > 30) {
+          alert(`Câu hỏi #${i + 1}: Video YouTube chỉ được chạy tối đa 30 giây!`);
+          return;
+        }
+      }
     }
 
-    // Check private permission
     if (!isPublic && !user) {
       sound.playWrong();
       alert("Bạn cần đăng nhập để lưu bộ đề Riêng tư vào tài khoản!");
@@ -333,7 +479,6 @@ export default function CreateRoomPage() {
     setIsSubmitting(true);
 
     try {
-      // 1. Save to PostgreSQL quizzes table
       const quizRes = await fetch("/api/quizzes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -353,7 +498,6 @@ export default function CreateRoomPage() {
       const quizData = await quizRes.json();
       const quizId = quizData.quizId || `quiz-${Date.now()}`;
 
-      // 2. Create Live Room lobby with PIN code
       const roomRes = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -372,7 +516,6 @@ export default function CreateRoomPage() {
 
       const roomData = await roomRes.json();
 
-      // Sync Zustand local
       createRoomLocal({
         title,
         topic,
@@ -417,7 +560,7 @@ export default function CreateRoomPage() {
                 TẠO BỘ ĐỀ QUIZ
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                Nhiều dạng câu hỏi: Chọn 1, chọn nhiều, gõ từ kèm ảnh và video YouTube.
+                Chuẩn Quiz.com: Chọn 1, chọn nhiều, gõ từ, sắp xếp (Reorder), range số, video YouTube max 30s & ảnh mở dần.
               </p>
             </div>
           </div>
@@ -463,7 +606,7 @@ export default function CreateRoomPage() {
                   {format === "STANDARD" && <CheckCircle className="w-4 h-4 text-black" />}
                 </div>
                 <p className="text-xs text-slate-700 leading-relaxed font-medium">
-                  Hỗ trợ đầy đủ chọn 1, chọn nhiều, gõ từ, hình ảnh & video YouTube.
+                  Hỗ trợ đầy đủ chọn 1, chọn nhiều, gõ từ, sắp xếp, range số, video YouTube & ảnh mở dần.
                 </p>
               </button>
 
@@ -493,7 +636,7 @@ export default function CreateRoomPage() {
             </div>
           </div>
 
-          {/* Public vs Private Selector */}
+          {/* Public vs Private */}
           <div className="bg-white p-5 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <label className="text-xs font-black text-slate-800 uppercase tracking-wider">
@@ -585,7 +728,7 @@ export default function CreateRoomPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs font-black text-slate-700 uppercase block mb-1">
-                  Chủ đề / Thể loại:
+                  Chủ đề:
                 </label>
                 <input
                   type="text"
@@ -632,7 +775,7 @@ export default function CreateRoomPage() {
             </div>
           </div>
 
-          {/* Question List Editor (QUIZ.COM STYLE) */}
+          {/* Question List Editor (FULL QUIZ.COM SUITE) */}
           <div className="bg-white p-5 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
@@ -640,17 +783,17 @@ export default function CreateRoomPage() {
                   4. Danh sách câu hỏi ({questions.length} câu):
                 </h3>
                 <p className="text-[11px] text-slate-500 font-medium">
-                  Tùy chỉnh dạng chọn 1, chọn nhiều, gõ từ và đính kèm đa phương tiện.
+                  5 dạng câu hỏi Quiz.com: Chọn 1, chọn nhiều, gõ từ, sắp xếp (Reorder), range số.
                 </p>
               </div>
 
-              {/* Add Question Buttons Bar */}
+              {/* 5 Quick Add Buttons */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleAddQuestion("SINGLE")}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
-                  title="Thêm câu hỏi trắc nghiệm 1 đáp án"
+                  title="Chọn 1 đáp án"
                 >
                   <CircleDot className="w-3.5 h-3.5" /> + Chọn 1
                 </button>
@@ -659,16 +802,34 @@ export default function CreateRoomPage() {
                   type="button"
                   onClick={() => handleAddQuestion("MULTIPLE")}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#70B4FF] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
-                  title="Thêm câu hỏi chọn nhiều đáp án"
+                  title="Chọn nhiều đáp án"
                 >
                   <CheckSquare className="w-3.5 h-3.5" /> + Chọn nhiều
                 </button>
 
                 <button
                   type="button"
+                  onClick={() => handleAddQuestion("REORDER")}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFB74D] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+                  title="Sắp xếp thứ tự"
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" /> + Sắp xếp
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleAddQuestion("RANGE")}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#E0BBE4] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+                  title="Range số / Slider"
+                >
+                  <Sliders className="w-3.5 h-3.5" /> + Range số
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleAddQuestion("TYPE_ANSWER")}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFC069] text-black font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
-                  title="Thêm câu hỏi gõ từ"
+                  title="Gõ từ"
                 >
                   <Keyboard className="w-3.5 h-3.5" /> + Gõ từ
                 </button>
@@ -680,22 +841,28 @@ export default function CreateRoomPage() {
               {questions.map((q, idx) => {
                 const qType = q.type || "SINGLE";
                 const mediaType = q.mediaType || (q.youtubeUrl ? "YOUTUBE" : q.imageUrl ? "IMAGE" : "NONE");
-                const youtubeEmbed = getYouTubeEmbedUrl(q.youtubeUrl);
+                const imageEffect = q.imageEffect || "NONE";
+                const ytEmbed = getYouTubeEmbedUrl(q.youtubeUrl, {
+                  start: q.youtubeStart || 0,
+                  end: q.youtubeEnd || (q.youtubeStart || 0) + 30,
+                  autoplay: q.youtubeAutoplay !== false,
+                  mute: true,
+                });
 
                 return (
                   <div
                     key={q.id || idx}
                     className="p-5 rounded-3xl border-2 border-black bg-[#FFFDF9] shadow-[3px_3px_0px_#000] flex flex-col gap-4"
                   >
-                    {/* Card Top: Number, Type Selector, Tools */}
+                    {/* Top: Question Number, 5 Type Switcher, Time & Actions */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
                           Câu #{idx + 1}
                         </span>
 
-                        {/* Type Picker */}
-                        <div className="flex items-center gap-1 bg-white p-1 rounded-full border border-black">
+                        {/* 5-Type Selector */}
+                        <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-full border border-black">
                           <button
                             type="button"
                             onClick={() => handleChangeQuestionType(idx, "SINGLE")}
@@ -722,6 +889,30 @@ export default function CreateRoomPage() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => handleChangeQuestionType(idx, "REORDER")}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all flex items-center gap-1",
+                              qType === "REORDER"
+                                ? "bg-[#FFB74D] text-black border border-black shadow-[1px_1px_0px_#000]"
+                                : "text-slate-600 hover:text-black"
+                            )}
+                          >
+                            <ArrowUpDown className="w-3 h-3" /> Sắp xếp
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleChangeQuestionType(idx, "RANGE")}
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all flex items-center gap-1",
+                              qType === "RANGE"
+                                ? "bg-[#E0BBE4] text-black border border-black shadow-[1px_1px_0px_#000]"
+                                : "text-slate-600 hover:text-black"
+                            )}
+                          >
+                            <Sliders className="w-3 h-3" /> Range số
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleChangeQuestionType(idx, "TYPE_ANSWER")}
                             className={cn(
                               "px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all flex items-center gap-1",
@@ -735,9 +926,8 @@ export default function CreateRoomPage() {
                         </div>
                       </div>
 
-                      {/* Right toolbar: Time & Duplicate & Delete */}
+                      {/* Right toolbar */}
                       <div className="flex items-center gap-2">
-                        {/* Time select */}
                         <div className="flex items-center gap-1 text-[11px] font-black text-slate-700 bg-white px-2 py-1 rounded-xl border border-black">
                           <Clock className="w-3 h-3 text-slate-500" />
                           <select
@@ -750,28 +940,27 @@ export default function CreateRoomPage() {
                             <option value={10}>10s</option>
                             <option value={15}>15s</option>
                             <option value={20}>20s</option>
+                            <option value={25}>25s</option>
                             <option value={30}>30s</option>
                             <option value={45}>45s</option>
                             <option value={60}>60s</option>
                           </select>
                         </div>
 
-                        {/* Duplicate */}
                         <button
                           type="button"
                           onClick={() => handleDuplicateQuestion(idx)}
                           className="p-1.5 rounded-lg border border-black bg-white hover:bg-slate-100 text-slate-700"
-                          title="Nhân bản câu này"
+                          title="Nhân bản"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
 
-                        {/* Delete */}
                         <button
                           type="button"
                           onClick={() => handleDeleteQuestion(idx)}
                           className="p-1.5 rounded-lg border border-black bg-white hover:bg-rose-50 text-rose-600"
-                          title="Xóa câu này"
+                          title="Xóa"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -792,7 +981,7 @@ export default function CreateRoomPage() {
                       />
                     </div>
 
-                    {/* --- MEDIA ATTACHMENT SECTION (IMAGE / YOUTUBE) --- */}
+                    {/* --- ADVANCED MEDIA ATTACHMENT (IMAGE WITH BLUR/PIXEL & YOUTUBE MAX 30S) --- */}
                     <div className="p-3.5 rounded-2xl bg-white border-2 border-black flex flex-col gap-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-black text-slate-800 uppercase flex items-center gap-1.5">
@@ -830,7 +1019,7 @@ export default function CreateRoomPage() {
                                 : "bg-slate-100 text-slate-600 hover:text-black border-slate-300"
                             )}
                           >
-                            <ImageIcon className="w-3 h-3" /> Hình ảnh
+                            <ImageIcon className="w-3 h-3" /> Hình ảnh (Có mở mờ dần)
                           </button>
                           <button
                             type="button"
@@ -845,14 +1034,14 @@ export default function CreateRoomPage() {
                                 : "bg-slate-100 text-slate-600 hover:text-black border-slate-300"
                             )}
                           >
-                            <VideoIcon className="w-3 h-3" /> Video YouTube
+                            <VideoIcon className="w-3 h-3" /> YouTube (Tối đa 30s)
                           </button>
                         </div>
                       </div>
 
-                      {/* Case 1: Image URL Input & Preview */}
+                      {/* Image Settings & Reveal Effect */}
                       {mediaType === "IMAGE" && (
-                        <div className="flex flex-col gap-2 pt-1 border-t border-slate-100">
+                        <div className="flex flex-col gap-2.5 pt-1 border-t border-slate-100">
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
@@ -872,7 +1061,33 @@ export default function CreateRoomPage() {
                             )}
                           </div>
 
-                          {/* Quick Sample Images */}
+                          {/* Image Effect Selector (Blur / Pixel / Normal) */}
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-bold text-slate-700">Hiệu ứng hiển thị ảnh:</span>
+                            <div className="flex items-center gap-1">
+                              {[
+                                { id: "NONE", label: "Ảnh rõ ngay" },
+                                { id: "BLUR", label: "🌫️ Mở mờ dần (Blur)" },
+                                { id: "PIXEL", label: "👾 Pixelate rõ dần" },
+                              ].map((eff) => (
+                                <button
+                                  key={eff.id}
+                                  type="button"
+                                  onClick={() => handleUpdateQuestion(idx, "imageEffect", eff.id)}
+                                  className={cn(
+                                    "px-2.5 py-0.5 rounded-full text-[10px] font-black border transition-all",
+                                    imageEffect === eff.id
+                                      ? "bg-[#C7F284] text-black border-black shadow-[1px_1px_0px_#000]"
+                                      : "bg-slate-100 text-slate-600 hover:text-black border-slate-300"
+                                  )}
+                                >
+                                  {eff.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Quick Samples */}
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[10px] font-bold text-slate-400">Ảnh mẫu:</span>
                             {SAMPLE_IMAGES.map((sample, sIdx) => (
@@ -889,24 +1104,30 @@ export default function CreateRoomPage() {
 
                           {/* Image Live Preview */}
                           {q.imageUrl && isValidImageUrl(q.imageUrl) && (
-                            <div className="mt-1 relative w-full max-h-48 rounded-xl overflow-hidden border border-black bg-slate-100 flex items-center justify-center">
+                            <div className="mt-1 relative w-full max-h-48 rounded-xl overflow-hidden border border-black bg-slate-100 flex items-center justify-center p-1">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={q.imageUrl}
                                 alt="Preview"
-                                className="max-h-48 object-contain"
-                                onError={(e) => {
-                                  (e.target as any).style.display = "none";
-                                }}
+                                className={cn(
+                                  "max-h-48 object-contain transition-all duration-300",
+                                  imageEffect === "BLUR" && "blur-md hover:blur-none",
+                                  imageEffect === "PIXEL" && "contrast-150 blur-sm hover:blur-none"
+                                )}
                               />
+                              {imageEffect !== "NONE" && (
+                                <span className="absolute bottom-2 right-2 bg-black/75 text-white text-[9px] font-mono px-2 py-0.5 rounded">
+                                  Rê chuột để xem ảnh sau khi mở rõ
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
                       )}
 
-                      {/* Case 2: YouTube URL Input & Embed Preview */}
+                      {/* YouTube Settings (Start / End max 30s & Autoplay) */}
                       {mediaType === "YOUTUBE" && (
-                        <div className="flex flex-col gap-2 pt-1 border-t border-slate-100">
+                        <div className="flex flex-col gap-2.5 pt-1 border-t border-slate-100">
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
@@ -926,6 +1147,62 @@ export default function CreateRoomPage() {
                             )}
                           </div>
 
+                          {/* Start & End Seconds Input (Max 30s) */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50 p-2.5 rounded-xl border border-black text-xs">
+                            <div>
+                              <label className="text-[10px] font-black text-slate-600 uppercase block mb-1">
+                                Bắt đầu (Giây thứ):
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={q.youtubeStart || 0}
+                                onChange={(e) => {
+                                  const start = Math.max(0, parseInt(e.target.value) || 0);
+                                  handleUpdateQuestion(idx, "youtubeStart", start);
+                                  // Ensure end time is at most start + 30s
+                                  if (q.youtubeEnd && q.youtubeEnd - start > 30) {
+                                    handleUpdateQuestion(idx, "youtubeEnd", start + 30);
+                                  }
+                                }}
+                                className="w-full px-2 py-1 rounded-lg border border-black font-black text-center"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-black text-slate-600 uppercase block mb-1">
+                                Kết thúc (Giây thứ, tối đa 30s):
+                              </label>
+                              <input
+                                type="number"
+                                min={q.youtubeStart || 0}
+                                max={(q.youtubeStart || 0) + 30}
+                                value={q.youtubeEnd || (q.youtubeStart || 0) + 30}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value) || 0;
+                                  const start = q.youtubeStart || 0;
+                                  const capped = Math.min(val, start + 30);
+                                  handleUpdateQuestion(idx, "youtubeEnd", capped);
+                                }}
+                                className="w-full px-2 py-1 rounded-lg border border-black font-black text-center"
+                              />
+                            </div>
+
+                            <div className="flex flex-col justify-end">
+                              <label className="flex items-center gap-1.5 cursor-pointer py-1 font-black text-[11px] text-slate-800">
+                                <input
+                                  type="checkbox"
+                                  checked={q.youtubeAutoplay !== false}
+                                  onChange={(e) =>
+                                    handleUpdateQuestion(idx, "youtubeAutoplay", e.target.checked)
+                                  }
+                                  className="w-4 h-4 accent-black"
+                                />
+                                <span>Tự động phát clip (Autoplay)</span>
+                              </label>
+                            </div>
+                          </div>
+
                           {/* Quick Sample Videos */}
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[10px] font-bold text-slate-400">Video mẫu:</span>
@@ -933,7 +1210,11 @@ export default function CreateRoomPage() {
                               <button
                                 key={sIdx}
                                 type="button"
-                                onClick={() => handleUpdateQuestion(idx, "youtubeUrl", sample.url)}
+                                onClick={() => {
+                                  handleUpdateQuestion(idx, "youtubeUrl", sample.url);
+                                  handleUpdateQuestion(idx, "youtubeStart", sample.start);
+                                  handleUpdateQuestion(idx, "youtubeEnd", sample.end);
+                                }}
                                 className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700 border border-slate-300"
                               >
                                 {sample.label}
@@ -942,10 +1223,10 @@ export default function CreateRoomPage() {
                           </div>
 
                           {/* YouTube Live Embed Preview */}
-                          {youtubeEmbed && (
+                          {ytEmbed && (
                             <div className="mt-1 w-full aspect-video rounded-xl overflow-hidden border-2 border-black bg-black">
                               <iframe
-                                src={youtubeEmbed}
+                                src={ytEmbed}
                                 title="YouTube Preview"
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                                 allowFullScreen
@@ -957,14 +1238,15 @@ export default function CreateRoomPage() {
                       )}
                     </div>
 
-                    {/* --- OPTIONS / ANSWER EDITORS ACCORDING TO QUESTION TYPE --- */}
-                    {/* TYPE 1: SINGLE CHOICE (1 Đáp Án) */}
+                    {/* --- DYNAMIC OPTION EDITORS (5 QUESTION TYPES) --- */}
+
+                    {/* 1. SINGLE CHOICE */}
                     {qType === "SINGLE" && (
                       <div className="flex flex-col gap-2">
                         <label className="text-[11px] font-black text-slate-700 uppercase flex items-center justify-between">
-                          <span>Các phương án lựa chọn (Bấm nút tròn để chọn đáp án đúng):</span>
+                          <span>Các phương án lựa chọn (Chọn 1 đáp án đúng):</span>
                           <span className="text-[10px] font-bold text-emerald-700">
-                            Đáp án đúng: {q.correctAnswer}
+                            Đáp án: {q.correctAnswer}
                           </span>
                         </label>
 
@@ -1009,7 +1291,7 @@ export default function CreateRoomPage() {
                       </div>
                     )}
 
-                    {/* TYPE 2: MULTIPLE CHOICE (Chọn Nhiều Đáp Án) */}
+                    {/* 2. MULTIPLE CHOICE */}
                     {qType === "MULTIPLE" && (
                       <div className="flex flex-col gap-2">
                         <label className="text-[11px] font-black text-slate-700 uppercase flex items-center justify-between">
@@ -1059,7 +1341,152 @@ export default function CreateRoomPage() {
                       </div>
                     )}
 
-                    {/* TYPE 3: TYPE_ANSWER (Gõ Từ) */}
+                    {/* 3. REORDER (Sắp Xếp Thứ Tự Chuẩn Quiz.com) */}
+                    {qType === "REORDER" && (
+                      <div className="flex flex-col gap-2 p-4 rounded-2xl bg-amber-50/50 border-2 border-black">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] font-black text-slate-800 uppercase flex items-center gap-1.5">
+                            <ArrowUpDown className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Thứ tự đúng (Hệ thống sẽ tự xáo trộn khi thí sinh thi):</span>
+                          </label>
+                          <span className="text-[10px] font-bold text-slate-500">
+                            Sử dụng nút ▲ ▼ để đổi thứ tự
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          {q.options?.map((opt, oIdx) => (
+                            <div
+                              key={oIdx}
+                              className="flex items-center gap-2 bg-white p-2.5 rounded-xl border-2 border-black shadow-[1px_2px_0px_#000]"
+                            >
+                              <span className="w-6 h-6 rounded-lg bg-black text-white font-black text-xs flex items-center justify-center shrink-0">
+                                {oIdx + 1}
+                              </span>
+                              <input
+                                type="text"
+                                value={opt}
+                                onChange={(e) => handleUpdateOption(idx, oIdx, e.target.value)}
+                                placeholder={`Mục thứ ${oIdx + 1}...`}
+                                className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 text-xs font-bold focus:outline-none"
+                              />
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={oIdx === 0}
+                                  onClick={() => handleMoveReorderItem(idx, oIdx, "UP")}
+                                  className="p-1 rounded bg-slate-100 hover:bg-slate-200 border border-black disabled:opacity-30"
+                                  title="Đưa lên"
+                                >
+                                  ▲
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={oIdx === (q.options?.length || 0) - 1}
+                                  onClick={() => handleMoveReorderItem(idx, oIdx, "DOWN")}
+                                  className="p-1 rounded bg-slate-100 hover:bg-slate-200 border border-black disabled:opacity-30"
+                                  title="Đưa xuống"
+                                >
+                                  ▼
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. RANGE (Slider / Số) */}
+                    {qType === "RANGE" && (
+                      <div className="flex flex-col gap-3 p-4 rounded-2xl bg-purple-50/60 border-2 border-black">
+                        <label className="text-[11px] font-black text-purple-950 uppercase flex items-center gap-1.5">
+                          <Sliders className="w-3.5 h-3.5 text-purple-700" />
+                          <span>Thiết lập Range số (Thanh trượt):</span>
+                        </label>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white p-3 rounded-xl border border-black">
+                          <div>
+                            <label className="text-[10px] font-black text-slate-500 uppercase block mb-1">
+                              Giá trị nhỏ nhất (Min):
+                            </label>
+                            <input
+                              type="number"
+                              value={q.rangeMin ?? 0}
+                              onChange={(e) =>
+                                handleUpdateQuestion(idx, "rangeMin", parseInt(e.target.value) || 0)
+                              }
+                              className="w-full px-2 py-1 rounded-lg border border-black font-black text-center text-xs"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-black text-slate-500 uppercase block mb-1">
+                              Giá trị lớn nhất (Max):
+                            </label>
+                            <input
+                              type="number"
+                              value={q.rangeMax ?? 100}
+                              onChange={(e) =>
+                                handleUpdateQuestion(idx, "rangeMax", parseInt(e.target.value) || 100)
+                              }
+                              className="w-full px-2 py-1 rounded-lg border border-black font-black text-center text-xs"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-black text-emerald-800 uppercase block mb-1">
+                              Đáp án chuẩn (Correct):
+                            </label>
+                            <input
+                              type="number"
+                              value={q.rangeCorrect ?? 50}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value) || 0;
+                                handleUpdateQuestion(idx, "rangeCorrect", val);
+                                handleUpdateQuestion(idx, "correctAnswer", val.toString());
+                              }}
+                              className="w-full px-2 py-1 rounded-lg border-2 border-emerald-600 bg-emerald-50 font-black text-center text-xs text-emerald-950"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-black text-slate-500 uppercase block mb-1">
+                              Biên độ sai số (±):
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={q.rangeTolerance ?? 1}
+                              onChange={(e) =>
+                                handleUpdateQuestion(idx, "rangeTolerance", Math.max(0, parseInt(e.target.value) || 0))
+                              }
+                              className="w-full px-2 py-1 rounded-lg border border-black font-black text-center text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Interactive Slider Preview */}
+                        <div className="flex flex-col gap-1 pt-1">
+                          <div className="flex justify-between text-[11px] font-bold text-slate-500">
+                            <span>Min: {q.rangeMin ?? 0}</span>
+                            <span className="text-emerald-700 font-black">
+                              Đáp án chấp nhận: [{(q.rangeCorrect ?? 50) - (q.rangeTolerance ?? 1)} đến {(q.rangeCorrect ?? 50) + (q.rangeTolerance ?? 1)}]
+                            </span>
+                            <span>Max: {q.rangeMax ?? 100}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={q.rangeMin ?? 0}
+                            max={q.rangeMax ?? 100}
+                            value={q.rangeCorrect ?? 50}
+                            disabled
+                            className="w-full accent-black cursor-not-allowed"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 5. TYPE_ANSWER */}
                     {qType === "TYPE_ANSWER" && (
                       <div className="flex flex-col gap-3 p-3.5 rounded-2xl bg-amber-50/60 border-2 border-black">
                         <div>
