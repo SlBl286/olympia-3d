@@ -1,251 +1,267 @@
-import React from "react";
+"use client";
+
+import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
+import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
+import { sound } from "@/lib/sound";
 import {
-  Trophy,
-  Flame,
-  Zap,
-  HelpCircle,
-  Gauge,
-  Flag,
-  Award,
-  Layers,
   Sparkles,
+  Bot,
+  Flame,
+  Award,
+  Zap,
+  CheckCircle2,
   ArrowRight,
-  ShieldCheck,
-  Headphones,
-  SlidersHorizontal,
+  HelpCircle,
+  Play,
+  Key,
+  Shield,
+  Layers,
 } from "lucide-react";
-import { DynamicHomepageScene } from "@/components/scenes/DynamicHomepageScene";
+import { cn } from "@/lib/utils";
 
 export default function HomePage() {
+  const router = useRouter();
+  const getRoomByCode = useRoomStore((s) => s.getRoomByCode);
+  const [pinCode, setPinCode] = useState("");
+  const [showAIModal, setShowAIModal] = useState(false);
+
+  const handleJoinPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pinCode.trim()) return;
+
+    sound.playClick();
+    const found = getRoomByCode(pinCode.trim());
+    if (found) {
+      sound.playCorrect();
+      router.push(`/room/${found.id}`);
+    } else {
+      sound.playWrong();
+      alert("Mã PIN không đúng. Vui lòng thử lại với mã 202688 hoặc 892145!");
+    }
+  };
+
   return (
-    <div className="flex-1 flex flex-col">
-      {/* --- HERO SECTION WITH 3D TROPHY & PARTICLES --- */}
-      <section className="relative w-full min-h-[calc(100vh-4rem)] flex items-center justify-center overflow-hidden bg-gradient-to-b from-sky-50/60 via-white to-sky-100/30">
-        {/* Subtle Ambient Background Gradients */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-gradient-to-tr from-sky-300/20 via-indigo-300/20 to-amber-200/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute inset-0 olympia-stage-grid opacity-60 pointer-events-none" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full py-12 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          {/* Left Column: Hero Content */}
-          <div className="lg:col-span-6 flex flex-col items-start gap-6 text-left">
-            {/* Top Highlight Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-100/90 border border-sky-300 text-sky-900 text-xs font-bold tracking-wide shadow-sm">
-              <Sparkles className="w-4 h-4 text-amber-500 fill-amber-400" />
-              <span>Hệ Sinh Thái Next.js 16+ & Three.js 3D</span>
-            </div>
-
-            {/* Main Headline */}
-            <div className="flex flex-col gap-2">
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.15]">
-                ĐƯỜNG LÊN ĐỈNH{" "}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-600 via-indigo-600 to-amber-500">
-                  OLYMPIA 3D
-                </span>
-              </h1>
-              <p className="text-base sm:text-lg text-slate-600 font-normal leading-relaxed max-w-xl">
-                Trải nghiệm đấu trường trí tuệ đỉnh cao trong không gian 3D tương tác chân thực.
-                Chinh phục trọn vẹn 4 vòng thi nghẹt thở: Khởi Động, Vượt Chướng Ngại Vật, Tăng Tốc
-                và Về Đích!
-              </p>
-            </div>
-
-            {/* CTA Buttons */}
-            <div className="flex flex-wrap items-center gap-3.5 pt-2">
-              <Link
-                href="/game"
-                className="flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-600 to-indigo-600 hover:from-sky-600 hover:to-indigo-700 text-white font-black text-sm shadow-xl shadow-sky-500/25 hover:shadow-sky-500/40 hover:scale-[1.02] transition-all"
-              >
-                <Flame className="w-4 h-4" />
-                Vào Đấu Trường 3D
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-
-              <Link
-                href="/game/setup"
-                className="flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm border border-slate-200/90 shadow-sm hover:border-sky-300 transition-all"
-              >
-                <SlidersHorizontal className="w-4 h-4 text-slate-500" />
-                Thiết Lập Trận Đấu
-              </Link>
-
-              <Link
-                href="/game/result/match-2026-chungket"
-                className="flex items-center gap-2 px-4 py-3.5 rounded-2xl bg-amber-50 hover:bg-amber-100/80 text-amber-900 font-bold text-sm border border-amber-200 transition-all"
-              >
-                <Award className="w-4 h-4 text-amber-600" />
-                Bục Vinh Danh 3D
-              </Link>
-            </div>
-
-            {/* Quick Metrics */}
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-slate-200/80 w-full max-w-lg">
-              <div>
-                <div className="text-2xl font-black text-slate-900">4 Vòng</div>
-                <div className="text-xs text-slate-500 font-medium">Chuẩn thể thức VTV</div>
-              </div>
-              <div>
-                <div className="text-2xl font-black text-sky-600">60 FPS</div>
-                <div className="text-xs text-slate-500 font-medium">Three.js & R3F</div>
-              </div>
-              <div>
-                <div className="text-2xl font-black text-amber-500">3D Real</div>
-                <div className="text-xs text-slate-500 font-medium">Bục & Vòng Nguyệt Quế</div>
-              </div>
-            </div>
+    <div className="flex-1 flex flex-col bg-slate-50">
+      {/* --- HERO SECTION: QUIZIZZ / KAHOOT 2D STYLE --- */}
+      <section className="relative w-full py-16 sm:py-24 px-4 overflow-hidden bg-gradient-to-b from-sky-100/60 via-white to-slate-50">
+        <div className="max-w-6xl mx-auto flex flex-col items-center text-center gap-8 relative z-10">
+          {/* Top AI Badge */}
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sky-100 text-sky-900 text-xs font-black tracking-wide border border-sky-300 shadow-sm animate-pulse-subtle">
+            <Bot className="w-4 h-4 text-sky-600" />
+            <span>Tích hợp DeepSeek AI Generator • Giao diện 2D Quizizz Siêu Nhanh</span>
           </div>
 
-          {/* Right Column: Interactive 3D Trophy Hero Scene */}
-          <div className="lg:col-span-6 h-[480px] sm:h-[540px] lg:h-[620px] w-full relative rounded-3xl overflow-hidden olympia-glass-card border border-sky-200/70 shadow-2xl flex flex-col">
-            {/* Top Interactive Indicator */}
-            <div className="absolute top-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/80 backdrop-blur border border-sky-200/80 text-sky-900 text-[11px] font-bold shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Không gian 3D tương tác (Kéo & di chuột)</span>
-            </div>
-
-            {/* Real 3D WebGL Canvas */}
-            <div className="w-full h-full flex-1">
-              <DynamicHomepageScene />
-            </div>
-
-            {/* Bottom Caption */}
-            <div className="absolute bottom-4 inset-x-4 z-20 p-3 rounded-2xl bg-white/85 backdrop-blur border border-slate-200/80 flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-700">
-                Cúp Vàng Vô Địch & Vòng Nguyệt Quế 3D
+          {/* Main Headline */}
+          <div className="max-w-3xl flex flex-col gap-3">
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 tracking-tight leading-[1.15]">
+              ĐẤU TRƯỜNG TRÍ TUỆ 2D{" "}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-600 via-indigo-600 to-amber-500">
+                QUIZ & OLYMPIA
               </span>
-              <span className="font-bold text-sky-600">WebGL Powered</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* --- 4 ROUNDS SHOWCASE SECTION --- */}
-      <section className="w-full py-20 bg-white border-y border-slate-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-14">
-            <h2 className="text-xs font-black uppercase tracking-widest text-sky-600 mb-2">
-              Thể Thức Thi Đấu Đỉnh Cao
-            </h2>
-            <h3 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-              4 Vòng Thi Truyền Thống Đầy Thách Thức
-            </h3>
-            <p className="text-slate-600 text-sm mt-3">
-              Mỗi vòng thi sở hữu quy tắc tính điểm, áp lực thời gian và không gian hiển thị 3D riêng biệt.
+            </h1>
+            <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl mx-auto">
+              Nền tảng thi đấu trắc nghiệm phong cách Quiz.com. Hỗ trợ tạo đề linh hoạt theo{" "}
+              <strong className="text-slate-900">Kiểu Bình Thường</strong> hoặc{" "}
+              <strong className="text-slate-900">Format 4 Vòng Olympia</strong>, tự động sinh câu hỏi bằng{" "}
+              <strong className="text-sky-600">DeepSeek AI</strong>.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Round 1 */}
-            <div className="p-6 rounded-3xl bg-slate-50 border border-slate-200/80 hover:border-sky-300 hover:shadow-lg transition-all group flex flex-col justify-between">
-              <div>
-                <div className="w-12 h-12 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
-                  <Zap className="w-6 h-6" />
-                </div>
-                <div className="text-xs font-bold text-sky-600 uppercase mb-1">Vòng 1</div>
-                <h4 className="text-lg font-black text-slate-900 mb-2">Khởi Động</h4>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Tốc độ phản xạ tối đa với 10 giây mỗi câu hỏi. Mỗi câu trả lời đúng mang về 10 điểm
-                  quý giá để tạo đà bứt phá.
-                </p>
-              </div>
-              <div className="mt-5 pt-4 border-t border-slate-200 text-xs font-bold text-slate-500">
-                10 điểm / câu • 10s đếm ngược
-              </div>
+          {/* Enter Game PIN Code Box (Quizizz Hero Centerpiece) */}
+          <div className="w-full max-w-xl bg-white rounded-3xl p-6 sm:p-8 border-2 border-sky-200 shadow-2xl flex flex-col items-center gap-4">
+            <div className="text-xs font-black uppercase tracking-widest text-slate-400 flex items-center gap-1.5">
+              <Key className="w-4 h-4 text-amber-500" /> Tham gia trận đấu ngay bằng mã PIN
             </div>
 
-            {/* Round 2 */}
-            <div className="p-6 rounded-3xl bg-slate-50 border border-slate-200/80 hover:border-amber-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+            <form onSubmit={handleJoinPin} className="w-full flex flex-col sm:flex-row items-center gap-3">
+              <input
+                type="text"
+                maxLength={6}
+                value={pinCode}
+                onChange={(e) => setPinCode(e.target.value)}
+                placeholder="Nhập mã PIN (VD: 892145)"
+                className="w-full sm:flex-1 px-5 py-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-slate-900 font-black text-lg text-center tracking-widest uppercase focus:outline-none focus:border-sky-500 focus:bg-white transition-all shadow-inner"
+              />
+              <button
+                type="submit"
+                className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-600 hover:to-indigo-700 text-white font-black text-base shadow-lg shadow-sky-500/25 transition-transform hover:scale-105 active:scale-95 shrink-0"
+              >
+                Vào Thi Ngay
+              </button>
+            </form>
+
+            <div className="text-[11px] text-slate-400 flex items-center gap-2">
+              <span>Mã mẫu sẵn có:</span>
+              <button
+                onClick={() => setPinCode("892145")}
+                className="font-mono font-bold text-sky-600 underline"
+              >
+                892145 (Quiz 2D)
+              </button>
+              <span>•</span>
+              <button
+                onClick={() => setPinCode("202688")}
+                className="font-mono font-bold text-amber-600 underline"
+              >
+                202688 (Olympia)
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Buttons */}
+          <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+            <button
+              onClick={() => {
+                sound.playClick();
+                setShowAIModal(true);
+              }}
+              className="flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-700 hover:to-sky-700 text-white font-black text-sm shadow-xl shadow-indigo-500/25 transition-all hover:scale-105"
+            >
+              <Bot className="w-5 h-5 text-amber-300" />
+              Sinh Đề Tự Động Bằng DeepSeek AI
+            </button>
+
+            <Link
+              href="/rooms"
+              onClick={() => sound.playClick()}
+              className="flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-bold text-sm border border-slate-200 shadow-sm hover:border-sky-300 transition-all"
+            >
+              <Flame className="w-4 h-4 text-rose-500" />
+              Khám Phá Danh Sách Phòng Thi
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* --- 2 ROOM FORMATS SHOWCASE --- */}
+      <section className="w-full py-16 bg-white border-y border-slate-200/80">
+        <div className="max-w-6xl mx-auto px-4">
+          <div className="text-center max-w-xl mx-auto mb-12">
+            <span className="text-xs font-black uppercase tracking-widest text-sky-600">
+              Linh Hoạt Cho Mọi Nhu Cầu
+            </span>
+            <h2 className="text-3xl font-black text-slate-900 tracking-tight mt-1">
+              2 Định Dạng Phòng Thi Tùy Biến
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Format 1: Standard Quizizz */}
+            <div className="p-8 rounded-3xl bg-gradient-to-b from-rose-50/60 to-white border-2 border-rose-200/80 shadow-md flex flex-col justify-between gap-6 group hover:border-rose-400 transition-all">
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
-                  <HelpCircle className="w-6 h-6" />
+                <div className="w-14 h-14 rounded-2xl bg-rose-500 text-white flex items-center justify-center text-2xl shadow-lg shadow-rose-500/30 mb-5 group-hover:scale-110 transition-transform">
+                  ⚡
                 </div>
-                <div className="text-xs font-bold text-amber-600 uppercase mb-1">Vòng 2</div>
-                <h4 className="text-lg font-black text-slate-900 mb-2">Vượt Chướng Ngại Vật</h4>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Giải mã 4 hàng ngang hé lộ từng mảnh ghép của bức ảnh bí ẩn. Bấm chuông giải từ
-                  khóa chính nhận ngay 60 điểm!
+                <span className="text-xs font-black uppercase text-rose-600 tracking-wider">
+                  Định Dạng 1
+                </span>
+                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-3">
+                  Kiểu Bình Thường (2D Quizizz)
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                  Trắc nghiệm 4 lựa chọn tốc độ cao với các thẻ màu nổi bật. Tích hợp tính điểm thông minh:
+                  Điểm cơ bản + Thưởng thời gian phản xạ + Chuỗi Combo Streak 🔥 x2, x3!
                 </p>
+
+                <ul className="flex flex-col gap-2 text-xs font-semibold text-slate-700">
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-rose-500 shrink-0" /> Giao diện thẻ 4 màu rực rỡ A, B, C, D
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-rose-500 shrink-0" /> Chuỗi combo streak tăng điểm đột phá
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-rose-500 shrink-0" /> Bảng vinh danh tổng kết điểm và độ chính xác %
+                  </li>
+                </ul>
               </div>
-              <div className="mt-5 pt-4 border-t border-slate-200 text-xs font-bold text-slate-500">
-                60 điểm từ khóa • 4 gợi ý
-              </div>
+
+              <Link
+                href="/room/room-ai-tech-standard"
+                onClick={() => sound.playClick()}
+                className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-black text-sm shadow-md transition-all hover:scale-[1.02]"
+              >
+                <Play className="w-4 h-4" /> Thử Ngay Phòng Mẫu 2D Quizizz
+              </Link>
             </div>
 
-            {/* Round 3 */}
-            <div className="p-6 rounded-3xl bg-slate-50 border border-slate-200/80 hover:border-indigo-300 hover:shadow-lg transition-all group flex flex-col justify-between">
+            {/* Format 2: Olympia */}
+            <div className="p-8 rounded-3xl bg-gradient-to-b from-amber-50/60 to-white border-2 border-amber-200/80 shadow-md flex flex-col justify-between gap-6 group hover:border-amber-400 transition-all">
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
-                  <Gauge className="w-6 h-6" />
+                <div className="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-2xl shadow-lg shadow-amber-500/30 mb-5 group-hover:scale-110 transition-transform">
+                  👑
                 </div>
-                <div className="text-xs font-bold text-indigo-600 uppercase mb-1">Vòng 3</div>
-                <h4 className="text-lg font-black text-slate-900 mb-2">Tăng Tốc</h4>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  4 câu hỏi tư duy hình ảnh và logic trong 30 giây. Phân chia điểm số 40 - 30 - 20 - 10
-                  dựa trên tốc độ bấm máy cực nhanh.
+                <span className="text-xs font-black uppercase text-amber-600 tracking-wider">
+                  Định Dạng 2
+                </span>
+                <h3 className="text-2xl font-black text-slate-900 mt-1 mb-3">
+                  Format Đường Lên Đỉnh Olympia
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                  Tái hiện chuẩn xác 4 vòng thi gameshow truyền thống: Khởi Động (10s), Vượt Chướng
+                  Ngại Vật (lật mở mảnh ghép ảnh +60đ), Tăng Tốc (40-30-20-10đ), và Về Đích (Ngôi Sao Hy Vọng x2, Cướp điểm).
                 </p>
-              </div>
-              <div className="mt-5 pt-4 border-t border-slate-200 text-xs font-bold text-slate-500">
-                Tối đa 40 điểm • Phân loại tốc độ
-              </div>
-            </div>
 
-            {/* Round 4 */}
-            <div className="p-6 rounded-3xl bg-slate-50 border border-slate-200/80 hover:border-emerald-300 hover:shadow-lg transition-all group flex flex-col justify-between">
-              <div>
-                <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform">
-                  <Flag className="w-6 h-6" />
-                </div>
-                <div className="text-xs font-bold text-emerald-600 uppercase mb-1">Vòng 4</div>
-                <h4 className="text-lg font-black text-slate-900 mb-2">Về Đích</h4>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Lựa chọn các gói câu hỏi 20 hoặc 30 điểm. Quyết định bật Ngôi Sao Hy Vọng nhân đôi
-                  điểm số và đối mặt cơ hội cướp điểm từ đối thủ!
-                </p>
+                <ul className="flex flex-col gap-2 text-xs font-semibold text-slate-700">
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" /> Chuẩn thể thức 4 vòng thi của VTV
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" /> 4 Bục thí sinh tính điểm và chuông bấm trực tiếp
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" /> Bục vinh danh và trao Vòng Nguyệt Quế
+                  </li>
+                </ul>
               </div>
-              <div className="mt-5 pt-4 border-t border-slate-200 text-xs font-bold text-slate-500">
-                Gói 20/30đ • Ngôi Sao Hy Vọng x2
-              </div>
+
+              <Link
+                href="/game"
+                onClick={() => sound.playClick()}
+                className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm shadow-md transition-all hover:scale-[1.02]"
+              >
+                <Play className="w-4 h-4" /> Vào Đấu Trường Olympia
+              </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* --- 3D TECH STACK HIGHLIGHTS --- */}
-      <section className="w-full py-16 bg-gradient-to-b from-sky-50/50 to-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="p-8 sm:p-12 rounded-3xl bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 text-white shadow-2xl relative overflow-hidden flex flex-col lg:flex-row items-center justify-between gap-8">
-            <div className="relative z-10 max-w-xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-amber-300 text-xs font-bold mb-4">
-                <Layers className="w-4 h-4" /> Next.js 16 + R3F v9 + Three.js 0.174
+      {/* --- DEEPSEEK AI INTEGRATION BANNER --- */}
+      <section className="w-full py-16 bg-slate-50">
+        <div className="max-w-6xl mx-auto px-4">
+          <div className="p-8 sm:p-12 rounded-3xl bg-gradient-to-r from-sky-900 via-indigo-950 to-slate-900 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-8">
+            <div className="flex flex-col gap-3 max-w-xl">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-sky-300 text-xs font-bold w-fit">
+                <Bot className="w-4 h-4 text-amber-400" /> Sẵn Sàng Tích Hợp DeepSeek API
               </div>
-              <h3 className="text-2xl sm:text-3xl font-black mb-3">
-                Sân Khấu 3D Gameshow Thực Sự
+              <h3 className="text-2xl sm:text-3xl font-black">
+                Tự Động Sinh Đề Thi Mọi Chủ Đề Trong Vài Giây
               </h3>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Không chỉ dùng gradient tĩnh. Olympia 3D kết hợp Three.js, React Three Fiber, Drei,
-                Zustand Game State Engine và hệ thống âm thanh Web Audio API nhằm tái hiện trung thực
-                từng khoảnh khắc thăng hoa trên trường quay!
+                Chỉ cần nhập chủ đề và độ khó, DeepSeek AI sẽ biên soạn toàn bộ câu hỏi kèm 4 phương án,
+                đáp án chính xác và lời giải chi tiết theo đúng format bạn yêu cầu.
               </p>
             </div>
 
-            <div className="relative z-10 flex flex-wrap items-center gap-3">
-              <Link
-                href="/game"
-                className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 font-black text-sm shadow-lg hover:scale-105 transition-all"
-              >
-                Khám Phá Sân Khấu 3D Ngay
-              </Link>
-              <Link
-                href="/questions"
-                className="px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm border border-white/20 transition-all"
-              >
-                Xem Ngân Hàng Câu Hỏi
-              </Link>
-            </div>
+            <button
+              onClick={() => {
+                sound.playClick();
+                setShowAIModal(true);
+              }}
+              className="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 font-black text-sm shadow-xl hover:scale-105 transition-all shrink-0"
+            >
+              🚀 Mở Trình Sinh Đề DeepSeek AI
+            </button>
           </div>
         </div>
       </section>
+
+      {/* Modal */}
+      <AIGeneratorModal isOpen={showAIModal} onClose={() => setShowAIModal(false)} />
     </div>
   );
 }
-
