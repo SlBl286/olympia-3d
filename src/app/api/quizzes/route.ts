@@ -5,8 +5,40 @@ import { DEFAULT_ROOMS } from "@/data/defaultRooms";
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
     const userId = searchParams.get("userId");
     const filter = searchParams.get("filter"); // "all" | "public" | "my"
+
+    if (id) {
+      const single = await query("SELECT * FROM quizzes WHERE id = $1", [id]);
+      if (single.rowCount && single.rowCount > 0) {
+        const row = single.rows[0];
+        return NextResponse.json({
+          success: true,
+          data: {
+            id: row.id,
+            userId: row.user_id,
+            title: row.title,
+            topic: row.topic,
+            format: row.format,
+            difficulty: row.difficulty,
+            timePerQuestion: row.time_per_question,
+            isPublic: row.is_public,
+            questions: typeof row.questions === "string" ? JSON.parse(row.questions) : row.questions,
+            cnvData: row.cnv_data
+              ? typeof row.cnv_data === "string"
+                ? JSON.parse(row.cnv_data)
+                : row.cnv_data
+              : undefined,
+            createdAt: row.created_at,
+          },
+        });
+      }
+      return NextResponse.json(
+        { success: false, message: "Không tìm thấy bộ câu hỏi!" },
+        { status: 404 }
+      );
+    }
 
     let sql = "SELECT * FROM quizzes";
     const params: any[] = [];
@@ -119,13 +151,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Rule: Private quiz REQUIRES login!
-    if (!isPublic && !userId) {
+    // Rule: Creating / saving a quiz STRICTLY REQUIRES login!
+    if (!userId) {
       return NextResponse.json(
         {
           success: false,
           requireLogin: true,
-          message: "Bạn cần đăng nhập để lưu bộ đề Riêng tư (Private) vào tài khoản!",
+          message: "Bạn cần đăng nhập tài khoản để tạo và lưu bộ câu hỏi vào hệ thống!",
         },
         { status: 401 }
       );

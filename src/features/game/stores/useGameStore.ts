@@ -34,6 +34,7 @@ export interface GameState {
   activeCnvRowIndex: number;
   isCnvSolved: boolean;
   cnvWinnerPlayerId: string | null;
+  cnvGuessedPlayerIds: string[];
 
   // Tang Toc (Acceleration)
   tangTocQuestionIndex: number;
@@ -68,12 +69,19 @@ export interface GameState {
 
   // VCNV Specific
   revealCnvRow: (rowIndex: number) => void;
+  revealCnvPiece: (pieceIndex: number) => void;
   answerCnvRow: (answer: string, isCorrect: boolean) => void;
   solveCnvObstacle: (playerId: string, guess: string) => void;
 
   // Ve Dich Specific
   toggleStarOfHope: () => void;
   triggerBuzzerSteal: (playerId: string) => void;
+  resolveBuzzerSteal: (
+    stealerId: string,
+    prioritizedPlayerId: string,
+    isCorrect: boolean,
+    points: number
+  ) => void;
 
   // Reset
   resetGame: () => void;
@@ -103,6 +111,7 @@ export const useGameStore = create<GameState>()(
       activeCnvRowIndex: 0,
       isCnvSolved: false,
       cnvWinnerPlayerId: null,
+      cnvGuessedPlayerIds: [],
 
       tangTocQuestionIndex: 0,
       tangTocResponses: [],
@@ -266,6 +275,22 @@ export const useGameStore = create<GameState>()(
         });
       },
 
+      revealCnvPiece: (pieceIndex) => {
+        sound.playClick();
+        set((state) => {
+          const updatedPieces = [...state.cnv.revealedPieces];
+          if (pieceIndex < updatedPieces.length) {
+            updatedPieces[pieceIndex] = !updatedPieces[pieceIndex];
+          }
+          return {
+            cnv: {
+              ...state.cnv,
+              revealedPieces: updatedPieces,
+            },
+          };
+        });
+      },
+
       answerCnvRow: (answer, isCorrect) => {
         const state = get();
         const activeRow = state.cnv.rows[state.activeCnvRowIndex];
@@ -285,23 +310,43 @@ export const useGameStore = create<GameState>()(
 
       solveCnvObstacle: (playerId, guess) => {
         const state = get();
+        const alreadyGuessed = state.cnvGuessedPlayerIds || [];
+        if (alreadyGuessed.includes(playerId)) return;
+
         const isMatch = guess.trim().toUpperCase() === state.cnv.mainKeyword.trim().toUpperCase();
+
+        // Calculate decreasing points based on number of revealed pieces
+        const piecesCount = state.cnv.piecesCount || 5;
+        const revealedCount = (state.cnv.revealedPieces || []).slice(0, piecesCount).filter(Boolean).length;
+        let points = 20;
+        if (revealedCount === 0) points = 80;
+        else if (revealedCount === 1) points = 60;
+        else if (revealedCount === 2) points = 50;
+        else if (revealedCount === 3) points = 40;
+        else if (revealedCount === 4) points = 30;
+        else points = 20;
+
+        const newGuessed = [...alreadyGuessed, playerId];
 
         if (isMatch) {
           sound.playVictory();
           playConfetti();
-          get().updatePlayerScore(playerId, 60);
+          get().updatePlayerScore(playerId, points);
           set({
             isCnvSolved: true,
             cnvWinnerPlayerId: playerId,
+            cnvGuessedPlayerIds: newGuessed,
             cnv: {
               ...state.cnv,
-              revealedPieces: [true, true, true, true],
+              revealedPieces: Array(piecesCount).fill(true),
             },
             cameraMode: "PODIUM_FOCUS",
           });
         } else {
           sound.playWrong();
+          set({
+            cnvGuessedPlayerIds: newGuessed,
+          });
         }
       },
 
@@ -315,6 +360,24 @@ export const useGameStore = create<GameState>()(
         set({
           buzzerStealPlayerId: playerId,
           cameraMode: "PODIUM_FOCUS",
+        });
+      },
+
+      resolveBuzzerSteal: (stealerId, prioritizedPlayerId, isCorrect, points) => {
+        sound.playClick();
+        if (isCorrect) {
+          sound.playCorrect();
+          // Points are taken from prioritized contestant and awarded to stealer
+          get().updatePlayerScore(prioritizedPlayerId, -points);
+          get().updatePlayerScore(stealerId, points);
+        } else {
+          sound.playWrong();
+          // Stealer loses 50% points of question
+          const penalty = Math.round(points / 2);
+          get().updatePlayerScore(stealerId, -penalty);
+        }
+        set({
+          buzzerStealPlayerId: null,
         });
       },
 
@@ -332,6 +395,7 @@ export const useGameStore = create<GameState>()(
           isCurrentAnswerCorrect: null,
           isCnvSolved: false,
           cnvWinnerPlayerId: null,
+          cnvGuessedPlayerIds: [],
           cnv: DEFAULT_CNV,
           isStarOfHopeActive: false,
           buzzerStealPlayerId: null,

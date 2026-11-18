@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro } from "next/font/google";
 import "./globals.css";
-import { Navbar } from "@/components/layout/Navbar";
+import { AuthModal } from "@/features/auth/components/AuthModal";
 
 const beVietnamPro = Be_Vietnam_Pro({
   weight: ["300", "400", "500", "600", "700", "800", "900"],
@@ -33,10 +33,9 @@ export default function RootLayout({
   return (
     <html lang="vi" className={beVietnamPro.variable}>
       <body className="min-h-screen flex flex-col bg-slate-50/70 text-slate-900 selection:bg-amber-400/30 selection:text-amber-900 font-sans">
-        <Navbar />
-        <main className="flex-1 flex flex-col">{children}</main>
+        {children}
+        <AuthModal />
       </body>
     </html>
   );
 }
-

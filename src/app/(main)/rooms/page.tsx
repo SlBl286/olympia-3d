@@ -18,6 +18,7 @@ import {
   Lock,
   LogIn,
   Loader2,
+  Copy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -192,6 +193,18 @@ export default function RoomsPage() {
     }
   };
 
+  // Clone / Duplicate a quiz to edit (Requires user to be logged in)
+  const handleCloneQuiz = (quiz: QuizItem) => {
+    if (!user) {
+      sound.playWrong();
+      alert("Bạn cần đăng nhập tài khoản để nhân bản (clone) và chỉnh sửa bộ câu hỏi này!");
+      openAuthModal("LOGIN");
+      return;
+    }
+    sound.playClick();
+    router.push(`/rooms/create?cloneId=${quiz.id}`);
+  };
+
   const filteredQuizzes = quizzes.filter((q) => {
     const matchesFormat = filterFormat === "ALL" || q.format === filterFormat;
     const matchesVisibility =
@@ -211,16 +224,22 @@ export default function RoomsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-black pb-5">
           <div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              BỘ ĐỀ & PHÒNG THI
+              KHO BỘ CÂU HỎI
             </h1>
             <p className="text-xs text-slate-500 font-medium">
-              Chọn bộ đề công khai hoặc tạo phòng riêng tư để mời bạn bè.
+              Chọn bộ câu hỏi công khai hoặc tạo bộ câu hỏi riêng để chia sẻ và thi đấu.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
+                if (!user) {
+                  sound.playWrong();
+                  alert("Bạn cần đăng nhập tài khoản để sử dụng AI tạo bộ câu hỏi!");
+                  openAuthModal("LOGIN");
+                  return;
+                }
                 sound.playClick();
                 setShowAIModal(true);
               }}
@@ -229,19 +248,27 @@ export default function RoomsPage() {
               <Bot className="w-3.5 h-3.5 text-[#FFB74D]" /> Tạo bằng AI
             </button>
 
-            <Link
-              href="/rooms/create"
-              onClick={() => sound.playClick()}
+            <button
+              onClick={() => {
+                if (!user) {
+                  sound.playWrong();
+                  alert("Bạn cần đăng nhập tài khoản để tạo bộ câu hỏi mới!");
+                  openAuthModal("LOGIN");
+                  return;
+                }
+                sound.playClick();
+                router.push("/rooms/create");
+              }}
               className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] hover:bg-slate-50 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
-              <Plus className="w-3.5 h-3.5" /> Tạo thủ công
-            </Link>
+              <Plus className="w-3.5 h-3.5" /> Tạo bộ câu hỏi
+            </button>
           </div>
         </div>
 
         {/* Enter PIN Row */}
         <div className="bg-[#FFA39E]/30 p-4 rounded-3xl border-2 border-black shadow-[3px_3px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span className="text-xs font-black text-black">Vào phòng bằng mã Game PIN:</span>
+          <span className="text-xs font-black text-black">Tham gia bằng mã Game PIN:</span>
           <form onSubmit={handleJoinByPin} className="flex items-center gap-2 w-full sm:w-auto">
             <input
               type="text"
@@ -336,7 +363,7 @@ export default function RoomsPage() {
                   : "bg-white text-slate-700 hover:bg-slate-100"
               )}
             >
-              <Lock className="w-3 h-3" /> Bộ đề của tôi {!user && "(🔒)"}
+              <Lock className="w-3 h-3" /> Bộ câu hỏi của tôi {!user && "(🔒)"}
             </button>
           </div>
 
@@ -347,7 +374,7 @@ export default function RoomsPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm bộ đề..."
+              placeholder="Tìm kiếm bộ câu hỏi..."
               className="w-full pl-8 pr-3 py-1.5 rounded-full bg-white border-2 border-black text-xs font-bold focus:outline-none"
             />
           </div>
@@ -357,16 +384,16 @@ export default function RoomsPage() {
         {isLoading ? (
           <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-2">
             <Loader2 className="w-6 h-6 animate-spin text-black" />
-            <span className="text-xs font-bold">Đang tải bộ đề từ máy chủ...</span>
+            <span className="text-xs font-bold">Đang tải bộ câu hỏi từ máy chủ...</span>
           </div>
         ) : filteredQuizzes.length === 0 ? (
           <div className="bg-white p-8 rounded-3xl border-2 border-black shadow-[3px_4px_0px_#000] text-center flex flex-col items-center gap-3">
             <span className="text-3xl">📂</span>
-            <h3 className="text-sm font-black text-slate-900">Chưa có bộ đề nào phù hợp</h3>
+            <h3 className="text-sm font-black text-slate-900">Chưa có bộ câu hỏi nào phù hợp</h3>
             <p className="text-xs text-slate-500 max-w-sm">
               {filterVisibility === "PRIVATE" && !user
-                ? "Đăng nhập để xem và lưu các bộ đề riêng tư của bạn."
-                : "Hãy tạo bộ đề mới hoặc sử dụng tính năng tạo đề bằng AI."}
+                ? "Đăng nhập để xem và lưu các bộ câu hỏi riêng tư của bạn."
+                : "Hãy tạo bộ câu hỏi mới hoặc sử dụng tính năng tạo đề bằng AI."}
             </p>
             {filterVisibility === "PRIVATE" && !user ? (
               <button
@@ -380,7 +407,7 @@ export default function RoomsPage() {
                 href="/rooms/create"
                 className="px-5 py-2 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-1.5"
               >
-                <Plus className="w-3.5 h-3.5" /> Tạo bộ đề ngay
+                <Plus className="w-3.5 h-3.5" /> Tạo bộ câu hỏi ngay
               </Link>
             )}
           </div>
@@ -450,20 +477,30 @@ export default function RoomsPage() {
                     {quiz.userId === user?.id && (
                       <button
                         onClick={() => {
-                          if (confirm("Xóa bộ đề này khỏi tài khoản?")) {
+                          if (confirm("Xóa bộ câu hỏi này khỏi tài khoản?")) {
                             sound.playClick();
                             deleteRoomLocal(quiz.id);
                             setQuizzes(quizzes.filter((q) => q.id !== quiz.id));
                           }
                         }}
                         className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                        title="Xóa bộ đề"
+                        title="Xóa bộ câu hỏi"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
 
                     <div className="flex items-center gap-2 ml-auto">
+                      {/* Clone / Duplicate button */}
+                      <button
+                        onClick={() => handleCloneQuiz(quiz)}
+                        className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-100 text-slate-800 font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1"
+                        title={user ? "Nhân bản để chỉnh sửa bộ câu hỏi" : "Cần đăng nhập để nhân bản bộ đề"}
+                      >
+                        <Copy className="w-3 h-3 text-slate-700" />
+                        <span>Clone</span>
+                      </button>
+
                       {/* Host Lobby Button (Quiz.com style: Mở phòng chờ để mời mọi người rồi ấn bắt đầu!) */}
                       <button
                         onClick={() => handleHostLobby(quiz)}

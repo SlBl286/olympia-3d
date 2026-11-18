@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useGameStore } from "@/features/game/stores/useGameStore";
 import { Question, OlympiaRoundType } from "@/features/questions/types";
 import {
@@ -14,6 +15,7 @@ import {
   Flag,
   CheckCircle,
   Lightbulb,
+  ArrowLeft,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
@@ -89,16 +91,25 @@ export default function QuestionsPage() {
       <div className="max-w-6xl mx-auto flex flex-col gap-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-6">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-sky-800 text-xs font-bold mb-2">
-              <HelpCircle className="w-3.5 h-3.5" /> Ngân Hàng Câu Hỏi
+          <div className="flex items-center gap-4">
+            <Link
+              href="/rooms"
+              className="p-2.5 rounded-2xl bg-white border border-slate-200 text-slate-600 hover:text-black hover:bg-slate-100 transition-colors shadow-sm"
+              title="Quay lại bộ câu hỏi"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </Link>
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-sky-800 text-xs font-bold mb-2">
+                <HelpCircle className="w-3.5 h-3.5" /> Ngân Hàng Câu Hỏi
+              </div>
+              <h1 className="text-3xl font-black text-slate-900 tracking-tight">
+                KHO TRI THỨC OLYMPIA
+              </h1>
+              <p className="text-sm text-slate-500">
+                Quản lý, tìm kiếm và tạo mới ngân hàng câu hỏi đa dạng theo 4 vòng thi.
+              </p>
             </div>
-            <h1 className="text-3xl font-black text-slate-900 tracking-tight">
-              KHO TRI THỨC OLYMPIA
-            </h1>
-            <p className="text-sm text-slate-500">
-              Quản lý, tìm kiếm và tạo mới ngân hàng câu hỏi đa dạng theo 4 vòng thi.
-            </p>
           </div>
 
           <button

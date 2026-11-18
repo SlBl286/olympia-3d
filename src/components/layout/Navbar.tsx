@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
-import { AuthModal } from "@/features/auth/components/AuthModal";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
 import { Search, LogIn, LogOut, Bot, Trophy } from "lucide-react";
@@ -56,7 +55,7 @@ export const Navbar: React.FC = () => {
                 onClick={() => sound.playClick()}
                 className="text-xs font-black text-slate-800 hover:text-black px-3 py-1.5 rounded-full border border-transparent hover:border-black hover:bg-slate-100 transition-all"
               >
-                Phòng thi
+                Bộ câu hỏi
               </Link>
               <Link
                 href="/leaderboard"
@@ -67,6 +66,12 @@ export const Navbar: React.FC = () => {
               </Link>
               <button
                 onClick={() => {
+                  if (!user) {
+                    sound.playWrong();
+                    alert("Bạn cần đăng nhập tài khoản để sử dụng tính năng tạo đề AI!");
+                    openAuthModal("LOGIN");
+                    return;
+                  }
                   sound.playClick();
                   setShowAIModal(true);
                 }}
@@ -154,7 +159,6 @@ export const Navbar: React.FC = () => {
         </div>
       </header>
 
-      <AuthModal />
       <AIGeneratorModal isOpen={showAIModal} onClose={() => setShowAIModal(false)} />
     </>
   );

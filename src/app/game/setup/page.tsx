@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "@/features/game/stores/useGameStore";
 import { Player } from "@/features/players/types";
-import { SlidersHorizontal, ArrowRight, UserPlus, Trophy, Check, RotateCcw } from "lucide-react";
+import { SlidersHorizontal, ArrowRight, ArrowLeft, UserPlus, Trophy, Check, RotateCcw } from "lucide-react";
 import { sound } from "@/lib/sound";
 
 export default function GameSetupPage() {
@@ -56,6 +56,12 @@ export default function GameSetupPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <Link
+              href="/rooms"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Quay lại
+            </Link>
             <button
               type="button"
               onClick={() => {

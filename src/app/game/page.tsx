@@ -11,7 +11,7 @@ import { KhoiDongRoundView } from "@/features/game/components/KhoiDongRoundView"
 import { VuotCNVRoundView } from "@/features/game/components/VuotCNVRoundView";
 import { TangTocRoundView } from "@/features/game/components/TangTocRoundView";
 import { VeDichRoundView } from "@/features/game/components/VeDichRoundView";
-import { Trophy, RotateCcw, Award, Sparkles, HelpCircle } from "lucide-react";
+import { Trophy, RotateCcw, Award, Sparkles, HelpCircle, ArrowLeft } from "lucide-react";
 import { sound } from "@/lib/sound";
 
 export default function GameArenaPage() {
@@ -22,17 +22,28 @@ export default function GameArenaPage() {
   return (
     <div className="flex-1 flex flex-col bg-slate-50/50 pb-16">
       {/* --- TOP ARENA CONTROLS BAR --- */}
-      <div className="bg-white/95 border-b border-sky-100 px-4 py-3 sticky top-16 z-40">
+      <div className="bg-white/95 backdrop-blur border-b border-sky-100 px-4 py-3 sticky top-0 z-40 shadow-sm">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold">
-              <Trophy className="w-4 h-4 text-sky-700" />
-            </div>
-            <div>
-              <h1 className="text-sm font-black text-slate-900 tracking-tight">{gameTitle}</h1>
-              <p className="text-[10px] text-slate-500 font-semibold">
-                Sân Khấu Gameshow 3D Đa Tầng • Next.js & Three.js
-              </p>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/rooms"
+              onClick={() => sound.playClick()}
+              className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              title="Rời đấu trường"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Rời phòng</span>
+            </Link>
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center font-bold">
+                <Trophy className="w-4 h-4 text-sky-700" />
+              </div>
+              <div>
+                <h1 className="text-sm font-black text-slate-900 tracking-tight">{gameTitle}</h1>
+                <p className="text-[10px] text-slate-500 font-semibold">
+                  Sân Khấu Gameshow 3D Đa Tầng • Next.js & Three.js
+                </p>
+              </div>
             </div>
           </div>
 

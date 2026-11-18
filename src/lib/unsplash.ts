@@ -1,0 +1,118 @@
+/**
+ * Curated high-resolution Unsplash images organized by category and themes
+ * Ensures every non-video question has a beautiful, relevant image.
+ */
+
+const CATEGORY_IMAGES: Record<string, string[]> = {
+  "Lịch sử": [
+    "https://images.unsplash.com/photo-1461360370896-922624d12aa1?w=800&auto=format&fit=crop&q=80", // Ancient manuscript
+    "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&auto=format&fit=crop&q=80", // Historical landmark
+    "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=800&auto=format&fit=crop&q=80", // Castle / History
+    "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=800&auto=format&fit=crop&q=80", // Ancient sculpture
+    "https://images.unsplash.com/photo-1599707367072-cd6ada2bc375?w=800&auto=format&fit=crop&q=80", // Museum artifact
+    "https://images.unsplash.com/photo-1555443805-658637491dd4?w=800&auto=format&fit=crop&q=80", // Old temple
+  ],
+  "Phim ảnh": [
+    "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=800&auto=format&fit=crop&q=80", // Cinema cinema seats
+    "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=800&auto=format&fit=crop&q=80", // Cinema auditorium
+    "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80", // Film camera & clapper
+    "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=800&auto=format&fit=crop&q=80", // Film projector
+    "https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=800&auto=format&fit=crop&q=80", // Movie screen
+  ],
+  "Khoa học": [
+    "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80", // AI neural network
+    "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=800&auto=format&fit=crop&q=80", // AI & Robotics
+    "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80", // Galaxy space
+    "https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=800&auto=format&fit=crop&q=80", // Laboratory science
+    "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=800&auto=format&fit=crop&q=80", // Chemistry research
+    "https://images.unsplash.com/photo-1518770660439-4636190af475?w=800&auto=format&fit=crop&q=80", // Microchip technology
+  ],
+  "Công nghệ": [
+    "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&auto=format&fit=crop&q=80", // Coding matrix
+    "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=800&auto=format&fit=crop&q=80", // Cybersecurity
+    "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=800&auto=format&fit=crop&q=80", // Futuristic robot
+    "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=800&auto=format&fit=crop&q=80", // Engineering
+  ],
+  "Địa lý": [
+    "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80", // Vietnam landscape / Halong
+    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop&q=80", // Grand canyon / River
+    "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&auto=format&fit=crop&q=80", // Mountains peaks
+    "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=800&auto=format&fit=crop&q=80", // Paris Eiffel / City
+    "https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=800&auto=format&fit=crop&q=80", // Globe & Travel
+  ],
+  "Thể thao": [
+    "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=800&auto=format&fit=crop&q=80", // Football stadium
+    "https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=800&auto=format&fit=crop&q=80", // Athletics / Sports
+    "https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=800&auto=format&fit=crop&q=80", // Soccer ball
+    "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=800&auto=format&fit=crop&q=80", // Fitness athlete
+    "https://images.unsplash.com/photo-1519766304817-4f37bda74a29?w=800&auto=format&fit=crop&q=80", // Swimming pool
+  ],
+  "Âm nhạc": [
+    "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80", // Microphone music
+    "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80", // Concert crowd & lights
+    "https://images.unsplash.com/photo-1520523839898-50712825e3a7?w=800&auto=format&fit=crop&q=80", // Piano keys
+    "https://images.unsplash.com/photo-1510915361894-db8b60106cb1?w=800&auto=format&fit=crop&q=80", // Acoustic guitar
+  ],
+  "Đời sống": [
+    "https://images.unsplash.com/photo-1457369804613-52c61a468e7d?w=800&auto=format&fit=crop&q=80", // Book library
+    "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=800&auto=format&fit=crop&q=80", // Friends life
+    "https://images.unsplash.com/photo-1513151233558-d860c5398176?w=800&auto=format&fit=crop&q=80", // Celebration
+    "https://images.unsplash.com/photo-1586281380349-632531db7ed4?w=800&auto=format&fit=crop&q=80", // Lightbulb thinking
+  ],
+};
+
+const DEFAULT_POOL = [
+  "https://images.unsplash.com/photo-1457369804613-52c61a468e7d?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=800&auto=format&fit=crop&q=80",
+];
+
+/**
+ * Returns a high-quality Unsplash image matching category & prompt
+ */
+export function getUnsplashImageForQuestion(category?: string, prompt?: string, index: number = 0): string {
+  const normCategory = (category || "").toLowerCase();
+  const normPrompt = (prompt || "").toLowerCase();
+
+  // Keyword check
+  if (normCategory.includes("lịch sử") || normPrompt.includes("triều đại") || normPrompt.includes("chiến thắng") || normPrompt.includes("vua ")) {
+    const list = CATEGORY_IMAGES["Lịch sử"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("phim") || normCategory.includes("điện ảnh") || normPrompt.includes("oscar") || normPrompt.includes("đạo diễn") || normPrompt.includes("diễn viên")) {
+    const list = CATEGORY_IMAGES["Phim ảnh"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("vũ trụ") || normCategory.includes("khoa học") || normPrompt.includes("hành tinh") || normPrompt.includes("mặt trời") || normPrompt.includes("thuyết")) {
+    const list = CATEGORY_IMAGES["Khoa học"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("công nghệ") || normPrompt.includes("ai") || normPrompt.includes("máy tính") || normPrompt.includes("internet")) {
+    const list = CATEGORY_IMAGES["Công nghệ"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("địa lý") || normPrompt.includes("núi") || normPrompt.includes("sông") || normPrompt.includes("thủ đô") || normPrompt.includes("kỳ quan")) {
+    const list = CATEGORY_IMAGES["Địa lý"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("thể thao") || normPrompt.includes("world cup") || normPrompt.includes("bóng đá") || normPrompt.includes("olympic")) {
+    const list = CATEGORY_IMAGES["Thể thao"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("âm nhạc") || normPrompt.includes("bài hát") || normPrompt.includes("ca sĩ") || normPrompt.includes("nhạc sĩ") || normPrompt.includes("đàn ")) {
+    const list = CATEGORY_IMAGES["Âm nhạc"];
+    return list[index % list.length];
+  }
+
+  const defaultList = CATEGORY_IMAGES["Đời sống"] || DEFAULT_POOL;
+  return defaultList[index % defaultList.length];
+}

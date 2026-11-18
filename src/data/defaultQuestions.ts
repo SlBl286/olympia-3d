@@ -2,13 +2,15 @@ import { Question, CNVData } from "@/features/questions/types";
 
 export const DEFAULT_CNV: CNVData = {
   mainKeyword: "TRÍ TUỆ NHÂN TẠO",
+  imageUrl: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80",
+  piecesCount: 5,
   imagePieces: [
     "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80",
     "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=600&auto=format&fit=crop&q=80",
     "https://images.unsplash.com/photo-1677442136019-21780efad99a?w=600&auto=format&fit=crop&q=80",
     "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&auto=format&fit=crop&q=80",
   ],
-  revealedPieces: [false, false, false, false],
+  revealedPieces: [false, false, false, false, false],
   rows: [
     {
       rowNumber: 1,

@@ -24,6 +24,7 @@ export interface YouTubeEmbedOptions {
   end?: number;
   autoplay?: boolean;
   mute?: boolean;
+  hideControls?: boolean;
 }
 
 export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions): string | null {
@@ -32,10 +33,14 @@ export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions):
 
   const params = new URLSearchParams();
 
-  // Autoplay enabled by default, muted so modern browsers allow auto-playback
+  // Autoplay enabled by default
   if (options?.autoplay !== false) {
     params.set("autoplay", "1");
-    params.set("mute", options?.mute ? "1" : "0");
+  }
+
+  // Mute control
+  if (options?.mute !== undefined) {
+    params.set("mute", options.mute ? "1" : "0");
   }
 
   // Start time in seconds
@@ -52,6 +57,14 @@ export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions):
   } else if (startSec >= 0) {
     // If no end provided, cap at start + 30s
     params.set("end", (startSec + 30).toString());
+  }
+
+  // Hide controls completely during gameplay (default true)
+  if (options?.hideControls !== false) {
+    params.set("controls", "0");
+    params.set("disablekb", "1");
+    params.set("fs", "0");
+    params.set("iv_load_policy", "3");
   }
 
   params.set("rel", "0");

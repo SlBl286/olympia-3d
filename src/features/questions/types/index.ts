@@ -38,6 +38,7 @@ export interface Question {
   youtubeStart?: number; // start seconds (default 0)
   youtubeEnd?: number; // end seconds (max 30s duration)
   youtubeAutoplay?: boolean; // default true
+  musicQuery?: string; // Search query for music video retrieval
 
   // Specific to VCNV
   rowNumber?: number;
@@ -53,7 +54,9 @@ export interface Question {
 
 export interface CNVData {
   mainKeyword: string;
-  imagePieces: string[]; // 4 quadrant pieces
+  imageUrl?: string; // 1 big master image covered by 5 to 10 pieces
+  piecesCount?: number; // 5 to 10 pieces (default 5: 4 rows + center)
+  imagePieces: string[]; // 4 quadrant pieces (backward compatibility)
   revealedPieces: boolean[];
   rows: {
     rowNumber: number;

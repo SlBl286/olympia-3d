@@ -113,7 +113,7 @@ export default function HomePage() {
               className="flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-slate-50 text-black font-black text-xs border-2 border-black shadow-[3px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
             >
               <Flame className="w-4 h-4 text-rose-500" />
-              Phòng thi
+              Bộ câu hỏi
             </Link>
 
             <Link
