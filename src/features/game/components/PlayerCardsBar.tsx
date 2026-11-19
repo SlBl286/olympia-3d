@@ -5,6 +5,7 @@ import { useGameStore } from "@/features/game/stores/useGameStore";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
 import { Plus, Minus, Bell, Star } from "lucide-react";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 export const PlayerCardsBar: React.FC = () => {
   const players = useGameStore((s) => s.players);
@@ -75,7 +76,7 @@ export const PlayerCardsBar: React.FC = () => {
 
               {/* Player Info */}
               <div className="flex items-center gap-2.5 mb-2">
-                <div className="text-2xl">{player.avatar}</div>
+                <AvatarDisplay avatar={player.avatar} size="sm" />
                 <div className="min-w-0 flex-1">
                   <h4 className="text-xs font-bold text-slate-900 truncate">{player.name}</h4>
                   <p className="text-[10px] text-slate-500 truncate">{player.school}</p>

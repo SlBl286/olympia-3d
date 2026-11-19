@@ -1,17 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Question } from "@/features/questions/types";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { sound } from "@/lib/sound";
-import { playConfetti } from "@/lib/utils";
+import { playConfetti, isVietnameseAnswerMatch } from "@/lib/utils";
 import { getYouTubeEmbedUrl, isValidImageUrl } from "@/lib/media";
+import { FALLBACK_IMAGE_URL } from "@/lib/unsplash";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 import {
   Clock,
   Flame,
   CheckCircle2,
   XCircle,
   ArrowRight,
+  ArrowLeft,
   RotateCcw,
   Trophy,
   ShieldAlert,
@@ -25,15 +28,50 @@ import {
   Plus,
   Volume2,
   VolumeX,
+  Pause,
+  Play,
+  FastForward,
+  GripVertical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
+import { RoundLeaderboardView } from "./RoundLeaderboardView";
+
+export interface RoomGameState {
+  phase: "WAITING" | "COUNTDOWN" | "QUESTION" | "ANSWER_REVEAL" | "ROUND_LEADERBOARD" | "FINISHED";
+  phaseStartTime: number;
+  phaseDuration: number;
+  questionIndex: number;
+  isPaused?: boolean;
+  pausedRemaining?: number;
+  answers: Record<
+    string,
+    {
+      answer: any;
+      isCorrect: boolean;
+      points: number;
+      timeTaken: number;
+      submittedAt?: number;
+    }
+  >;
+}
 
 interface StandardQuiz2DViewProps {
   questions: Question[];
   roomTitle: string;
   timePerQuestion?: number;
   roomId?: string;
+  pinCode?: string;
+  players?: any[];
+  isHost?: boolean;
+  currentPlayerId?: string;
+  currentPlayerName?: string;
+  gameState?: RoomGameState;
+  serverOffset?: number;
+  onNextPhase?: () => void;
+  onTogglePause?: () => void;
+  onSkipQuestion?: () => void;
+  onSubmitAnswerSync?: (answer: any, isCorrect: boolean, points: number, timeTaken: number) => void;
   onFinish?: (score: number, accuracy: number) => void;
   onExit?: () => void;
 }
@@ -43,6 +81,17 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   roomTitle,
   timePerQuestion = 20,
   roomId = "default-room",
+  pinCode,
+  players,
+  isHost,
+  currentPlayerId,
+  currentPlayerName,
+  gameState,
+  serverOffset = 0,
+  onNextPhase,
+  onTogglePause,
+  onSkipQuestion,
+  onSubmitAnswerSync,
   onFinish,
   onExit,
 }) => {
@@ -51,16 +100,22 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const setGuestName = useAuthStore((s) => s.setGuestName);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
 
-  const [playerName, setPlayerName] = useState(user ? user.username : guestName);
+  const [playerName, setPlayerName] = useState(currentPlayerName || (user ? user.username : guestName));
   const [isEditingName, setIsEditingName] = useState(false);
 
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [localCurrentIndex, setLocalCurrentIndex] = useState(0);
+  const currentIndex = typeof gameState?.questionIndex === "number" ? gameState.questionIndex : localCurrentIndex;
+  const currentQIndexRef = useRef<number>(-1);
+  const isTransitioningRef = useRef<boolean>(false);
 
   // Answering states for all 5 question types
   const [selectedOption, setSelectedOption] = useState<string | null>(null); // For SINGLE
   const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]); // For MULTIPLE
   const [typedAnswer, setTypedAnswer] = useState(""); // For TYPE_ANSWER
   const [reorderItems, setReorderItems] = useState<string[]>([]); // For REORDER
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  const [revealedCorrectUpTo, setRevealedCorrectUpTo] = useState<number>(-1);
+  const touchDragIndex = useRef<number | null>(null);
   const [sliderValue, setSliderValue] = useState<number>(0); // For RANGE
 
   // Media states
@@ -79,12 +134,16 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const [isFinished, setIsFinished] = useState(false);
   const [savedStatus, setSavedStatus] = useState<{ saved: boolean; message: string } | null>(null);
 
+  // Reveal correct answer and explanation right on the question board when timer expires or phase is ANSWER_REVEAL
+  const showAnswerReveal = timeRemaining <= 0 || gameState?.phase === "ANSWER_REVEAL";
+
   const currentQ = questions[currentIndex];
   const totalQuestions = questions.length;
   const qType = currentQ?.type || "SINGLE";
   const imageEffect = currentQ?.imageEffect || "NONE";
 
   const [isMuted, setIsMuted] = useState(false);
+  const youtubeIframeRef = useRef<HTMLIFrameElement>(null);
 
   // Youtube Embed URL with start/end capping at max 30s & hidden controls
   const youtubeEmbed = getYouTubeEmbedUrl(currentQ?.youtubeUrl, {
@@ -95,36 +154,241 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     hideControls: true,
   });
 
-  // Sync player name if user logs in
+  // Host Pause / Resume Video & Sound Synchronizer
   useEffect(() => {
-    if (user) {
+    const iframe = youtubeIframeRef.current;
+    if (gameState?.isPaused) {
+      sound.pauseAll();
+      try {
+        iframe?.contentWindow?.postMessage(
+          JSON.stringify({ event: "command", func: "pauseVideo", args: "" }),
+          "*"
+        );
+      } catch {}
+    } else {
+      sound.resumeAll();
+      try {
+        iframe?.contentWindow?.postMessage(
+          JSON.stringify({ event: "command", func: "playVideo", args: "" }),
+          "*"
+        );
+      } catch {}
+    }
+  }, [gameState?.isPaused]);
+
+  // YouTube video auto-loop mechanism
+  useEffect(() => {
+    if (!youtubeEmbed || !currentQ?.youtubeUrl) return;
+
+    const startSec = currentQ.youtubeStart || 0;
+    const endSec = currentQ.youtubeEnd || (startSec + 30);
+    const clipDuration = Math.min(30, Math.max(5, endSec - startSec));
+
+    let elapsed = 0;
+    const loopTimer = setInterval(() => {
+      if (gameState?.isPaused) return;
+      elapsed += 1;
+      if (elapsed >= clipDuration) {
+        elapsed = 0;
+        try {
+          youtubeIframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ event: "command", func: "seekTo", args: [startSec, true] }),
+            "*"
+          );
+          youtubeIframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ event: "command", func: "playVideo", args: "" }),
+            "*"
+          );
+        } catch {}
+      }
+    }, 1000);
+
+    const handleMessage = (event: MessageEvent) => {
+      try {
+        const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (data?.event === "onStateChange" && data?.info === 0) {
+          elapsed = 0;
+          youtubeIframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ event: "command", func: "seekTo", args: [startSec, true] }),
+            "*"
+          );
+          youtubeIframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ event: "command", func: "playVideo", args: "" }),
+            "*"
+          );
+        }
+      } catch {}
+    };
+
+    window.addEventListener("message", handleMessage);
+    return () => {
+      clearInterval(loopTimer);
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [youtubeEmbed, currentQ?.youtubeUrl, currentQ?.youtubeStart, currentQ?.youtubeEnd, gameState?.isPaused]);
+
+  const toggleVideoMute = () => {
+    const next = !isMuted;
+    setIsMuted(next);
+    try {
+      youtubeIframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: next ? "mute" : "unMute", args: "" }),
+        "*"
+      );
+    } catch {}
+  };
+
+  // Sync player name if user logs in or prop changes
+  useEffect(() => {
+    if (currentPlayerName) {
+      setPlayerName(currentPlayerName);
+    } else if (user) {
       setPlayerName(user.username);
     }
-  }, [user]);
+  }, [user, currentPlayerName]);
+
+  // Synchronize player score from live room
+  const myPlayerRecord = players?.find(
+    (p) => p.id === currentPlayerId || p.name === playerName || p.id === playerName
+  );
+  const rawLiveScore = gameState ? (myPlayerRecord?.score ?? score) : score;
+  const myAnswerKey = currentPlayerId || playerName || "unknown";
+  const myCurrentAns = gameState?.answers?.[myAnswerKey];
+  const myPendingPoints = myCurrentAns?.isCorrect && typeof myCurrentAns?.points === "number" ? myCurrentAns.points : 0;
+  // During QUESTION phase, do not prematurely leak points in the header pill before the question timer runs out!
+  const liveScore = (gameState && gameState.phase === "QUESTION")
+    ? Math.max(0, rawLiveScore - myPendingPoints)
+    : rawLiveScore;
 
   // Initialize question states when switching questions
   useEffect(() => {
     if (!currentQ) return;
-    setManualUnveilImage(false);
 
-    // Initialize Reorder items with shuffle
-    if (qType === "REORDER" && currentQ.options && currentQ.options.length > 0) {
-      const shuffled = [...currentQ.options].sort(() => Math.random() - 0.5);
-      setReorderItems(shuffled);
+    // Only reset user's local inputs when switching to a DIFFERENT question
+    if (currentQIndexRef.current !== currentIndex) {
+      currentQIndexRef.current = currentIndex;
+      setManualUnveilImage(false);
+      setSelectedOption(null);
+      setSelectedMultiple([]);
+      setTypedAnswer("");
+      setIsAnswered(false);
+      setIsCorrect(null);
+      setEarnedPoints(0);
+      setRevealedCorrectUpTo(-1);
+      setDraggingIndex(null);
+
+      // Initialize Reorder items with shuffle ONCE per question
+      if (qType === "REORDER" && currentQ.options && currentQ.options.length > 0) {
+        const shuffled = [...currentQ.options].sort(() => Math.random() - 0.5);
+        setReorderItems(shuffled);
+      }
+
+      // Initialize Range slider strictly to rangeMin (default 0), NOT midpoint and NOT correct answer!
+      if (qType === "RANGE") {
+        setSliderValue(currentQ.rangeMin ?? 0);
+      }
     }
 
-    // Initialize Range slider
-    if (qType === "RANGE") {
-      const min = currentQ.rangeMin ?? 0;
-      const max = currentQ.rangeMax ?? 100;
-      const mid = Math.round((min + max) / 2);
-      setSliderValue(mid);
+    // In multiplayer: check if current player already answered this question
+    const myAnswer = gameState?.answers?.[currentPlayerId || playerName || ""];
+    if (myAnswer) {
+      setIsAnswered(true);
+      setIsCorrect(myAnswer.isCorrect);
+      setEarnedPoints(myAnswer.points);
+      if (myAnswer.answer && typeof myAnswer.answer === "string") {
+        setSelectedOption(myAnswer.answer);
+      }
     }
-  }, [currentIndex, qType, currentQ]);
+  }, [currentIndex, qType, currentQ, gameState?.answers, currentPlayerId, playerName]);
 
-  // Countdown timer
+  // Fast forward to round leaderboard when all players have answered
+  const totalPlayersCount = players?.length || 1;
+  const answeredCount = Object.keys(gameState?.answers || {}).length;
+  const allPlayersAnswered = Boolean(
+    gameState &&
+    gameState.phase === "QUESTION" &&
+    totalPlayersCount > 1 &&
+    answeredCount >= totalPlayersCount
+  );
+  const [isFastForwarding, setIsFastForwarding] = useState(false);
+
+  // Synchronized multiplayer timer across all devices
   useEffect(() => {
-    if (isAnswered || isFinished || !currentQ) return;
+    if (!gameState) return;
+
+    const syncTick = () => {
+      // 1. If game is paused: freeze timer at pausedRemaining
+      if (gameState.isPaused) {
+        if (typeof gameState.pausedRemaining === "number") {
+          setTimeRemaining(gameState.pausedRemaining);
+        }
+        return;
+      }
+
+      // 2. If fast-forwarding or all players answered: DO NOT overwrite fastDrainTimer!
+      if (isFastForwarding || allPlayersAnswered) {
+        return;
+      }
+
+      const nowSynced = Date.now() + (serverOffset || 0);
+      const elapsed = (nowSynced - gameState.phaseStartTime) / 1000;
+      const rem = Math.max(0, Math.ceil(gameState.phaseDuration - elapsed));
+      setTimeRemaining(rem);
+
+      if (rem <= 4 && rem > 0 && gameState.phase === "QUESTION" && !isAnswered) {
+        sound.playTick(true);
+      }
+
+      // 1. Question phase timeout -> advances to ANSWER_REVEAL (5s)
+      if (rem <= 0 && gameState.phase === "QUESTION") {
+        if (!isAnswered) {
+          sound.playWrong();
+          setIsAnswered(true);
+          setIsCorrect(false);
+          setStreak(0);
+          setEarnedPoints(0);
+          onSubmitAnswerSync?.("TIMEOUT", false, 0, gameState.phaseDuration);
+        }
+        if (isHost && onNextPhase && !isTransitioningRef.current) {
+          isTransitioningRef.current = true;
+          onNextPhase();
+          setTimeout(() => {
+            isTransitioningRef.current = false;
+          }, 1500);
+        }
+      }
+
+      // 2. Answer Reveal phase timeout (5s) -> advances to ROUND_LEADERBOARD
+      if (rem <= 0 && gameState.phase === "ANSWER_REVEAL") {
+        if (isHost && onNextPhase && !isTransitioningRef.current) {
+          isTransitioningRef.current = true;
+          onNextPhase();
+          setTimeout(() => {
+            isTransitioningRef.current = false;
+          }, 1500);
+        }
+      }
+
+      // 3. Round Leaderboard timeout (7s) -> advances to NEXT QUESTION
+      if (rem <= 0 && gameState.phase === "ROUND_LEADERBOARD") {
+        if (isHost && onNextPhase && !isTransitioningRef.current) {
+          isTransitioningRef.current = true;
+          onNextPhase();
+          setTimeout(() => {
+            isTransitioningRef.current = false;
+          }, 1500);
+        }
+      }
+    };
+
+    syncTick();
+    const interval = setInterval(syncTick, 200);
+    return () => clearInterval(interval);
+  }, [gameState, isAnswered, isHost, onNextPhase, onSubmitAnswerSync, isFastForwarding, allPlayersAnswered, serverOffset]);
+
+  // Solo countdown timer fallback
+  useEffect(() => {
+    if (gameState || isAnswered || isFinished || !currentQ) return;
 
     const timer = setInterval(() => {
       setTimeRemaining((prev) => {
@@ -139,7 +403,37 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [currentIndex, isAnswered, isFinished, currentQ]);
+  }, [currentIndex, isAnswered, isFinished, currentQ, gameState]);
+
+  // When all players have submitted: accelerate time smoothly to fast forward to next phase!
+  useEffect(() => {
+    if (!allPlayersAnswered || !gameState || gameState.phase !== "QUESTION" || gameState.isPaused) {
+      setIsFastForwarding(false);
+      return;
+    }
+
+    setIsFastForwarding(true);
+
+    const fastDrainTimer = setInterval(() => {
+      setTimeRemaining((prev) => {
+        if (prev <= 1) {
+          clearInterval(fastDrainTimer);
+          if (isHost && onNextPhase && !isTransitioningRef.current) {
+            isTransitioningRef.current = true;
+            onNextPhase();
+            setTimeout(() => {
+              isTransitioningRef.current = false;
+            }, 1500);
+          }
+          return 0;
+        }
+        sound.playTick(true);
+        return Math.max(0, prev - 2);
+      });
+    }, 100);
+
+    return () => clearInterval(fastDrainTimer);
+  }, [allPlayersAnswered, gameState?.phase, gameState?.isPaused, isHost, onNextPhase]);
 
   // Handle timeout
   const handleTimeExpire = () => {
@@ -151,47 +445,67 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setEarnedPoints(0);
   };
 
-  // Award Points
-  const awardPoints = (bonusMultiplier = 1) => {
-    sound.playCorrect();
-    const nextStreak = streak + 1;
-    setStreak(nextStreak);
-    if (nextStreak > highestStreak) setHighestStreak(nextStreak);
-    setCorrectCount((prev) => prev + 1);
+  // Central Answer Submission (Points, Streak, Sound, Multiplayer sync)
+  // For SINGLE choice: as time decreases, points earned decrease accordingly
+  const submitAnswer = (chosenAnswer: any, correct: boolean, bonusMultiplier = 1) => {
+    let pts = 0;
+    const timeTaken = Math.max(
+      0.1,
+      Number(((Date.now() - (gameState?.phaseStartTime || Date.now())) / 1000).toFixed(1))
+    );
 
-    const speedBonus = Math.floor(timeRemaining * 35);
-    const streakBonus = Math.min(nextStreak * 150, 600);
-    const basePts = (currentQ.points || 1000) * bonusMultiplier;
-    const pts = Math.round(basePts + speedBonus + streakBonus);
-    setEarnedPoints(pts);
-    setScore((prev) => prev + pts);
-  };
+    if (correct) {
+      sound.playCorrect();
+      const nextStreak = streak + 1;
+      setStreak(nextStreak);
+      if (nextStreak > highestStreak) setHighestStreak(nextStreak);
+      setCorrectCount((prev) => prev + 1);
 
-  const punishIncorrect = () => {
-    sound.playWrong();
-    setStreak(0);
-    setEarnedPoints(0);
+      // Single choice speed scoring: points decrease as time decreases
+      const totalQTime = currentQ.timeLimit || timePerQuestion || 20;
+      const speedRatio = Math.max(0, Math.min(1, timeRemaining / Math.max(totalQTime, 1)));
+      const basePts = (currentQ.points || 1000) * bonusMultiplier;
+      const earnedBase =
+        qType === "SINGLE"
+          ? Math.round(basePts * (0.5 + 0.5 * speedRatio))
+          : Math.round(basePts * (0.6 + 0.4 * speedRatio));
+
+      const streakBonus = Math.min(nextStreak * 25, 100);
+      pts = Math.round(earnedBase + streakBonus);
+      setEarnedPoints(pts);
+      setScore((prev) => prev + pts);
+    } else {
+      setStreak(0);
+      setEarnedPoints(0);
+    }
+
+    // Play neutral click when submitting early so nearby players don't hear ding/buzz!
+    if (timeRemaining <= 0) {
+      if (correct) sound.playCorrect();
+      else sound.playWrong();
+    } else {
+      sound.playClick();
+    }
+
+    setIsAnswered(true);
+    setIsCorrect(correct);
+
+    if (onSubmitAnswerSync) {
+      onSubmitAnswerSync(chosenAnswer, correct, pts, timeTaken);
+    }
   };
 
   // 1. Single Choice
   const handleSelectSingle = (option: string) => {
-    if (isAnswered || !currentQ) return;
-
+    if (isAnswered || !currentQ || gameState?.isPaused) return;
     const correct = option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
     setSelectedOption(option);
-    setIsAnswered(true);
-    setIsCorrect(correct);
-
-    if (correct) {
-      awardPoints();
-    } else {
-      punishIncorrect();
-    }
+    submitAnswer(option, correct);
   };
 
   // 2. Multiple Choice Toggle
   const handleToggleMultiple = (option: string) => {
-    if (isAnswered) return;
+    if (isAnswered || gameState?.isPaused) return;
     sound.playClick();
     setSelectedMultiple((prev) =>
       prev.includes(option) ? prev.filter((o) => o !== option) : [...prev, option]
@@ -200,7 +514,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
   // Submit Multiple Choice
   const handleConfirmMultiple = () => {
-    if (isAnswered || selectedMultiple.length === 0) return;
+    if (isAnswered || selectedMultiple.length === 0 || gameState?.isPaused) return;
 
     const targetList =
       currentQ.correctAnswers && currentQ.correctAnswers.length > 0
@@ -214,52 +528,138 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       normTarget.length === normSelected.length &&
       normTarget.every((val, idx) => val === normSelected[idx]);
 
-    setIsAnswered(true);
-    setIsCorrect(correct);
+    submitAnswer(selectedMultiple, correct);
+  };
 
-    if (correct) {
-      awardPoints();
-    } else {
-      punishIncorrect();
+  // 3. Reorder: Drag and Drop & Touch Handlers
+  const handleReorderCards = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+    setReorderItems((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleDragStart = (idx: number, e: React.DragEvent) => {
+    if (isAnswered || gameState?.isPaused) return;
+    setDraggingIndex(idx);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", idx.toString());
+  };
+
+  const handleDragOver = (idx: number, e: React.DragEvent) => {
+    e.preventDefault();
+    if (draggingIndex === null || draggingIndex === idx || isAnswered || gameState?.isPaused) return;
+    handleReorderCards(draggingIndex, idx);
+    setDraggingIndex(idx);
+    sound.playClick();
+  };
+
+  const handleDragEnd = () => {
+    setDraggingIndex(null);
+  };
+
+  const handleTouchStart = (idx: number) => {
+    if (isAnswered || gameState?.isPaused) return;
+    touchDragIndex.current = idx;
+    setDraggingIndex(idx);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (touchDragIndex.current === null || isAnswered || gameState?.isPaused) return;
+    const touch = e.touches[0];
+    const el = document.elementFromPoint(touch.clientX, touch.clientY);
+    const cardEl = el?.closest("[data-reorder-index]");
+    if (cardEl) {
+      const toIdx = parseInt(cardEl.getAttribute("data-reorder-index") || "-1", 10);
+      if (toIdx !== -1 && toIdx !== touchDragIndex.current && toIdx < reorderItems.length) {
+        handleReorderCards(touchDragIndex.current, toIdx);
+        touchDragIndex.current = toIdx;
+        setDraggingIndex(toIdx);
+        sound.playClick();
+      }
     }
   };
 
-  // 3. Reorder: Move Item Up/Down
+  const handleTouchEnd = () => {
+    touchDragIndex.current = null;
+    setDraggingIndex(null);
+  };
+
+  // Step-by-step gradual auto-reordering animation during ANSWER_REVEAL
+  const targetReorder = useMemo(() => {
+    return currentQ?.correctOrder || currentQ?.options || [];
+  }, [currentQ]);
+
+  useEffect(() => {
+    if (!showAnswerReveal || qType !== "REORDER" || !targetReorder.length) {
+      setRevealedCorrectUpTo(-1);
+      return;
+    }
+
+    const timers: NodeJS.Timeout[] = [];
+    const totalItems = targetReorder.length;
+
+    for (let step = 0; step < totalItems; step++) {
+      const delay = 650 + step * 500;
+      const t = setTimeout(() => {
+        setReorderItems((prev) => {
+          const next = [...prev];
+          const targetItem = targetReorder[step];
+          const currIdx = next.findIndex(
+            (it) => it.trim().toLowerCase() === targetItem.trim().toLowerCase()
+          );
+          if (currIdx !== -1 && currIdx !== step) {
+            const [moved] = next.splice(currIdx, 1);
+            next.splice(step, 0, moved);
+          }
+          return next;
+        });
+
+        setRevealedCorrectUpTo(step);
+
+        if (step === totalItems - 1) {
+          sound.playCorrect();
+        } else {
+          sound.playClick();
+        }
+      }, delay);
+
+      timers.push(t);
+    }
+
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, [showAnswerReveal, qType, targetReorder]);
+
+  // 3. Reorder: Move Item Up/Down (Keyboard/Buttons fallback)
   const handleMoveReorder = (idx: number, direction: "UP" | "DOWN") => {
-    if (isAnswered) return;
+    if (isAnswered || gameState?.isPaused) return;
     sound.playClick();
     const targetIdx = direction === "UP" ? idx - 1 : idx + 1;
     if (targetIdx < 0 || targetIdx >= reorderItems.length) return;
 
-    const copy = [...reorderItems];
-    const temp = copy[idx];
-    copy[idx] = copy[targetIdx];
-    copy[targetIdx] = temp;
-    setReorderItems(copy);
+    handleReorderCards(idx, targetIdx);
   };
 
   // Submit Reorder
   const handleConfirmReorder = () => {
-    if (isAnswered || reorderItems.length === 0) return;
+    if (isAnswered || reorderItems.length === 0 || gameState?.isPaused) return;
 
     const targetOrder = currentQ.correctOrder || currentQ.options || [];
     const correct =
       targetOrder.length === reorderItems.length &&
       targetOrder.every((item, idx) => item.trim().toLowerCase() === reorderItems[idx].trim().toLowerCase());
 
-    setIsAnswered(true);
-    setIsCorrect(correct);
-
-    if (correct) {
-      awardPoints();
-    } else {
-      punishIncorrect();
-    }
+    submitAnswer(reorderItems, correct);
   };
 
   // 4. Range: Adjust Slider
   const handleAdjustRange = (delta: number) => {
-    if (isAnswered) return;
+    if (isAnswered || gameState?.isPaused) return;
     sound.playClick();
     const min = currentQ.rangeMin ?? 0;
     const max = currentQ.rangeMax ?? 100;
@@ -269,43 +669,27 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
   // Submit Range Slider
   const handleConfirmRange = () => {
-    if (isAnswered) return;
+    if (isAnswered || gameState?.isPaused) return;
 
     const target = currentQ.rangeCorrect ?? (parseInt(currentQ.correctAnswer) || 0);
     const tolerance = currentQ.rangeTolerance ?? 0;
     const diff = Math.abs(sliderValue - target);
     const correct = diff <= tolerance;
 
-    setIsAnswered(true);
-    setIsCorrect(correct);
-
-    if (correct) {
-      // If exact hit without using tolerance, bonus points!
-      awardPoints(diff === 0 ? 1.2 : 1.0);
-    } else {
-      punishIncorrect();
-    }
+    submitAnswer(sliderValue, correct, diff === 0 ? 1.2 : 1.0);
   };
 
-  // 5. Type Answer
+  // 5. Type Answer (Vietnamese case-insensitive, tone-insensitive, prefix-stripped)
   const handleConfirmTypeAnswer = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (isAnswered || !typedAnswer.trim()) return;
+    if (isAnswered || !typedAnswer.trim() || gameState?.isPaused) return;
 
-    const inputNorm = typedAnswer.trim().toLowerCase();
-    const primaryNorm = currentQ.correctAnswer.trim().toLowerCase();
-    const acceptedNorm = (currentQ.acceptedAnswers || []).map((a) => a.trim().toLowerCase());
-
-    const correct = inputNorm === primaryNorm || acceptedNorm.includes(inputNorm);
-
-    setIsAnswered(true);
-    setIsCorrect(correct);
-
-    if (correct) {
-      awardPoints();
-    } else {
-      punishIncorrect();
-    }
+    const correct = isVietnameseAnswerMatch(
+      typedAnswer,
+      currentQ.correctAnswer,
+      currentQ.acceptedAnswers
+    );
+    submitAnswer(typedAnswer.trim(), correct);
   };
 
   // Save to PostgreSQL leaderboard on finish
@@ -330,6 +714,22 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         saved: data.saved,
         message: data.message,
       });
+
+      // Also sync score to live room for multiplayer PvP
+      if (roomId && roomId !== "default-room") {
+        fetch("/api/rooms", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "UPDATE_SCORE",
+            roomId,
+            playerId: user?.id || playerName,
+            score: finalScore,
+            accuracy,
+            highestStreak: maxStreak,
+          }),
+        }).catch(() => {});
+      }
     } catch {
       // ignore
     }
@@ -338,6 +738,10 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   // Advance to next question
   const handleNext = () => {
     sound.playClick();
+    if (gameState) {
+      if (onNextPhase) onNextPhase();
+      return;
+    }
     if (currentIndex + 1 >= totalQuestions) {
       setIsFinished(true);
       sound.playVictory();
@@ -348,7 +752,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       onFinish?.(finalScore, accuracy);
     } else {
       const nextIdx = currentIndex + 1;
-      setCurrentIndex(nextIdx);
+      setLocalCurrentIndex(nextIdx);
       setSelectedOption(null);
       setSelectedMultiple([]);
       setTypedAnswer("");
@@ -361,12 +765,14 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   // Restart quiz
   const handleRestart = () => {
     sound.playClick();
-    setCurrentIndex(0);
+    setLocalCurrentIndex(0);
     setSelectedOption(null);
     setSelectedMultiple([]);
     setTypedAnswer("");
     setIsAnswered(false);
     setIsCorrect(null);
+    setRevealedCorrectUpTo(-1);
+    setDraggingIndex(null);
     setScore(0);
     setStreak(0);
     setHighestStreak(0);
@@ -388,11 +794,74 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   // Dynamic Image Blur/Pixel reveal calculation linked to timer countdown
   const totalQTime = currentQ?.timeLimit || timePerQuestion;
   const timeProgress = Math.min(1, Math.max(0, timeRemaining / Math.max(totalQTime, 1))); // 1 -> 0
-  const dynamicBlurPx = manualUnveilImage || isAnswered ? 0 : Math.round(timeProgress * 22);
+  const dynamicBlurPx = manualUnveilImage || (isAnswered && showAnswerReveal) ? 0 : Math.round(timeProgress * 22);
+
+  // Sound and confetti when reveal triggers
+  const hasRevealedSoundRef = useRef<number>(-1);
+  useEffect(() => {
+    if (showAnswerReveal && hasRevealedSoundRef.current !== currentIndex) {
+      hasRevealedSoundRef.current = currentIndex;
+      if (isCorrect) {
+        sound.playCorrect();
+        playConfetti();
+      } else if (isCorrect === false) {
+        sound.playWrong();
+      }
+    }
+  }, [showAnswerReveal, currentIndex, isCorrect]);
+
+  // Classify contestants for right/wrong breakdown
+  const correctPlayers: { player: any; points: number; answer?: any }[] = [];
+  const wrongPlayers: { player: any; answer?: any }[] = [];
+  if (players && gameState?.answers) {
+    players.forEach((p) => {
+      const pAns = gameState.answers[p.id] || gameState.answers[p.name];
+      if (pAns && pAns.isCorrect) {
+        correctPlayers.push({ player: p, points: pAns.points, answer: pAns.answer });
+      } else {
+        wrongPlayers.push({ player: p, answer: pAns?.answer });
+      }
+    });
+  }
+
+  // --- ROUND LEADERBOARD VIEW (MULTIPLAYER REAL-TIME LEADERBOARD BETWEEN QUESTIONS) ---
+  if (gameState && gameState.phase === "ROUND_LEADERBOARD") {
+    const myAnswerKey = currentPlayerId || playerName || "";
+    const myAnswer = gameState.answers?.[myAnswerKey];
+    const formattedCorrect =
+      currentQ?.type === "RANGE"
+        ? `${currentQ.rangeCorrect ?? currentQ.correctAnswer} (Chấp nhận sai số ±${currentQ.rangeTolerance ?? 0})`
+        : currentQ?.type === "REORDER"
+        ? (currentQ.correctOrder || currentQ.options || []).join(" ➔ ")
+        : currentQ?.correctAnswers && currentQ.correctAnswers.length > 0
+        ? currentQ.correctAnswers.join(", ")
+        : currentQ?.correctAnswer || "";
+
+    return (
+      <RoundLeaderboardView
+        questionIndex={currentIndex}
+        totalQuestions={totalQuestions}
+        questionPrompt={currentQ?.prompt || ""}
+        correctAnswer={formattedCorrect}
+        explanation={currentQ?.explanation}
+        players={players || []}
+        roundAnswers={gameState?.answers}
+        currentPlayerId={currentPlayerId || ""}
+        currentPlayerName={playerName}
+        myAnswer={myAnswer}
+        secondsLeft={timeRemaining}
+        isHost={Boolean(isHost)}
+        pinCode={pinCode}
+        roomTitle={roomTitle}
+        onNextQuestion={() => onNextPhase?.()}
+      />
+    );
+  }
 
   // --- GAME OVER VIEW ---
-  if (isFinished) {
-    const accuracy = Math.round((correctCount / totalQuestions) * 100);
+  const isGameOver = isFinished || gameState?.phase === "FINISHED";
+  if (isGameOver) {
+    const accuracy = Math.round((correctCount / Math.max(totalQuestions, 1)) * 100);
     return (
       <div className="w-full max-w-2xl mx-auto py-8 px-4 flex flex-col items-center">
         <div className="w-full bg-[#FFFDF9] rounded-3xl p-8 border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col items-center text-center animate-scaleUp">
@@ -415,7 +884,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
             <div className="flex flex-col items-center">
               <span className="text-[10px] font-black text-slate-400 uppercase">Tổng điểm</span>
               <span className="text-2xl sm:text-3xl font-black text-[#B45309]">
-                {score.toLocaleString()}
+                {liveScore.toLocaleString()}
               </span>
             </div>
             <div className="flex flex-col items-center border-x-2 border-slate-200">
@@ -458,6 +927,55 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
             </div>
           )}
 
+          {/* PvP Room Leaderboard if multiplayer room */}
+          {players && players.length > 1 && (
+            <div className="w-full bg-[#183A37] text-white p-5 rounded-2xl border-2 border-black shadow-[3px_3px_0px_#000] mb-6 text-left">
+              <div className="flex items-center justify-between border-b border-white/20 pb-2 mb-3">
+                <span className="text-xs font-black uppercase text-[#C7F284] flex items-center gap-1.5">
+                  <Trophy className="w-4 h-4 text-amber-400" /> Bảng xếp hạng phòng đấu PvP
+                </span>
+                <span className="text-[11px] text-slate-300 font-bold">{players.length} thí sinh</span>
+              </div>
+              <div className="flex flex-col gap-2">
+                {[...players]
+                  .sort((a, b) => {
+                    const scoreA = a.name === playerName ? score : a.score || 0;
+                    const scoreB = b.name === playerName ? score : b.score || 0;
+                    return scoreB - scoreA;
+                  })
+                  .map((p, idx) => (
+                    <div
+                      key={p.id || idx}
+                      className={cn(
+                        "flex items-center justify-between p-2.5 rounded-xl border transition-all",
+                        p.name === playerName
+                          ? "bg-white/20 border-[#C7F284]"
+                          : "bg-white/10 border-white/10"
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-6 h-6 rounded-full bg-[#FFB74D] text-black font-black text-xs flex items-center justify-center border border-black shrink-0">
+                          {idx + 1}
+                        </span>
+                        <AvatarDisplay avatar={p.avatar} size="sm" />
+                        <span className="text-xs font-bold text-white truncate max-w-[150px]">
+                          {p.name}
+                        </span>
+                        {p.name === playerName && (
+                          <span className="text-[9px] font-black uppercase bg-[#C7F284] text-black px-1.5 py-0.5 rounded">
+                            Bạn
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-mono font-black text-[#C7F284]">
+                        {(p.name === playerName ? score : p.score || 0).toLocaleString()} đ
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-3 w-full">
             <button
@@ -489,550 +1007,961 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
   const timePercent = Math.round((timeRemaining / totalQTime) * 100);
 
   return (
-    <div className="w-full max-w-4xl mx-auto py-4 px-4 flex flex-col gap-4">
-      {/* Top Bar */}
-      <div className="w-full bg-[#FFFDF9] rounded-3xl p-4 border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-wrap items-center justify-between gap-4">
-        {/* Player Name */}
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#FFB74D] border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center font-black text-sm">
-            {user ? user.avatar : "👤"}
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              {isEditingName && !user ? (
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={playerName}
-                    onChange={(e) => {
-                      setPlayerName(e.target.value);
-                      setGuestName(e.target.value);
-                    }}
-                    onBlur={() => setIsEditingName(false)}
-                    autoFocus
-                    className="px-2 py-0.5 rounded-lg border-2 border-black text-xs font-black w-32"
-                  />
-                  <button
-                    onClick={() => setIsEditingName(false)}
-                    className="px-2 py-0.5 rounded bg-[#C7F284] text-black font-black text-[10px] border border-black"
-                  >
-                    Xong
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => !user && setIsEditingName(true)}
-                  className="font-black text-xs text-slate-900 hover:underline flex items-center gap-1"
-                  title={!user ? "Nhấn để đổi tên thí sinh" : "Tài khoản chính thức"}
-                >
-                  <span>{playerName}</span>
-                  {!user && <span className="text-[10px] text-slate-400 font-normal">✎</span>}
-                </button>
-              )}
+    <div className="w-full max-w-7xl mx-auto py-3 px-2 sm:px-4 flex flex-col gap-3.5">
+      {/* 1. COMPACT UNIFIED HEADER (Quiz.com Style - Gộp thông tin tinh gọn, không chiếm diện tích) */}
+      <header className="w-full bg-white rounded-2xl sm:rounded-3xl border-[2.5px] border-black shadow-[3px_4px_0px_#000] p-2.5 sm:p-3.5 flex flex-col gap-2 relative overflow-hidden select-none">
+        <div className="flex items-center justify-between gap-2 sm:gap-4 flex-wrap">
+          {/* Left section: Back button, Logo/Title & PIN code */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={onExit}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black text-xs font-black text-slate-800 shadow-[1.5px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+              title="Thoát phòng"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Phòng</span>
+            </button>
+
+            <div className="flex items-center gap-1 font-black text-slate-900 tracking-tight text-sm sm:text-base">
+              <span>QUIZ<span className="text-[#10B981]">.com</span></span>
             </div>
-            <span className="text-[10px] font-bold text-slate-400">
-              {user ? "Đã đăng nhập (Sẽ lưu điểm)" : "Khách (Chưa lưu điểm)"}
-            </span>
-          </div>
-        </div>
 
-        {/* Counter, Score, Streak, Timer */}
-        <div className="flex items-center gap-2.5">
-          {streak > 1 && (
-            <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-[#FFA39E] border-2 border-black shadow-[2px_2px_0px_#000] text-black text-xs font-black animate-pulse">
-              <Flame className="w-3.5 h-3.5 text-rose-600 fill-rose-600" />
-              <span>x{streak} Streak!</span>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#FFC069] border-2 border-black shadow-[2px_2px_0px_#000]">
-            <span className="text-xs font-black text-black">{score.toLocaleString()} đ</span>
-          </div>
-
-          <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border-2 border-black font-black text-xs">
-            <span>
-              {currentIndex + 1}/{totalQuestions}
-            </span>
-          </div>
-
-          <div
-            className={cn(
-              "flex items-center gap-1 px-3 py-1.5 rounded-full border-2 border-black font-black text-xs transition-colors shadow-[2px_2px_0px_#000]",
-              timeRemaining <= 4 ? "bg-[#FFA39E] text-rose-950 animate-pulse" : "bg-white text-black"
+            {pinCode && (
+              <span className="text-[11px] sm:text-xs font-mono font-black text-slate-800 bg-[#FEF3C7] px-2.5 py-0.5 rounded-lg border border-black shadow-[1px_1px_0px_#000]">
+                PIN {pinCode}
+              </span>
             )}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>{timeRemaining}s</span>
-          </div>
-        </div>
-      </div>
 
-      {/* Progress Bar */}
-      <div className="w-full h-2.5 bg-slate-200 rounded-full border-2 border-black overflow-hidden">
-        <div
-          className={cn(
-            "h-full transition-all duration-1000 linear",
-            timeRemaining <= 5 ? "bg-[#FFA39E]" : "bg-[#C7F284]"
-          )}
-          style={{ width: `${timePercent}%` }}
-        />
-      </div>
-
-      {/* Main Question Card with Media */}
-      <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-4 text-center">
-        {/* Top Badges */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
-            {currentQ.category || "Tổng hợp"}
-          </span>
-
-          <span
-            className={cn(
-              "text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border border-black",
-              qType === "MULTIPLE"
-                ? "bg-[#70B4FF] text-black"
-                : qType === "REORDER"
-                ? "bg-[#FFB74D] text-black"
-                : qType === "RANGE"
-                ? "bg-[#E0BBE4] text-black"
-                : qType === "TYPE_ANSWER"
-                ? "bg-[#FFC069] text-black"
-                : "bg-slate-100 text-slate-700"
-            )}
-          >
-            {qType === "MULTIPLE"
-              ? "Chọn nhiều đáp án"
-              : qType === "REORDER"
-              ? "Sắp xếp thứ tự"
-              : qType === "RANGE"
-              ? "Range số / Slider"
-              : qType === "TYPE_ANSWER"
-              ? "Gõ câu trả lời"
-              : "Chọn 1 đáp án"}
-          </span>
-
-          <span className="text-xs font-black text-black bg-[#C7F284] px-2.5 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
-            +{currentQ.points || 1000} đ
-          </span>
-        </div>
-
-        {/* Media 1: Image with Blur / Pixel Progressive Reveal */}
-        {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
-          <div className="relative w-full max-h-72 rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={currentQ.imageUrl}
-              alt="Question Illustration"
-              className={cn("max-h-72 w-full object-contain transition-all duration-700 ease-out")}
-              style={{
-                filter:
-                  imageEffect === "BLUR"
-                    ? `blur(${dynamicBlurPx}px)`
-                    : imageEffect === "PIXEL"
-                    ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
-                    : undefined,
-              }}
-            />
-
-            {/* Hint & Manual Unveil Button for blur/pixel effects */}
-            {imageEffect !== "NONE" && !isAnswered && (
-              <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setManualUnveilImage(!manualUnveilImage)}
-                  className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
-                >
-                  <Eye className="w-3 h-3" />
-                  {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
-                </button>
-              </div>
-            )}
-            {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
-              <span className="absolute bottom-2 left-2 bg-black/75 text-white text-[10px] font-mono px-2 py-0.5 rounded">
-                Ảnh đang tự động mở rõ dần theo thời gian ({Math.round(timeRemaining)}s)
+            {roomTitle && (
+              <span className="text-xs font-bold text-slate-600 truncate max-w-[120px] sm:max-w-[180px] hidden md:inline">
+                {roomTitle}
               </span>
             )}
           </div>
-        )}
 
-        {/* Media 2: YouTube Video Player (Max 30s playback & Autoplay with Controls Hidden) */}
-        {youtubeEmbed && (
-          <div className="flex flex-col gap-1 w-full max-w-2xl mx-auto">
-            <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
-              <iframe
-                src={youtubeEmbed}
-                title="YouTube Video"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                className="w-full h-full pointer-events-none"
-              />
-              {/* Invisible blocker layer prevents clicking/hovering on YouTube UI to show controls */}
-              <div className="absolute inset-0 z-10 pointer-events-auto bg-transparent select-none" />
+          {/* Center section: Round counter & Timer */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs sm:text-sm font-black text-slate-900 bg-slate-100 px-3 py-1 rounded-full border-2 border-black shadow-[1.5px_2px_0px_#000]">
+              Câu {currentIndex + 1}/{totalQuestions}
+            </span>
 
-              {/* Custom Clean Audio Toggle */}
-              <button
-                type="button"
-                onClick={() => setIsMuted(!isMuted)}
-                className="absolute top-3 right-3 z-20 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-              >
-                {isMuted ? (
-                  <>
-                    <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                    <span>Bật âm thanh</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
-                    <span>Đang phát tiếng</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <div className="text-[11px] font-bold text-slate-500 text-center">
-              Clip phát từ {currentQ.youtubeStart || 0}s đến {currentQ.youtubeEnd || (currentQ.youtubeStart || 0) + 30}s (Tối đa 30s)
+            <div
+              className={cn(
+                "flex items-center gap-1 px-3 py-1 rounded-full border-2 border-black font-black text-xs sm:text-sm transition-all shadow-[1.5px_2px_0px_#000]",
+                gameState?.isPaused
+                  ? "bg-[#FFE58F] text-amber-950"
+                  : timeRemaining <= 4
+                  ? "bg-[#FFA39E] text-rose-950 animate-pulse scale-105"
+                  : "bg-[#C7F284] text-black"
+              )}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span className="font-mono">{timeRemaining}s</span>
             </div>
           </div>
-        )}
 
-        {/* Question Text */}
-        <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 leading-snug py-2">
-          {currentQ.prompt}
-        </h2>
-      </div>
+          {/* Right section: Player Profile + Streak + Score + Host Actions */}
+          <div className="flex items-center gap-2 sm:gap-3 ml-auto sm:ml-0">
+            {streak > 1 && (
+              <div className="hidden sm:flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFA39E] border border-black text-black text-xs font-black animate-pulse">
+                <Flame className="w-3 h-3 text-rose-600 fill-rose-600" />
+                <span>x{streak}</span>
+              </div>
+            )}
 
-      {/* --- 5 INTERACTIVE GAMEPLAY VIEWS --- */}
-
-      {/* 1. SINGLE CHOICE */}
-      {qType === "SINGLE" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {currentQ.options?.map((option, idx) => {
-            const theme = optionThemes[idx % optionThemes.length];
-            const isSelected = selectedOption === option;
-            const isCorrectAnswer =
-              option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
-
-            let cardStyle = theme.bg;
-
-            if (isAnswered) {
-              if (isCorrectAnswer) {
-                cardStyle =
-                  "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[4px_5px_0px_#000] scale-[1.01]";
-              } else if (isSelected && !isCorrect) {
-                cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black opacity-90";
-              } else {
-                cardStyle =
-                  "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
-              }
-            }
-
-            return (
-              <button
-                key={idx}
-                disabled={isAnswered}
-                onClick={() => handleSelectSingle(option)}
-                className={cn(
-                  "p-5 rounded-2xl flex items-center gap-4 text-left font-black text-base transition-all duration-150 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none group",
-                  cardStyle
+            <div className="flex items-center gap-1.5 pl-1 border-l-2 border-black/10">
+              <AvatarDisplay avatar={myPlayerRecord?.avatar || "⚡"} size="sm" />
+              <div className="flex flex-col text-left">
+                {isEditingName && !user ? (
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={playerName}
+                      onChange={(e) => {
+                        setPlayerName(e.target.value);
+                        setGuestName(e.target.value);
+                      }}
+                      onBlur={() => setIsEditingName(false)}
+                      autoFocus
+                      className="px-1.5 py-0.5 rounded border border-black text-xs font-black w-24"
+                    />
+                    <button
+                      onClick={() => setIsEditingName(false)}
+                      className="px-1.5 py-0.5 rounded bg-[#C7F284] text-black font-black text-[9px] border border-black"
+                    >
+                      ✓
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => !user && setIsEditingName(true)}
+                    className="font-black text-xs text-slate-900 hover:underline flex items-center gap-1"
+                    title={!user ? "Nhấn để đổi tên" : "Tài khoản của bạn"}
+                  >
+                    <span className="truncate max-w-[80px] sm:max-w-[110px]">{playerName}</span>
+                    {!user && <span className="text-[10px] text-slate-400 font-normal">✎</span>}
+                  </button>
                 )}
-              >
-                <div className="w-10 h-10 rounded-xl bg-black/10 border border-black/20 flex items-center justify-center text-lg font-black shrink-0">
-                  {theme.shape}
-                </div>
-                <span className="flex-1 leading-snug">{option}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+                <span className="text-[10px] font-mono font-black text-emerald-700">
+                  {liveScore.toLocaleString()} đ
+                </span>
+              </div>
+            </div>
 
-      {/* 2. MULTIPLE CHOICE */}
-      {qType === "MULTIPLE" && (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {currentQ.options?.map((option, idx) => {
-              const isChecked = selectedMultiple.includes(option);
-              const targetList =
-                currentQ.correctAnswers && currentQ.correctAnswers.length > 0
-                  ? currentQ.correctAnswers
-                  : currentQ.correctAnswer.split(",").map((s) => s.trim());
-              const isTargetAnswer = targetList.some(
-                (t) => t.trim().toLowerCase() === option.trim().toLowerCase()
-              );
-
-              let cardStyle = isChecked
-                ? "bg-[#70B4FF] text-black border-[2.5px] border-black ring-2 ring-black shadow-[3px_4px_0px_#000]"
-                : "bg-white hover:bg-slate-50 text-black border-2 border-black shadow-[2px_3px_0px_#000]";
-
-              if (isAnswered) {
-                if (isTargetAnswer) {
-                  cardStyle =
-                    "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[4px_5px_0px_#000]";
-                } else if (isChecked && !isTargetAnswer) {
-                  cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black";
-                } else {
-                  cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40";
-                }
-              }
-
-              return (
+            {/* Host Controls */}
+            {isHost && (
+              <div className="flex items-center gap-1 pl-1">
                 <button
-                  key={idx}
-                  disabled={isAnswered}
-                  onClick={() => handleToggleMultiple(option)}
+                  type="button"
+                  onClick={onTogglePause}
+                  title={gameState?.isPaused ? "Tiếp tục trận đấu" : "Tạm dừng trận đấu"}
                   className={cn(
-                    "p-5 rounded-2xl flex items-center gap-4 text-left font-black text-base transition-all duration-150 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none",
-                    cardStyle
+                    "p-1.5 sm:px-2.5 sm:py-1 rounded-xl border-2 border-black font-black text-xs shadow-[1.5px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1",
+                    gameState?.isPaused
+                      ? "bg-[#C7F284] text-black"
+                      : "bg-[#FFE58F] text-amber-950"
                   )}
                 >
-                  <div className="w-8 h-8 rounded-lg bg-black/10 border border-black flex items-center justify-center text-sm font-black shrink-0">
-                    {isChecked ? "✓" : String.fromCharCode(65 + idx)}
-                  </div>
-                  <span className="flex-1 leading-snug">{option}</span>
+                  {gameState?.isPaused ? (
+                    <Play className="w-3.5 h-3.5 fill-black" />
+                  ) : (
+                    <Pause className="w-3.5 h-3.5 fill-amber-950" />
+                  )}
+                  <span className="hidden md:inline">{gameState?.isPaused ? "Tiếp tục" : "Tạm dừng"}</span>
                 </button>
-              );
-            })}
-          </div>
 
-          {!isAnswered && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                disabled={selectedMultiple.length === 0}
-                onClick={handleConfirmMultiple}
-                className="px-8 py-3.5 rounded-full bg-[#70B4FF] hover:bg-[#5ca5f5] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all disabled:opacity-50 flex items-center gap-2"
-              >
-                <CheckSquare className="w-4 h-4" /> Xác nhận gửi đáp án ({selectedMultiple.length} đã chọn)
-              </button>
+                <button
+                  type="button"
+                  onClick={onSkipQuestion}
+                  title="Tua qua câu hỏi"
+                  className="p-1.5 sm:px-2.5 sm:py-1 rounded-xl bg-[#FF8E8E] text-black border-2 border-black font-black text-xs shadow-[1.5px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1"
+                >
+                  <FastForward className="w-3.5 h-3.5 fill-black" />
+                  <span className="hidden md:inline">Tua câu</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Integrated Progress Bar at bottom of header */}
+        <div className="w-full h-2 bg-slate-100 rounded-full border border-black/30 overflow-hidden mt-0.5">
+          <div
+            className={cn(
+              "h-full transition-all duration-1000 linear",
+              timeRemaining <= 5 ? "bg-[#FFA39E]" : "bg-[#10B981]"
+            )}
+            style={{ width: `${timePercent}%` }}
+          />
+        </div>
+      </header>
+
+      {/* Paused Banner */}
+      {gameState?.isPaused && (
+        <div className="w-full bg-[#FFE58F] text-amber-950 p-3 sm:p-4 rounded-2xl border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-between text-xs sm:text-sm font-black animate-pulse">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-xl bg-amber-400 border border-black flex items-center justify-center font-black">
+              ⏸
             </div>
-          )}
+            <div>
+              <div className="font-black">Trận đấu đang tạm dừng bởi chủ phòng</div>
+              <div className="text-[11px] font-bold text-amber-800">
+                {isHost
+                  ? "Bấm nút 'Tiếp tục' ở góc trên để người chơi tiếp tục làm bài"
+                  : "Vui lòng chờ chủ phòng tiếp tục ván đấu"}
+              </div>
+            </div>
+          </div>
+          <span className="font-mono text-xs bg-black text-[#FFE58F] px-2.5 py-1 rounded-lg border border-black">
+            {timeRemaining}s còn lại
+          </span>
         </div>
       )}
 
-      {/* 3. REORDER VIEW (Sắp Xếp Thứ Tự Chuẩn Quiz.com) */}
-      {qType === "REORDER" && (
-        <div className="w-full flex flex-col gap-3">
-          <div className="text-xs font-black text-slate-700 text-center uppercase tracking-wider">
-            Bấm các nút ▲ ▼ để hoán đổi vị trí sao cho đúng thứ tự:
-          </div>
+      {/* Fast Forwarding Acceleration Banner */}
+      {isFastForwarding && (
+        <div className="w-full bg-[#FFD166] text-black p-3 rounded-2xl border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-between text-xs font-black animate-pulse">
+          <span className="flex items-center gap-2">
+            <span className="text-base">⏩</span>
+            <span>Tất cả thí sinh đã nộp bài! Đang tua nhanh thời gian...</span>
+          </span>
+          <span className="font-mono text-sm bg-black text-[#FFD166] px-2.5 py-0.5 rounded-lg border border-black">
+            {timeRemaining}s
+          </span>
+        </div>
+      )}
 
-          <div className="flex flex-col gap-2.5">
-            {reorderItems.map((item, idx) => (
+      {/* 2. MAIN ARENA: 2 COLUMNS (Answers on LEFT, Question & Media on RIGHT) */}
+      <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        
+        {/* --- LEFT COLUMN: CÁC ĐÁP ÁN (lg:col-span-5, order-2 lg:order-1) --- */}
+        <div className="w-full lg:col-span-5 flex flex-col gap-3 order-2 lg:order-1">
+          {/* Multiplayer Live Waiting Banner */}
+          {isAnswered && !isFastForwarding && gameState && gameState.phase === "QUESTION" && !showAnswerReveal && (
+            <div className="w-full bg-[#E0E7FF] text-indigo-950 p-3 rounded-2xl border-2 border-black shadow-[2px_3px_0px_#000] flex items-center justify-between text-xs font-black animate-scaleUp">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🔒</span>
+                <div>
+                  <span className="text-slate-900 font-black">Đã ghi nhận câu trả lời! </span>
+                  <span className="text-indigo-800 font-semibold">
+                    ({answeredCount}/{totalPlayersCount} thí sinh đã nộp) — Đáp án hiển thị khi hết giờ
+                  </span>
+                </div>
+              </div>
+              <span className="font-mono text-xs bg-white text-black px-2 py-0.5 rounded-lg border border-black shadow-[1px_1px_0px_#000]">
+                {timeRemaining}s
+              </span>
+            </div>
+          )}
+
+          {/* Solo Waiting Banner */}
+          {isAnswered && !gameState && !showAnswerReveal && (
+            <div className="w-full bg-[#E0E7FF] text-indigo-950 p-3 rounded-2xl border-2 border-black shadow-[2px_3px_0px_#000] flex items-center justify-between text-xs font-black animate-scaleUp">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🔒</span>
+                <div>
+                  <span className="text-slate-900 font-black">Đã ghi nhận câu trả lời! </span>
+                  <span className="text-indigo-800 font-semibold">
+                    Đáp án sẽ hiển thị khi hết thời gian ({timeRemaining}s)
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTimeRemaining(0)}
+                className="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 text-black font-black text-xs border border-black shadow active:scale-95 transition-all"
+              >
+                Xem ngay ➔
+              </button>
+            </div>
+          )}
+
+          {/* --- 5 INTERACTIVE GAMEPLAY VIEWS (Phần đáp án sang bên trái, thiết kế gọn gàng) --- */}
+
+          {/* 1. SINGLE CHOICE */}
+          {qType === "SINGLE" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {currentQ.options?.map((option, idx) => {
+                const theme = optionThemes[idx % optionThemes.length];
+                const isSelected = selectedOption === option;
+                const isCorrectAnswer =
+                  option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+
+                let cardStyle = theme.bg;
+
+                if (isAnswered) {
+                  if (showAnswerReveal) {
+                    if (isCorrectAnswer) {
+                      cardStyle =
+                        "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[3px_4px_0px_#000] scale-[1.01]";
+                    } else if (isSelected && !isCorrect) {
+                      cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black opacity-90";
+                    } else {
+                      cardStyle =
+                        "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
+                    }
+                  } else {
+                    // Time still running: neutral locked highlight for chosen card, NO green/red revealed
+                    if (isSelected) {
+                      cardStyle =
+                        "bg-white text-black border-[3px] border-black ring-4 ring-indigo-300 shadow-[3px_4px_0px_#000]";
+                    } else {
+                      cardStyle =
+                        "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
+                    }
+                  }
+                }
+
+                return (
+                  <button
+                    key={idx}
+                    disabled={isAnswered || Boolean(gameState?.isPaused)}
+                    onClick={() => handleSelectSingle(option)}
+                    className={cn(
+                      "p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex items-center gap-3 text-left font-black text-xs sm:text-sm transition-all duration-150 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none group",
+                      cardStyle,
+                      gameState?.isPaused && "opacity-60 cursor-not-allowed"
+                    )}
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-black/10 border border-black/20 flex items-center justify-center text-sm sm:text-base font-black shrink-0">
+                      {isAnswered && !showAnswerReveal && isSelected ? "🔒" : theme.shape}
+                    </div>
+                    <span className="flex-1 leading-snug">{option}</span>
+                    {isAnswered && !showAnswerReveal && isSelected && (
+                      <span className="text-[9px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-full border border-black shrink-0">
+                        Đã chọn
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 2. MULTIPLE CHOICE */}
+          {qType === "MULTIPLE" && (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {currentQ.options?.map((option, idx) => {
+                  const isChecked = selectedMultiple.includes(option);
+                  const targetList =
+                    currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                      ? currentQ.correctAnswers
+                      : currentQ.correctAnswer.split(",").map((s) => s.trim());
+                  const isTargetAnswer = targetList.some(
+                    (t) => t.trim().toLowerCase() === option.trim().toLowerCase()
+                  );
+
+                  let cardStyle = isChecked
+                    ? "bg-[#70B4FF] text-black border-[2.5px] border-black ring-2 ring-black shadow-[3px_4px_0px_#000]"
+                    : "bg-white hover:bg-slate-50 text-black border-2 border-black shadow-[2px_3px_0px_#000]";
+
+                  if (isAnswered) {
+                    if (showAnswerReveal) {
+                      if (isTargetAnswer) {
+                        cardStyle =
+                          "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[3px_4px_0px_#000]";
+                      } else if (isChecked && !isTargetAnswer) {
+                        cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black";
+                      } else {
+                        cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40";
+                      }
+                    } else {
+                      // Time still running: show checked cards neutrally without green/red
+                      if (isChecked) {
+                        cardStyle =
+                          "bg-white text-black border-[3px] border-black ring-4 ring-indigo-300 shadow-[3px_4px_0px_#000]";
+                      } else {
+                        cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40";
+                      }
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={idx}
+                      disabled={isAnswered || Boolean(gameState?.isPaused)}
+                      onClick={() => handleToggleMultiple(option)}
+                      className={cn(
+                        "p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex items-center gap-3 text-left font-black text-xs sm:text-sm transition-all duration-150 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
+                        cardStyle,
+                        gameState?.isPaused && "opacity-60 cursor-not-allowed"
+                      )}
+                    >
+                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-black/10 border border-black flex items-center justify-center text-xs sm:text-sm font-black shrink-0">
+                        {isChecked ? "✓" : String.fromCharCode(65 + idx)}
+                      </div>
+                      <span className="flex-1 leading-snug">{option}</span>
+                      {isAnswered && !showAnswerReveal && isChecked && (
+                        <span className="text-[9px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-full border border-black shrink-0">
+                          Đã chọn
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!isAnswered && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    disabled={selectedMultiple.length === 0 || Boolean(gameState?.isPaused)}
+                    onClick={handleConfirmMultiple}
+                    className="px-6 py-2.5 sm:py-3 rounded-full bg-[#70B4FF] hover:bg-[#5ca5f5] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all disabled:opacity-50 flex items-center gap-2"
+                  >
+                    <CheckSquare className="w-4 h-4" /> Xác nhận gửi đáp án ({selectedMultiple.length} đã chọn)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. REORDER VIEW (Drag and Drop + Step-by-Step Reveal) */}
+          {qType === "REORDER" && (
+            <div className="w-full flex flex-col gap-2.5">
+              <div className="text-[11px] font-black text-slate-700 text-center uppercase tracking-wider flex items-center justify-center gap-1.5">
+                {showAnswerReveal ? (
+                  <span className="text-emerald-700 font-black animate-pulse flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" />
+                    Đang đưa các đáp án về đúng thứ tự...
+                  </span>
+                ) : isAnswered ? (
+                  <span className="text-slate-600">Đã khóa thứ tự của bạn 🔒</span>
+                ) : (
+                  <span>Kéo & thả (Drag & Drop) các ô theo đúng thứ tự:</span>
+                )}
+              </div>
+
+              {/* Relative Animated Stride Container for 60fps Smooth Sliding */}
               <div
-                key={idx}
+                className="relative w-full"
+                style={{ height: `${reorderItems.length * 58}px` }}
+              >
+                {reorderItems.map((item, idx) => {
+                  const isCorrectSlot = showAnswerReveal && idx <= revealedCorrectUpTo;
+                  const isPendingSlot = showAnswerReveal && idx > revealedCorrectUpTo;
+
+                  return (
+                    <div
+                      key={item}
+                      data-reorder-index={idx}
+                      draggable={!isAnswered && !gameState?.isPaused}
+                      onDragStart={(e) => handleDragStart(idx, e)}
+                      onDragOver={(e) => handleDragOver(idx, e)}
+                      onDragEnd={handleDragEnd}
+                      onTouchStart={() => handleTouchStart(idx)}
+                      onTouchMove={handleTouchMove}
+                      onTouchEnd={handleTouchEnd}
+                      style={{
+                        transform: `translateY(${idx * 58}px)`,
+                        transition:
+                          "transform 450ms cubic-bezier(0.34, 1.25, 0.64, 1), background-color 300ms, border-color 300ms",
+                      }}
+                      className={cn(
+                        "absolute left-0 right-0 h-[50px] px-3.5 rounded-xl border-2 border-black flex items-center justify-between gap-2.5 shadow-[2px_2px_0px_#000] select-none touch-none",
+                        isAnswered
+                          ? showAnswerReveal
+                            ? isCorrectSlot
+                              ? "bg-[#C7F284] text-black border-black ring-2 ring-emerald-500 shadow-[2px_3px_0px_#059669] z-10"
+                              : "bg-white text-slate-500 border-dashed border-amber-400 opacity-60"
+                            : "bg-white text-slate-800"
+                          : "bg-white hover:bg-slate-50 cursor-grab active:cursor-grabbing",
+                        draggingIndex === idx &&
+                          "opacity-50 scale-[1.02] shadow-[0_8px_16px_rgba(0,0,0,0.2)] ring-2 ring-indigo-500 z-30"
+                      )}
+                    >
+                      {/* Left: Drag Handle, Number Badge, Text */}
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        {!isAnswered && (
+                          <GripVertical className="w-4 h-4 text-slate-400 group-hover:text-black shrink-0 cursor-grab" />
+                        )}
+                        <span
+                          className={cn(
+                            "w-6 h-6 rounded-lg font-black text-xs flex items-center justify-center shrink-0 border border-black transition-colors",
+                            isCorrectSlot
+                              ? "bg-emerald-700 text-white border-emerald-900"
+                              : "bg-black text-white"
+                          )}
+                        >
+                          {isCorrectSlot ? "✓" : idx + 1}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-black text-xs sm:text-sm truncate leading-snug",
+                            isCorrectSlot ? "text-slate-950 font-black" : "text-slate-900"
+                          )}
+                        >
+                          {item}
+                        </span>
+                      </div>
+
+                      {/* Right: Reveal Tag or Up/Down buttons */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {showAnswerReveal ? (
+                          isCorrectSlot ? (
+                            <span className="text-[10px] font-black text-emerald-950 bg-white/90 px-2 py-0.5 rounded-full border border-emerald-600 shadow-sm animate-popIn">
+                              Vị trí {idx + 1} ✓
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300 animate-pulse">
+                              Đang chuyển...
+                            </span>
+                          )
+                        ) : !isAnswered ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0 || Boolean(gameState?.isPaused)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveReorder(idx, "UP");
+                              }}
+                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black font-black text-[11px] flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
+                              title="Lên trên"
+                            >
+                              ▲
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === reorderItems.length - 1 || Boolean(gameState?.isPaused)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveReorder(idx, "DOWN");
+                              }}
+                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black font-black text-[11px] flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
+                              title="Xuống dưới"
+                            >
+                              ▼
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {!isAnswered && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    disabled={Boolean(gameState?.isPaused)}
+                    onClick={handleConfirmReorder}
+                    className="px-6 py-2.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự đã sắp xếp
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4. RANGE VIEW (Thanh Trượt / Range Số Chuẩn Quiz.com) */}
+          {qType === "RANGE" && (
+            <div className="w-full bg-white rounded-2xl p-4 sm:p-5 border-[2px] border-black shadow-[3px_4px_0px_#000] flex flex-col gap-4">
+              <div className="flex flex-col items-center gap-1.5">
+                <span className="text-[11px] font-black text-slate-500 uppercase">
+                  {isAnswered ? "Con số bạn đã chọn:" : "Con số bạn đang chọn:"}
+                </span>
+                <div className="px-6 py-2 rounded-xl bg-[#E0BBE4] border-2 border-black shadow-[2px_3px_0px_#000] text-3xl sm:text-4xl font-black text-slate-900 font-mono tracking-wider">
+                  {sliderValue}
+                </div>
+                {isAnswered && !showAnswerReveal && (
+                  <span className="text-[10px] font-black uppercase bg-black text-white px-2.5 py-0.5 rounded-full mt-0.5 border border-black shadow-[1px_1px_0px_#000]">
+                    Đã khóa con số 🔒
+                  </span>
+                )}
+              </div>
+
+              {/* Stepper Buttons (-10, -1, +1, +10) */}
+              {!isAnswered && (
+                <div className="flex items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={Boolean(gameState?.isPaused)}
+                    onClick={() => handleAdjustRange(-10)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] disabled:opacity-40"
+                  >
+                    -10
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(gameState?.isPaused)}
+                    onClick={() => handleAdjustRange(-1)}
+                    className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] flex items-center justify-center disabled:opacity-40"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(gameState?.isPaused)}
+                    onClick={() => handleAdjustRange(1)}
+                    className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] flex items-center justify-center disabled:opacity-40"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(gameState?.isPaused)}
+                    onClick={() => handleAdjustRange(10)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] disabled:opacity-40"
+                  >
+                    +10
+                  </button>
+                </div>
+              )}
+
+              {/* Range Slider */}
+              <div className="flex flex-col gap-1.5">
+                <input
+                  type="range"
+                  disabled={isAnswered || Boolean(gameState?.isPaused)}
+                  min={currentQ.rangeMin ?? 0}
+                  max={currentQ.rangeMax ?? 100}
+                  value={sliderValue}
+                  onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
+                  className="w-full h-2.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-black border border-black disabled:opacity-50"
+                />
+                <div className="flex justify-between text-[11px] font-black text-slate-500">
+                  <span>Min: {currentQ.rangeMin ?? 0}</span>
+                  <span>Max: {currentQ.rangeMax ?? 100}</span>
+                </div>
+              </div>
+
+              {!isAnswered && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    disabled={Boolean(gameState?.isPaused)}
+                    onClick={handleConfirmRange}
+                    className="px-6 py-2.5 rounded-full bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <Sliders className="w-4 h-4" /> Xác nhận con số {sliderValue}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 5. TYPE ANSWER */}
+          {qType === "TYPE_ANSWER" && (
+            <div className="w-full bg-white rounded-2xl p-4 sm:p-5 border-[2px] border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3">
+              <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col sm:flex-row gap-2.5">
+                <div className="relative flex-1">
+                  <input
+                    type="text"
+                    disabled={isAnswered || Boolean(gameState?.isPaused)}
+                    value={typedAnswer}
+                    onChange={(e) => setTypedAnswer(e.target.value)}
+                    autoFocus
+                    placeholder="Gõ câu trả lời của bạn..."
+                    className="w-full px-4 py-2.5 sm:py-3 rounded-xl bg-[#FFFDF9] border-2 border-black text-black font-black text-sm sm:text-base focus:outline-none shadow-inner disabled:opacity-60"
+                  />
+                </div>
+                {!isAnswered && (
+                  <button
+                    type="submit"
+                    disabled={!typedAnswer.trim() || Boolean(gameState?.isPaused)}
+                    className="px-6 py-2.5 sm:py-3 rounded-xl bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    <Send className="w-4 h-4" /> Gửi đáp án
+                  </button>
+                )}
+              </form>
+
+              {isAnswered && (
+                <div className="text-xs font-bold text-slate-700 text-left pt-1 flex items-center justify-between">
+                  <div>
+                    Câu trả lời của bạn: <span className="font-black text-black underline">{typedAnswer}</span>
+                  </div>
+                  {!showAnswerReveal && (
+                    <span className="text-[10px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-full border border-black shrink-0">
+                      Đã ghi nhận 🔒
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+      {/* Post-Answer Feedback Banner (Revealed directly on this Question Board!) */}
+      {showAnswerReveal && (
+        <div className="w-full flex flex-col gap-3">
+          <div
+            className={cn(
+              "p-5 rounded-2xl border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-4 animate-scaleUp",
+              isCorrect ? "bg-[#C7F284] text-black" : "bg-[#FF8E8E] text-black"
+            )}
+          >
+            <div className="flex items-start gap-3">
+              {isCorrect ? (
+                <CheckCircle2 className="w-6 h-6 text-black shrink-0 mt-0.5" />
+              ) : (
+                <XCircle className="w-6 h-6 text-black shrink-0 mt-0.5" />
+              )}
+              <div>
+                <div className="text-sm font-black flex items-center gap-2">
+                  <span>{isCorrect ? "CHÍNH XÁC!" : "CHƯA CHÍNH XÁC!"}</span>
+                  {isCorrect && (
+                    <span className="text-xs bg-white text-black px-2 py-0.5 rounded-full border border-black font-black">
+                      +{earnedPoints} điểm
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-semibold text-slate-800 mt-1 leading-relaxed">
+                  {isCorrect
+                    ? currentQ.explanation || "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
+                    : qType === "RANGE"
+                    ? `Đáp án đúng là ${currentQ.rangeCorrect ?? currentQ.correctAnswer} (Chấp nhận sai số ±${currentQ.rangeTolerance ?? 0}). ${currentQ.explanation || ""}`
+                    : qType === "REORDER"
+                    ? `Thứ tự đúng là: ${(currentQ.correctOrder || currentQ.options || []).join(" ➔ ")}. ${currentQ.explanation || ""}`
+                    : `Đáp án đúng là: ${
+                        currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                          ? currentQ.correctAnswers.join(", ")
+                          : currentQ.correctAnswer
+                      }. ${currentQ.explanation || ""}`}
+                </p>
+              </div>
+            </div>
+
+            {gameState ? (
+              isHost ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-slate-50 text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
+                >
+                  <span>Bảng xếp hạng</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-black/10 border border-black/20 text-xs font-black text-black shrink-0">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping" />
+                  <span>Bảng điểm sau {timeRemaining}s...</span>
+                </div>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={handleNext}
+                className="flex items-center gap-2 px-6 py-3 rounded-full bg-white text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
+              >
+                {currentIndex + 1 >= totalQuestions ? "Xem kết quả" : "Câu tiếp theo"}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+        </div>
+
+        {/* --- RIGHT COLUMN: CÂU HỎI & MEDIA (lg:col-span-7, order-1 lg:order-2) --- */}
+        <div className="w-full lg:col-span-7 flex flex-col gap-3 order-1 lg:order-2">
+          <div className="w-full h-full bg-white rounded-3xl p-5 sm:p-7 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col justify-between gap-4 text-center">
+            {/* Top Badges */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
+                {currentQ.category || "Tổng hợp"}
+              </span>
+
+              <span
                 className={cn(
-                  "p-4 rounded-2xl border-2 border-black flex items-center justify-between gap-3 shadow-[2px_3px_0px_#000] transition-all",
-                  isAnswered
-                    ? isCorrect
-                      ? "bg-[#C7F284]"
-                      : "bg-[#FF8E8E]"
-                    : "bg-white"
+                  "text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border border-black",
+                  qType === "MULTIPLE"
+                    ? "bg-[#70B4FF] text-black"
+                    : qType === "REORDER"
+                    ? "bg-[#FFB74D] text-black"
+                    : qType === "RANGE"
+                    ? "bg-[#E0BBE4] text-black"
+                    : qType === "TYPE_ANSWER"
+                    ? "bg-[#FFC069] text-black"
+                    : "bg-slate-100 text-slate-700"
                 )}
               >
-                <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-xl bg-black text-white font-black text-sm flex items-center justify-center shrink-0">
-                    {idx + 1}
-                  </span>
-                  <span className="font-black text-sm text-slate-900 leading-snug">{item}</span>
-                </div>
+                {qType === "MULTIPLE"
+                  ? "Chọn nhiều đáp án"
+                  : qType === "REORDER"
+                  ? "Sắp xếp thứ tự"
+                  : qType === "RANGE"
+                  ? "Range số / Slider"
+                  : qType === "TYPE_ANSWER"
+                  ? "Gõ câu trả lời"
+                  : "Chọn 1 đáp án"}
+              </span>
 
-                {!isAnswered && (
-                  <div className="flex items-center gap-1.5 shrink-0">
+              {/* Points badge: For SINGLE choice, points tick down as time ticks down! */}
+              <div className="flex flex-col items-end">
+                <span className="text-xs font-black text-black bg-[#C7F284] px-2.5 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000] font-mono transition-all">
+                  +{qType === "SINGLE"
+                    ? Math.round((currentQ.points || 1000) * (0.5 + 0.5 * Math.max(0, Math.min(1, timeRemaining / Math.max(totalQTime, 1)))))
+                    : (currentQ.points || 1000)} đ
+                </span>
+                {qType === "SINGLE" && (
+                  <span className="text-[9px] font-bold text-slate-500 mt-0.5 hidden sm:inline">
+                    (Điểm tụt theo thời gian)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Media 1: Image with Blur / Pixel Progressive Reveal (Mở rộng kích thước to hơn) */}
+            {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
+              <div className="relative w-full max-h-80 sm:max-h-96 md:max-h-[380px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={currentQ.imageUrl}
+                  alt="Question Illustration"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== FALLBACK_IMAGE_URL) {
+                      target.src = FALLBACK_IMAGE_URL;
+                    }
+                  }}
+                  className={cn("max-h-80 sm:max-h-96 md:max-h-[380px] w-full object-contain transition-all duration-700 ease-out")}
+                  style={{
+                    filter:
+                      imageEffect === "BLUR"
+                        ? `blur(${dynamicBlurPx}px)`
+                        : imageEffect === "PIXEL"
+                        ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
+                        : undefined,
+                  }}
+                />
+
+                {/* Hint & Manual Unveil Button for blur/pixel effects */}
+                {imageEffect !== "NONE" && !isAnswered && (
+                  <div className="absolute top-2 right-2 flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={idx === 0}
-                      onClick={() => handleMoveReorder(idx, "UP")}
-                      className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-[#FFB74D] border-2 border-black font-black text-sm flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
-                      title="Lên trên"
+                      onClick={() => setManualUnveilImage(!manualUnveilImage)}
+                      className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
                     >
-                      ▲
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === reorderItems.length - 1}
-                      onClick={() => handleMoveReorder(idx, "DOWN")}
-                      className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-[#FFB74D] border-2 border-black font-black text-sm flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
-                      title="Xuống dưới"
-                    >
-                      ▼
+                      <Eye className="w-3 h-3" />
+                      {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
                     </button>
                   </div>
                 )}
-              </div>
-            ))}
-          </div>
-
-          {!isAnswered && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={handleConfirmReorder}
-                className="px-8 py-3.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all flex items-center gap-2"
-              >
-                <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự đã sắp xếp
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 4. RANGE VIEW (Thanh Trượt / Range Số Chuẩn Quiz.com) */}
-      {qType === "RANGE" && (
-        <div className="w-full bg-white rounded-3xl p-6 sm:p-8 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-6">
-          <div className="flex flex-col items-center gap-2">
-            <span className="text-xs font-black text-slate-500 uppercase">
-              Con số bạn đang chọn:
-            </span>
-            <div className="px-8 py-3 rounded-2xl bg-[#E0BBE4] border-[2.5px] border-black shadow-[3px_4px_0px_#000] text-4xl sm:text-5xl font-black text-slate-900 font-mono tracking-wider">
-              {sliderValue}
-            </div>
-          </div>
-
-          {/* Stepper Buttons (-10, -1, +1, +10) */}
-          {!isAnswered && (
-            <div className="flex items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleAdjustRange(-10)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000]"
-              >
-                -10
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustRange(-1)}
-                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000] flex items-center justify-center"
-              >
-                <Minus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustRange(1)}
-                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000] flex items-center justify-center"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustRange(10)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_2px_0px_#000]"
-              >
-                +10
-              </button>
-            </div>
-          )}
-
-          {/* Range Slider */}
-          <div className="flex flex-col gap-2">
-            <input
-              type="range"
-              disabled={isAnswered}
-              min={currentQ.rangeMin ?? 0}
-              max={currentQ.rangeMax ?? 100}
-              value={sliderValue}
-              onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
-              className="w-full h-3 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-black border border-black"
-            />
-            <div className="flex justify-between text-xs font-black text-slate-500">
-              <span>Min: {currentQ.rangeMin ?? 0}</span>
-              <span>Max: {currentQ.rangeMax ?? 100}</span>
-            </div>
-          </div>
-
-          {!isAnswered && (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={handleConfirmRange}
-                className="px-8 py-3.5 rounded-full bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all flex items-center gap-2"
-              >
-                <Sliders className="w-4 h-4" /> Xác nhận con số {sliderValue}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 5. TYPE ANSWER */}
-      {qType === "TYPE_ANSWER" && (
-        <div className="w-full bg-white rounded-3xl p-6 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-3">
-          <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <input
-                type="text"
-                disabled={isAnswered}
-                value={typedAnswer}
-                onChange={(e) => setTypedAnswer(e.target.value)}
-                autoFocus
-                placeholder="Gõ câu trả lời của bạn..."
-                className="w-full px-5 py-3.5 rounded-2xl bg-[#FFFDF9] border-2 border-black text-black font-black text-base focus:outline-none shadow-inner"
-              />
-            </div>
-            {!isAnswered && (
-              <button
-                type="submit"
-                disabled={!typedAnswer.trim()}
-                className="px-7 py-3.5 rounded-2xl bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-sm border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                <Send className="w-4 h-4" /> Gửi câu trả lời
-              </button>
-            )}
-          </form>
-
-          {isAnswered && (
-            <div className="text-xs font-bold text-slate-700 text-left pt-1">
-              Câu trả lời của bạn: <span className="font-black text-black underline">{typedAnswer}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Post-Answer Feedback Banner */}
-      {isAnswered && (
-        <div
-          className={cn(
-            "p-5 rounded-2xl border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-4 animate-scaleUp",
-            isCorrect ? "bg-[#C7F284] text-black" : "bg-[#FF8E8E] text-black"
-          )}
-        >
-          <div className="flex items-start gap-3">
-            {isCorrect ? (
-              <CheckCircle2 className="w-6 h-6 text-black shrink-0 mt-0.5" />
-            ) : (
-              <XCircle className="w-6 h-6 text-black shrink-0 mt-0.5" />
-            )}
-            <div>
-              <div className="text-sm font-black flex items-center gap-2">
-                <span>{isCorrect ? "CHÍNH XÁC!" : "CHƯA CHÍNH XÁC!"}</span>
-                {isCorrect && (
-                  <span className="text-xs bg-white text-black px-2 py-0.5 rounded-full border border-black font-black">
-                    +{earnedPoints} điểm
+                {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
+                  <span className="absolute bottom-2 left-2 bg-black/75 text-white text-[10px] font-mono px-2 py-0.5 rounded">
+                    Ảnh mở rõ dần ({Math.round(timeRemaining)}s)
                   </span>
                 )}
               </div>
-              <p className="text-xs font-semibold text-slate-800 mt-1 leading-relaxed">
-                {isCorrect
-                  ? currentQ.explanation || "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
-                  : qType === "RANGE"
-                  ? `Đáp án đúng là ${currentQ.rangeCorrect ?? currentQ.correctAnswer} (Chấp nhận sai số ±${currentQ.rangeTolerance ?? 0}). ${currentQ.explanation || ""}`
-                  : qType === "REORDER"
-                  ? `Thứ tự đúng là: ${(currentQ.correctOrder || currentQ.options || []).join(" ➔ ")}. ${currentQ.explanation || ""}`
-                  : `Đáp án đúng là: ${
-                      currentQ.correctAnswers && currentQ.correctAnswers.length > 0
-                        ? currentQ.correctAnswers.join(", ")
-                        : currentQ.correctAnswer
-                    }. ${currentQ.explanation || ""}`}
-              </p>
-            </div>
-          </div>
+            )}
 
-          <button
-            onClick={handleNext}
-            className="flex items-center gap-2 px-6 py-3 rounded-full bg-white text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
-          >
-            {currentIndex + 1 >= totalQuestions ? "Xem kết quả" : "Câu tiếp theo"}
-            <ArrowRight className="w-4 h-4" />
-          </button>
+            {/* Media 2: YouTube Video Player (To hơn & ẩn triệt để 100% controls/title/watermark) */}
+            {youtubeEmbed && (
+              <div className="flex flex-col gap-1 w-full mx-auto">
+                <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
+                  {/* Shift & scale iframe by 135% centered to crop out all YouTube controls, titles, icons and logos */}
+                  <iframe
+                    ref={youtubeIframeRef}
+                    src={youtubeEmbed}
+                    title="YouTube Video"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
+                  />
+                  {/* Top masking bar */}
+                  <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black via-black/90 to-transparent z-15 pointer-events-none flex items-center px-4">
+                    <span className="text-[10px] font-black tracking-widest uppercase text-white/90 flex items-center gap-1.5 drop-shadow">
+                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
+                      Clip âm thanh / Video câu hỏi
+                    </span>
+                  </div>
+                  {/* Bottom masking bar */}
+                  <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
+                  {/* Full transparent blocker prevents hover controls or clicks */}
+                  <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
+                  {/* Volume toggle button */}
+                  <button
+                    type="button"
+                    onClick={toggleVideoMute}
+                    className="absolute top-2.5 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
+                  >
+                    {isMuted ? (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                        <span>Bật tiếng</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
+                        <span>Đang phát</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Question Text Prompt */}
+            <h2 className="text-lg sm:text-xl md:text-2xl font-black text-slate-900 leading-snug py-2">
+              {currentQ.prompt}
+            </h2>
+
+            {/* Answer Reveal Hint */}
+            {showAnswerReveal && (
+              <div className="w-full bg-[#C7F284] text-black p-3 rounded-2xl border-2 border-black shadow-[2px_2px_0px_#000] text-xs font-black flex items-center justify-center gap-2 animate-scaleUp">
+                <span>📢 Đáp án đúng đang được đánh dấu bên trái!</span>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
+
+      {/* --- 3. BOTTOM CONTESTANT TRAY: Minimalist Real-time Avatar & Name Bar --- */}
+      {(() => {
+        const allPlayerList = players && players.length > 0
+          ? players
+          : [{ id: currentPlayerId || "me", name: playerName, avatar: user?.avatar || "⚡", score: score }];
+
+        // Only show contestants when they have already selected/submitted during QUESTION phase.
+        // During ANSWER_REVEAL, show all so wrong ones can be dimmed and right ones get the checkmark badge.
+        const displayContestants = showAnswerReveal
+          ? allPlayerList
+          : allPlayerList.filter((p) => {
+              const isMe = p.id === currentPlayerId || p.name === playerName;
+              const pAns = gameState?.answers?.[p.id] || gameState?.answers?.[p.name];
+              return Boolean(pAns) || (!gameState && isAnswered && isMe);
+            });
+
+        return (
+          <div className="w-full min-h-[90px] bg-white rounded-2xl border-2 border-black shadow-[3px_3px_0px_#000] p-3 flex items-center justify-center overflow-x-auto select-none">
+            {displayContestants.length === 0 ? (
+              <div className="flex items-center gap-2.5 text-xs font-bold text-slate-400 py-2 animate-pulse">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping inline-block" />
+                <span>Đang chờ các thí sinh chọn đáp án...</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-5 sm:gap-7 flex-wrap">
+                {displayContestants.map((p) => {
+                  const isMe = p.id === currentPlayerId || p.name === playerName;
+                  const pAns = gameState?.answers?.[p.id] || gameState?.answers?.[p.name];
+                  const isCorrectAnswer = gameState
+                    ? Boolean(pAns?.isCorrect)
+                    : Boolean(isCorrect);
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={cn(
+                        "flex flex-col items-center gap-1 transition-all duration-500 animate-popIn",
+                        showAnswerReveal && (
+                          isCorrectAnswer
+                            ? "scale-105"
+                            : "opacity-35 grayscale brightness-50 scale-90"
+                        )
+                      )}
+                    >
+                      {/* Avatar with Status Badge */}
+                      <div className="relative">
+                        <div
+                          className={cn(
+                            "rounded-full p-0.5 transition-all duration-300",
+                            showAnswerReveal && isCorrectAnswer && "ring-3 ring-emerald-500 shadow-[0_0_14px_rgba(16,185,129,0.5)]"
+                          )}
+                        >
+                          <AvatarDisplay avatar={p.avatar} size="md" />
+                        </div>
+
+                        {/* Badges on Avatar corner */}
+                        {showAnswerReveal ? (
+                          isCorrectAnswer ? (
+                            <span className="absolute -top-1 -right-1 w-5 h-5 bg-emerald-500 text-white rounded-full flex items-center justify-center text-xs font-black border-2 border-white shadow-md animate-bounce">
+                              ✓
+                            </span>
+                          ) : (
+                            <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-500 text-white rounded-full flex items-center justify-center text-[10px] font-black border-2 border-white shadow-sm">
+                              ✕
+                            </span>
+                          )
+                        ) : (
+                          /* While answering: subtle green check badge indicating player locked in answer */
+                          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-emerald-600 text-white rounded-full flex items-center justify-center text-[10px] font-black border border-white shadow-sm animate-popIn">
+                            ✓
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Contestant Name */}
+                      <span
+                        className={cn(
+                          "text-xs font-black truncate max-w-[80px] sm:max-w-[100px] text-center",
+                          showAnswerReveal && !isCorrectAnswer ? "text-slate-400" : "text-slate-900"
+                        )}
+                      >
+                        {p.name} {isMe && "(Bạn)"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

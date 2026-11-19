@@ -20,6 +20,7 @@ export async function GET(request: Request) {
         const row = res.rows[0];
         return NextResponse.json({
           success: true,
+          serverTime: Date.now(),
           data: {
             id: row.id,
             code: row.code,
@@ -32,6 +33,11 @@ export async function GET(request: Request) {
             isPublic: row.is_public,
             status: row.status,
             players: typeof row.players === "string" ? JSON.parse(row.players) : row.players,
+            gameState: row.game_state
+              ? typeof row.game_state === "string"
+                ? JSON.parse(row.game_state)
+                : row.game_state
+              : { phase: "WAITING", questionIndex: 0 },
             questions:
               typeof row.questions === "string" ? JSON.parse(row.questions) : row.questions,
             cnvData: row.cnv_data
@@ -49,6 +55,7 @@ export async function GET(request: Request) {
       if (defRoom) {
         return NextResponse.json({
           success: true,
+          serverTime: Date.now(),
           data: {
             id: defRoom.id,
             code: defRoom.code,
@@ -140,8 +147,8 @@ export async function POST(request: Request) {
     ];
 
     await query(
-      `INSERT INTO live_rooms (id, code, quiz_id, host_id, host_name, title, topic, format, is_public, status, players, questions, cnv_data)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      `INSERT INTO live_rooms (id, code, quiz_id, host_id, host_name, title, topic, format, is_public, status, players, game_state, questions, cnv_data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         roomId,
         code,
@@ -154,6 +161,7 @@ export async function POST(request: Request) {
         isPublic,
         "WAITING", // Lobby mode!
         JSON.stringify(initialPlayers),
+        JSON.stringify({ phase: "WAITING", questionIndex: 0, answers: {} }),
         JSON.stringify(questions),
         cnvData ? JSON.stringify(cnvData) : null,
       ]
@@ -204,6 +212,311 @@ export async function PUT(request: Request) {
 
     const room = roomRes.rows[0];
     let players = typeof room.players === "string" ? JSON.parse(room.players) : room.players;
+    let gameState = room.game_state
+      ? typeof room.game_state === "string"
+        ? JSON.parse(room.game_state)
+        : room.game_state
+      : { phase: "WAITING", questionIndex: 0, answers: {} };
+    const questions = typeof room.questions === "string" ? JSON.parse(room.questions) : room.questions;
+
+    // 1. HOST STARTS GAME (Synchronized Countdown for all players)
+    if (action === "START_GAME" || action === "STARTING") {
+      const initialGameState = {
+        phase: "COUNTDOWN",
+        phaseStartTime: Date.now(),
+        phaseDuration: 3,
+        questionIndex: 0,
+        answers: {},
+        isPaused: false,
+      };
+      // Reset player scores at beginning of match
+      players = players.map((p: any) => ({
+        ...p,
+        score: 0,
+        correctCount: 0,
+        lastRoundPoints: 0,
+      }));
+      await query(
+        "UPDATE live_rooms SET status = 'STARTING', game_state = $1, players = $2 WHERE id = $3",
+        [JSON.stringify(initialGameState), JSON.stringify(players), roomId]
+      );
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "START_GAME",
+        status: "STARTING",
+        gameState: initialGameState,
+        players,
+      });
+    }
+
+    // 1.1 PAUSE GAME (Host only)
+    if (action === "PAUSE_GAME") {
+      if (!gameState.isPaused) {
+        const elapsed = Math.floor((Date.now() - (gameState.phaseStartTime || Date.now())) / 1000);
+        const remaining = Math.max(0, (gameState.phaseDuration || 20) - elapsed);
+        gameState.isPaused = true;
+        gameState.pausedRemaining = remaining;
+        await query("UPDATE live_rooms SET game_state = $1 WHERE id = $2", [
+          JSON.stringify(gameState),
+          roomId,
+        ]);
+      }
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "PAUSE_GAME",
+        gameState,
+        players,
+      });
+    }
+
+    // 1.2 RESUME GAME (Host only)
+    if (action === "RESUME_GAME") {
+      if (gameState.isPaused) {
+        const remaining = gameState.pausedRemaining ?? gameState.phaseDuration ?? 20;
+        gameState.isPaused = false;
+        gameState.phaseStartTime = Date.now();
+        gameState.phaseDuration = Math.max(1, remaining);
+        delete gameState.pausedRemaining;
+        await query("UPDATE live_rooms SET game_state = $1 WHERE id = $2", [
+          JSON.stringify(gameState),
+          roomId,
+        ]);
+      }
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "RESUME_GAME",
+        gameState,
+        players,
+      });
+    }
+
+    // 1.3 SKIP / FAST FORWARD CURRENT QUESTION (Host only)
+    if (action === "SKIP_QUESTION") {
+      const currentPhase = gameState.phase;
+      const currentQIdx = gameState.questionIndex || 0;
+      const totalQ = Array.isArray(questions) ? questions.length : 10;
+      let nextGameState = { ...gameState, isPaused: false };
+      delete nextGameState.pausedRemaining;
+
+      if (currentPhase === "QUESTION") {
+        // Skip question to answer reveal
+        nextGameState = {
+          ...nextGameState,
+          phase: "ANSWER_REVEAL",
+          phaseStartTime: Date.now(),
+          phaseDuration: 5,
+        };
+      } else if (currentPhase === "ANSWER_REVEAL") {
+        // Skip answer reveal to round leaderboard
+        nextGameState = {
+          ...nextGameState,
+          phase: "ROUND_LEADERBOARD",
+          phaseStartTime: Date.now(),
+          phaseDuration: 7,
+        };
+      } else if (currentPhase === "ROUND_LEADERBOARD" || currentPhase === "COUNTDOWN") {
+        if (currentQIdx + 1 >= totalQ) {
+          nextGameState = {
+            ...nextGameState,
+            phase: "FINISHED",
+            phaseStartTime: Date.now(),
+            phaseDuration: 0,
+          };
+          await query(
+            "UPDATE live_rooms SET status = 'FINISHED', game_state = $1 WHERE id = $2",
+            [JSON.stringify(nextGameState), roomId]
+          );
+          return NextResponse.json({
+            success: true,
+            serverTime: Date.now(),
+            action: "SKIP_QUESTION",
+            status: "FINISHED",
+            gameState: nextGameState,
+            players,
+          });
+        } else {
+          const nextQIdx = currentQIdx + 1;
+          const nextLimit = questions[nextQIdx]?.timeLimit || 20;
+          nextGameState = {
+            phase: "QUESTION",
+            phaseStartTime: Date.now(),
+            phaseDuration: nextLimit,
+            questionIndex: nextQIdx,
+            answers: {},
+            isPaused: false,
+          };
+          players = players.map((p: any) => ({
+            ...p,
+            lastRoundPoints: 0,
+          }));
+        }
+      }
+
+      await query("UPDATE live_rooms SET game_state = $1, players = $2, status = 'PLAYING' WHERE id = $3", [
+        JSON.stringify(nextGameState),
+        JSON.stringify(players),
+        roomId,
+      ]);
+
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "SKIP_QUESTION",
+        status: "PLAYING",
+        gameState: nextGameState,
+        players,
+      });
+    }
+
+    // 2. ADVANCE TO NEXT PHASE (QUESTION -> ANSWER REVEAL -> ROUND LEADERBOARD -> NEXT QUESTION)
+    if (action === "NEXT_PHASE" || action === "START") {
+      const currentPhase = gameState.phase;
+      const currentQIdx = gameState.questionIndex || 0;
+      const totalQ = Array.isArray(questions) ? questions.length : 10;
+      const currentQTime = questions[currentQIdx]?.timeLimit || 20;
+
+      // Anti-skip guard: prevent duplicate network calls within 1.2s from skipping through phases
+      const phaseElapsed = Date.now() - (gameState.phaseStartTime || 0);
+      if (action !== "START" && phaseElapsed < 1200) {
+        return NextResponse.json({
+          success: true,
+          serverTime: Date.now(),
+          action: "NEXT_PHASE_IGNORED_TOO_FAST",
+          gameState,
+          players,
+        });
+      }
+
+      let nextGameState = { ...gameState, isPaused: false };
+      delete nextGameState.pausedRemaining;
+
+      if (currentPhase === "COUNTDOWN" || action === "START") {
+        // Move to Question 0
+        nextGameState = {
+          phase: "QUESTION",
+          phaseStartTime: Date.now(),
+          phaseDuration: currentQTime,
+          questionIndex: 0,
+          answers: {},
+          isPaused: false,
+        };
+      } else if (currentPhase === "QUESTION") {
+        // Step 1: Move to Answer Reveal (5s) where correct answer & right/wrong contestants are shown!
+        nextGameState = {
+          ...gameState,
+          phase: "ANSWER_REVEAL",
+          phaseStartTime: Date.now(),
+          phaseDuration: 5,
+          isPaused: false,
+        };
+      } else if (currentPhase === "ANSWER_REVEAL") {
+        // Step 2: Move to Round Leaderboard (7s) where ranking pills & delta points are shown!
+        nextGameState = {
+          ...gameState,
+          phase: "ROUND_LEADERBOARD",
+          phaseStartTime: Date.now(),
+          phaseDuration: 7,
+          isPaused: false,
+        };
+      } else if (currentPhase === "ROUND_LEADERBOARD") {
+        if (currentQIdx + 1 >= totalQ) {
+          // All questions finished -> Show final championship
+          nextGameState = {
+            ...gameState,
+            phase: "FINISHED",
+            phaseStartTime: Date.now(),
+            phaseDuration: 0,
+            isPaused: false,
+          };
+          await query(
+            "UPDATE live_rooms SET status = 'FINISHED', game_state = $1 WHERE id = $2",
+            [JSON.stringify(nextGameState), roomId]
+          );
+          return NextResponse.json({
+            success: true,
+            serverTime: Date.now(),
+            action: "NEXT_PHASE",
+            status: "FINISHED",
+            gameState: nextGameState,
+            players,
+          });
+        } else {
+          // Step 3: Advance to next question together!
+          const nextQIdx = currentQIdx + 1;
+          const nextLimit = questions[nextQIdx]?.timeLimit || 20;
+          nextGameState = {
+            phase: "QUESTION",
+            phaseStartTime: Date.now(),
+            phaseDuration: nextLimit,
+            questionIndex: nextQIdx,
+            answers: {},
+            isPaused: false,
+          };
+          players = players.map((p: any) => ({
+            ...p,
+            lastRoundPoints: 0,
+          }));
+        }
+      }
+
+      await query(
+        "UPDATE live_rooms SET game_state = $1, players = $2, status = 'PLAYING' WHERE id = $3",
+        [JSON.stringify(nextGameState), JSON.stringify(players), roomId]
+      );
+
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "NEXT_PHASE",
+        status: "PLAYING",
+        gameState: nextGameState,
+        players,
+      });
+    }
+
+    // 3. SUBMIT PLAYER ANSWER (Real-time scoring & sync)
+    if (action === "SUBMIT_ANSWER") {
+      const { playerId, playerName, answer, isCorrect, points = 0, timeTaken = 0 } = body;
+      if (!gameState.answers) gameState.answers = {};
+
+      const key = playerId || playerName || "unknown";
+      if (!gameState.answers[key]) {
+        gameState.answers[key] = {
+          answer,
+          isCorrect,
+          points,
+          timeTaken,
+          submittedAt: Date.now(),
+        };
+
+        const pIdx = players.findIndex((p: any) => p.id === playerId || (playerName && p.name === playerName));
+        if (pIdx !== -1) {
+          if (isCorrect && points > 0) {
+            players[pIdx].score = (players[pIdx].score || 0) + points;
+            players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+            players[pIdx].lastRoundPoints = points;
+          } else {
+            players[pIdx].lastRoundPoints = 0;
+          }
+        }
+
+        await query(
+          "UPDATE live_rooms SET game_state = $1, players = $2 WHERE id = $3",
+          [JSON.stringify(gameState), JSON.stringify(players), roomId]
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "SUBMIT_ANSWER",
+        gameState,
+        players,
+      });
+    }
 
     if (action === "JOIN") {
       // Player joins lobby
@@ -260,10 +573,55 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: true, action: "ADD_BOT", players });
     }
 
-    if (action === "START") {
-      // Only host or authorized can start the game!
-      await query("UPDATE live_rooms SET status = 'PLAYING' WHERE id = $1", [roomId]);
-      return NextResponse.json({ success: true, action: "START", status: "PLAYING" });
+
+    if (action === "UPDATE_PLAYER") {
+      const { playerId, name, avatar } = body;
+      if (playerId) {
+        const pIdx = players.findIndex((p: any) => p.id === playerId);
+        if (pIdx !== -1) {
+          if (name && typeof name === "string") players[pIdx].name = name.trim();
+          if (avatar && typeof avatar === "string") players[pIdx].avatar = avatar;
+          await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
+            JSON.stringify(players),
+            roomId,
+          ]);
+        }
+      }
+      return NextResponse.json({ success: true, action: "UPDATE_PLAYER", players });
+    }
+
+    if (action === "LEAVE") {
+      const { playerId } = body;
+      if (playerId) {
+        players = players.filter((p: any) => p.id !== playerId);
+        await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
+          JSON.stringify(players),
+          roomId,
+        ]);
+      }
+      return NextResponse.json({ success: true, action: "LEAVE", players });
+    }
+
+    if (action === "CLOSE_ROOM") {
+      await query("UPDATE live_rooms SET status = 'FINISHED' WHERE id = $1", [roomId]);
+      return NextResponse.json({ success: true, action: "CLOSE_ROOM", status: "FINISHED" });
+    }
+
+    if (action === "UPDATE_SCORE") {
+      const { playerId, score, accuracy, highestStreak } = body;
+      if (playerId) {
+        const pIdx = players.findIndex((p: any) => p.id === playerId);
+        if (pIdx !== -1) {
+          players[pIdx].score = score ?? players[pIdx].score;
+          if (accuracy !== undefined) players[pIdx].accuracy = accuracy;
+          if (highestStreak !== undefined) players[pIdx].highestStreak = highestStreak;
+          await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
+            JSON.stringify(players),
+            roomId,
+          ]);
+        }
+      }
+      return NextResponse.json({ success: true, action: "UPDATE_SCORE", players });
     }
 
     return NextResponse.json({ success: false, message: "Hành động không hợp lệ!" }, { status: 400 });

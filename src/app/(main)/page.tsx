@@ -14,18 +14,30 @@ export default function HomePage() {
   const [pinCode, setPinCode] = useState("");
   const [showAIModal, setShowAIModal] = useState(false);
 
-  const handleJoinPin = (e: React.FormEvent) => {
+  const handleJoinPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pinCode.trim()) return;
+    const pin = pinCode.trim();
+    if (!pin) return;
 
     sound.playClick();
-    const found = getRoomByCode(pinCode.trim());
+
+    try {
+      const res = await fetch(`/api/rooms?code=${pin}`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        sound.playCorrect();
+        router.push(`/room/${data.data.id}`);
+        return;
+      }
+    } catch {}
+
+    const found = getRoomByCode(pin);
     if (found) {
       sound.playCorrect();
       router.push(`/room/${found.id}`);
     } else {
       sound.playWrong();
-      alert("Mã PIN không đúng!");
+      alert("Mã PIN không tồn tại hoặc phòng đã kết thúc!");
     }
   };
 

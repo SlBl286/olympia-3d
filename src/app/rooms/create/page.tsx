@@ -18,6 +18,7 @@ import { DEFAULT_CNV, DEFAULT_QUESTIONS } from "@/data/defaultQuestions";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
 import { sound } from "@/lib/sound";
 import { getYouTubeEmbedUrl, isValidImageUrl } from "@/lib/media";
+import { FALLBACK_IMAGE_URL } from "@/lib/unsplash";
 import {
   Plus,
   Flame,
@@ -1367,6 +1368,12 @@ export default function CreateRoomPage() {
                       <img
                         src={cnvData.imageUrl}
                         alt="Bức tranh chướng ngại vật"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (target.src !== FALLBACK_IMAGE_URL) {
+                            target.src = FALLBACK_IMAGE_URL;
+                          }
+                        }}
                         className="absolute inset-0 w-full h-full object-cover transition-all duration-700"
                       />
                     )}
@@ -1787,6 +1794,12 @@ export default function CreateRoomPage() {
                         <img
                           src={activeQuestion.imageUrl}
                           alt="Xem trước ảnh"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (target.src !== FALLBACK_IMAGE_URL) {
+                              target.src = FALLBACK_IMAGE_URL;
+                            }
+                          }}
                           className={cn(
                             "w-full h-full object-cover",
                             activeQuestion.imageEffect === "BLUR" && "blur-sm"

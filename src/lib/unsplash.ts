@@ -1,7 +1,10 @@
 /**
- * Curated high-resolution Unsplash images organized by category and themes
- * Ensures every non-video question has a beautiful, relevant image.
+ * Curated high-resolution Unsplash images organized by category and themes.
+ * All URLs are verified and active (HTTP 200).
  */
+
+export const FALLBACK_IMAGE_URL =
+  "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=800&auto=format&fit=crop&q=80";
 
 const CATEGORY_IMAGES: Record<string, string[]> = {
   "Lịch sử": [
@@ -10,10 +13,11 @@ const CATEGORY_IMAGES: Record<string, string[]> = {
     "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=800&auto=format&fit=crop&q=80", // Castle / History
     "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=800&auto=format&fit=crop&q=80", // Ancient sculpture
     "https://images.unsplash.com/photo-1599707367072-cd6ada2bc375?w=800&auto=format&fit=crop&q=80", // Museum artifact
-    "https://images.unsplash.com/photo-1555443805-658637491dd4?w=800&auto=format&fit=crop&q=80", // Old temple
+    "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=800&auto=format&fit=crop&q=80", // Historic landscape
+    "https://images.unsplash.com/photo-1590767950092-42b8362368da?w=800&auto=format&fit=crop&q=80", // Heritage architecture
   ],
   "Phim ảnh": [
-    "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=800&auto=format&fit=crop&q=80", // Cinema cinema seats
+    "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=800&auto=format&fit=crop&q=80", // Cinema seats
     "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=800&auto=format&fit=crop&q=80", // Cinema auditorium
     "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80", // Film camera & clapper
     "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=800&auto=format&fit=crop&q=80", // Film projector
@@ -34,23 +38,24 @@ const CATEGORY_IMAGES: Record<string, string[]> = {
     "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=800&auto=format&fit=crop&q=80", // Engineering
   ],
   "Địa lý": [
-    "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80", // Vietnam landscape / Halong
-    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop&q=80", // Grand canyon / River
-    "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&auto=format&fit=crop&q=80", // Mountains peaks
-    "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=800&auto=format&fit=crop&q=80", // Paris Eiffel / City
+    "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80", // Halong bay Vietnam
+    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop&q=80", // Grand canyon river
+    "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&auto=format&fit=crop&q=80", // Mountain peaks
+    "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=800&auto=format&fit=crop&q=80", // Paris Eiffel
     "https://images.unsplash.com/photo-1488646953014-85cb44e25828?w=800&auto=format&fit=crop&q=80", // Globe & Travel
   ],
   "Thể thao": [
-    "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=800&auto=format&fit=crop&q=80", // Football stadium
-    "https://images.unsplash.com/photo-1517649763962-0c623266ddc0?w=800&auto=format&fit=crop&q=80", // Athletics / Sports
-    "https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=800&auto=format&fit=crop&q=80", // Soccer ball
+    "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=800&auto=format&fit=crop&q=80", // Athletics race track
+    "https://images.unsplash.com/photo-1579952363873-27f3bade9f55?w=800&auto=format&fit=crop&q=80", // Soccer football
+    "https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=800&auto=format&fit=crop&q=80", // Soccer ball in goal
     "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=800&auto=format&fit=crop&q=80", // Fitness athlete
-    "https://images.unsplash.com/photo-1519766304817-4f37bda74a29?w=800&auto=format&fit=crop&q=80", // Swimming pool
+    "https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=800&auto=format&fit=crop&q=80", // Training workout
   ],
   "Âm nhạc": [
     "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80", // Microphone music
     "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=800&auto=format&fit=crop&q=80", // Concert crowd & lights
-    "https://images.unsplash.com/photo-1520523839898-50712825e3a7?w=800&auto=format&fit=crop&q=80", // Piano keys
+    "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=800&auto=format&fit=crop&q=80", // Concert stage
+    "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=800&auto=format&fit=crop&q=80", // Audio equipment
     "https://images.unsplash.com/photo-1510915361894-db8b60106cb1?w=800&auto=format&fit=crop&q=80", // Acoustic guitar
   ],
   "Đời sống": [
@@ -67,7 +72,7 @@ const DEFAULT_POOL = [
   "https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&auto=format&fit=crop&q=80",
   "https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop&q=80",
   "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=800&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=800&auto=format&fit=crop&q=80",
 ];
 
 /**

@@ -6,6 +6,7 @@
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
+  private isPaused: boolean = false;
   private volume: number = 0.7;
   private bgmOscillators: OscillatorNode[] = [];
   private bgmGain: GainNode | null = null;
@@ -19,10 +20,28 @@ class SoundEngine {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === "suspended") {
+    if (this.ctx && this.ctx.state === "suspended" && !this.isPaused) {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  public pauseAll() {
+    this.isPaused = true;
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  public resumeAll() {
+    this.isPaused = false;
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  public getIsPaused() {
+    return this.isPaused;
   }
 
   public setMuted(muted: boolean) {
@@ -51,7 +70,7 @@ class SoundEngine {
    * Play button click / UI interaction
    */
   public playClick() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -80,7 +99,7 @@ class SoundEngine {
    * Countdown tick
    */
   public playTick(isUrgent = false) {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -109,7 +128,7 @@ class SoundEngine {
    * Correct Answer Chime
    */
   public playCorrect() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -142,7 +161,7 @@ class SoundEngine {
    * Wrong Answer Buzzer
    */
   public playWrong() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -177,7 +196,7 @@ class SoundEngine {
    * Contestant Buzzer Press (Chuông Giành Quyền Trả Lời)
    */
   public playBuzzer() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -206,7 +225,7 @@ class SoundEngine {
    * Stage Transition Whoosh / Swish
    */
   public playTransition() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -237,7 +256,7 @@ class SoundEngine {
    * Victory Fanfare (Vinh quang đỉnh Olympia)
    */
   public playVictory() {
-    if (this.isMuted) return;
+    if (this.isMuted || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 
@@ -292,7 +311,7 @@ class SoundEngine {
   }
 
   public startBGM() {
-    if (this.isBgmPlaying) return;
+    if (this.isBgmPlaying || this.isPaused) return;
     const ctx = this.initCtx();
     if (!ctx) return;
 

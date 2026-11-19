@@ -20,19 +20,32 @@ export const Navbar: React.FC = () => {
   const [showAIModal, setShowAIModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
 
-  const handleJoinPin = (e: React.FormEvent) => {
+  const handleJoinPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!navPin.trim()) return;
+    const pin = navPin.trim();
+    if (!pin) return;
 
     sound.playClick();
-    const found = getRoomByCode(navPin.trim());
+
+    try {
+      const res = await fetch(`/api/rooms?code=${pin}`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        sound.playCorrect();
+        router.push(`/room/${data.data.id}`);
+        setNavPin("");
+        return;
+      }
+    } catch {}
+
+    const found = getRoomByCode(pin);
     if (found) {
       sound.playCorrect();
       router.push(`/room/${found.id}`);
       setNavPin("");
     } else {
       sound.playWrong();
-      alert("Mã PIN không tồn tại!");
+      alert("Mã PIN không tồn tại hoặc phòng đã kết thúc!");
     }
   };
 

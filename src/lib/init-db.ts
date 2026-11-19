@@ -68,6 +68,7 @@ async function init() {
       is_public BOOLEAN DEFAULT TRUE,
       status VARCHAR(20) DEFAULT 'WAITING',
       players JSONB DEFAULT '[]'::jsonb,
+      game_state JSONB DEFAULT '{}'::jsonb,
       questions JSONB NOT NULL,
       cnv_data JSONB,
       created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

@@ -146,3 +146,33 @@
   scrollbar-width: none;
 }
 
+/* Quiz.com Contestant & Answer Animations */
+@keyframes popIn {
+  0% { transform: scale(0.65) translateY(8px); opacity: 0; }
+  65% { transform: scale(1.08) translateY(-2px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+@keyframes scaleUp {
+  0% { transform: scale(0.88); opacity: 0; }
+  70% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 12px rgba(16, 185, 129, 0.4), 2px 3px 0px #000; }
+  50% { box-shadow: 0 0 24px rgba(16, 185, 129, 0.75), 2px 3px 0px #000; }
+}
+
+.animate-popIn {
+  animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.animate-scaleUp {
+  animation: scaleUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pulseGlow {
+  animation: pulseGlow 1.8s infinite ease-in-out;
+}
+

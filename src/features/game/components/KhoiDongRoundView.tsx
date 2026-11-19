@@ -6,6 +6,7 @@ import { Play, RotateCcw, ArrowRight, CheckCircle2, XCircle, Clock, Lightbulb, B
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 export const KhoiDongRoundView: React.FC = () => {
   const currentRound = useGameStore((s) => s.currentRound);
@@ -263,7 +264,7 @@ export const KhoiDongRoundView: React.FC = () => {
                   <span className="text-xs font-black">{p.score}đ</span>
                 </div>
 
-                <div className="text-xl">{p.avatar}</div>
+                <AvatarDisplay avatar={p.avatar} size="sm" />
                 <div className="text-xs font-black truncate max-w-full">{p.name}</div>
 
                 <div

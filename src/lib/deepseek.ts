@@ -81,7 +81,7 @@ async function callDeepSeekAPI(
         { role: "system", content: systemPrompt },
         { role: "user", content: prompt },
       ],
-      temperature: 0.7,
+      temperature: 0.85,
       max_tokens: 8192,
       response_format: { type: "json_object" },
     }),
@@ -145,7 +145,7 @@ async function callGeminiAPI(
         },
       ],
       generationConfig: {
-        temperature: 0.7,
+        temperature: 0.85,
         maxOutputTokens: 8192,
         responseMimeType: "application/json",
       },
@@ -341,13 +341,19 @@ Hỗ trợ và BẮT BUỘC ĐA DẠNG HÓA các dạng câu hỏi phong phú sa
 }
 Chỉ trả về JSON thuần túy, không có văn bản giải thích nào khác ngoài JSON.`;
 
+      const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
       const userPrompt = `Hãy tạo chính xác ${questionCount} câu hỏi (số lượng: ${questionCount}) về chủ đề: "${topic}".
-Độ khó: ${difficulty}.
+Độ khó: ${difficulty}. Mã sinh đề mới: [Session #${sessionNonce}].
+
+YÊU CẦU ĐỘC ĐÁO & TRÁNH TRÙNG LẶP TUYỆT ĐỐI:
+- Đây là một lượt tạo đề hoàn toàn mới. TUYỆT ĐỐI KHÔNG lặp lại các câu hỏi phổ biến, sáo mòn hoặc đã xuất hiện ở những lần tạo đề trước đó.
+- Hãy tìm kiếm các câu hỏi sáng tạo, mở rộng kiến thức thú vị, các mốc sự kiện hoặc chi tiết bất ngờ, có chiều sâu tư duy nhưng chính xác 100%.
+
 LƯU Ý ĐẶC BIỆT VỀ KIẾN THỨC HỖN HỢP & ĐA DẠNG DẠNG CÂU HỎI:
 - Phân bổ đan xen các câu hỏi đa dạng về: Âm nhạc (bài hát, ca sĩ, ban nhạc), Phim ảnh & Điện ảnh (phim chiếu rạp, diễn viên, Oscar), Lịch sử (nhân vật, sự kiện), Khoa học công nghệ & Vũ trụ, Địa lý & Văn hóa, Thể thao & Đời sống.
 - BẮT BUỘC ĐAN XEN ĐA DẠNG CÁC KIỂU CÂU HỎI: SINGLE (chọn 1), MULTIPLE (chọn nhiều), TYPE_ANSWER (điền từ), REORDER (sắp xếp thứ tự thời gian/quy trình), RANGE (ước lượng con số).
 - Ghi đúng tên lĩnh vực vào trường "category".
-- Với các câu hỏi Âm nhạc, BẮT BUỘC ghi rõ trường "musicQuery" để hệ thống tự động gắn video YouTube!`;
+- Với các câu hỏi Âm nhạc, BẮT BUỘC ghi rõ trường "musicQuery" (ví dụ: "Tên bài hát - Nghệ sĩ") để hệ thống tự động gắn video YouTube!`;
 
       const { raw: aiRaw, usedProvider } = await callAIProvider(
         userPrompt,
@@ -497,8 +503,14 @@ Chỉ trả về JSON thuần túy.`;
       const ttCount = Math.max(4, Math.round((totalCount - 4) * 0.28));
       const vdCount = Math.max(4, totalCount - 4 - kdCount - ttCount);
 
+      const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
       const userPrompt = `Hãy tạo gói thi Đường Lên Đỉnh Olympia hoàn chỉnh cho chủ đề: "${topic}".
-Tổng cộng khoảng ${totalCount} câu hỏi. Độ khó: ${difficulty}.
+Tổng cộng khoảng ${totalCount} câu hỏi. Độ khó: ${difficulty}. Mã phiên tạo đề mới: [Session #${sessionNonce}].
+
+YÊU CẦU ĐỘC ĐÁO & TRÁNH TRÙNG LẶP:
+- Đây là một gói đề hoàn toàn mới. TUYỆT ĐỐI KHÔNG lặp lại các câu hỏi hoặc từ khóa chướng ngại vật phổ biến đã từng tạo trước đây.
+- Khai thác các câu hỏi mới mẻ, mở rộng kiến thức thú vị, kịch tính, chuẩn format Olympia.
+
 Bao gồm:
 - ${kdCount} câu Khởi Động
 - 1 Chướng Ngại Vật với 4 hàng ngang và 1 từ khóa chính
@@ -597,13 +609,17 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
 
         const cnvData: CNVData = {
           mainKeyword: parsed.cnv?.mainKeyword || topic.toUpperCase(),
+          imageUrl:
+            parsed.cnv?.imageUrl ||
+            "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80",
+          piecesCount: parsed.cnv?.piecesCount || 5,
           imagePieces: [
             "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80",
             "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=600&auto=format&fit=crop&q=80",
-            "https://images.unsplash.com/photo-1677442136019-21780efad99a?w=600&auto=format&fit=crop&q=80",
+            "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=600&auto=format&fit=crop&q=80",
             "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&auto=format&fit=crop&q=80",
           ],
-          revealedPieces: [false, false, false, false],
+          revealedPieces: [false, false, false, false, false],
           rows:
             parsed.cnv?.rows?.map((r: any, idx: number) => ({
               rowNumber: idx + 1,
@@ -631,6 +647,15 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
 
   // Smart Fallback Generator
   return generateSmartFallback(topic, format, questionCount, difficulty);
+}
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 /**
@@ -938,13 +963,14 @@ function generateSmartFallback(
 
     const targetCount = Math.min(Math.max(count || 10, 5), 40);
     const questions: Question[] = [];
+    const shuffledTemplates = shuffleArray(templates);
 
     for (let i = 0; i < targetCount; i++) {
-      const template = templates[i % templates.length];
+      const template = shuffledTemplates[i % shuffledTemplates.length];
       questions.push({
         ...template,
         id: `fb-std-${Date.now()}-${i}`,
-        prompt: i >= templates.length ? `[Bổ sung ${i + 1}] ${template.prompt}` : template.prompt,
+        prompt: i >= shuffledTemplates.length ? `[Bổ sung ${i + 1}] ${template.prompt}` : template.prompt,
       });
     }
 
@@ -1068,13 +1094,16 @@ function generateSmartFallback(
   ];
 
   const questions: Question[] = [];
+  const shuffledKd = shuffleArray(kdPool);
+  const shuffledTt = shuffleArray(ttPool);
+  const shuffledVd = shuffleArray(vdPool);
 
   for (let i = 0; i < kdCount; i++) {
-    const item = kdPool[i % kdPool.length];
+    const item = shuffledKd[i % shuffledKd.length];
     questions.push({
       id: `fb-kd-${Date.now()}-${i}`,
       round: "KHOI_DONG",
-      prompt: i >= kdPool.length ? `[Khởi động ${i + 1}] ${item.prompt}` : item.prompt,
+      prompt: i >= shuffledKd.length ? `[Khởi động ${i + 1}] ${item.prompt}` : item.prompt,
       category: item.category,
       options: item.options,
       correctAnswer: item.correctAnswer,
@@ -1090,11 +1119,11 @@ function generateSmartFallback(
   }
 
   for (let i = 0; i < ttCount; i++) {
-    const item = ttPool[i % ttPool.length];
+    const item = shuffledTt[i % shuffledTt.length];
     questions.push({
       id: `fb-tt-${Date.now()}-${i}`,
       round: "TANG_TOC",
-      prompt: i >= ttPool.length ? `[Tăng tốc ${i + 1}] ${item.prompt}` : item.prompt,
+      prompt: i >= shuffledTt.length ? `[Tăng tốc ${i + 1}] ${item.prompt}` : item.prompt,
       category: item.category,
       options: item.options,
       correctAnswer: item.correctAnswer,
@@ -1110,11 +1139,11 @@ function generateSmartFallback(
   }
 
   for (let i = 0; i < vdCount; i++) {
-    const item = vdPool[i % vdPool.length];
+    const item = shuffledVd[i % shuffledVd.length];
     questions.push({
       id: `fb-vd-${Date.now()}-${i}`,
       round: "VE_DICH",
-      prompt: i >= vdPool.length ? `[Về đích ${i + 1}] ${item.prompt}` : item.prompt,
+      prompt: i >= shuffledVd.length ? `[Về đích ${i + 1}] ${item.prompt}` : item.prompt,
       category: item.category,
       options: item.options,
       correctAnswer: item.correctAnswer,
@@ -1131,13 +1160,15 @@ function generateSmartFallback(
 
   const cnvData: CNVData = {
     mainKeyword: topic.toUpperCase() || "ĐƯỜNG LÊN ĐỈNH VINH QUANG",
+    imageUrl: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80",
+    piecesCount: 5,
     imagePieces: [
       "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80",
       "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=600&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1677442136019-21780efad99a?w=600&auto=format&fit=crop&q=80",
+      "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=600&auto=format&fit=crop&q=80",
       "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&auto=format&fit=crop&q=80",
     ],
-    revealedPieces: [false, false, false, false],
+    revealedPieces: [false, false, false, false, false],
     rows: [
       { rowNumber: 1, question: `Gợi ý 1: Ca khúc Quốc ca Việt Nam là tác phẩm của nhạc sĩ...?`, answer: "VĂN CAO", isRevealed: false },
       { rowNumber: 2, question: `Gợi ý 2: Bộ phim đoạt 7 giải Oscar 2024 mang tên nhà vật lý...?`, answer: "OPPENHEIMER", isRevealed: false },

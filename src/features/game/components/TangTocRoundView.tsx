@@ -6,6 +6,7 @@ import { Gauge, Clock, Play, ArrowRight, Zap, CheckCircle2, Award, XCircle, Chec
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 interface PlayerResponseRecord {
   playerId: string;
@@ -291,7 +292,7 @@ export const TangTocRoundView: React.FC = () => {
                 {/* Contestant Header */}
                 <div className="flex items-center justify-between border-b border-black/10 pb-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-lg">{p.avatar}</span>
+                    <AvatarDisplay avatar={p.avatar} size="sm" />
                     <div className="flex flex-col">
                       <span className="text-xs font-black text-slate-900">{p.name}</span>
                       <span className="text-[10px] font-bold text-slate-500">{p.score} điểm</span>

@@ -5,6 +5,8 @@ import { useGameStore } from "@/features/game/stores/useGameStore";
 import { HelpCircle, Key, Eye, CheckCircle, ArrowRight, Trophy, Bell, AlertCircle, Sparkles, Check, X } from "lucide-react";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
+import { FALLBACK_IMAGE_URL } from "@/lib/unsplash";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 export const VuotCNVRoundView: React.FC = () => {
   const cnv = useGameStore((s) => s.cnv);
@@ -243,8 +245,8 @@ export const VuotCNVRoundView: React.FC = () => {
                       )}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-black text-slate-900 flex items-center gap-1">
-                          <span>{p.avatar}</span>
+                        <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                          <AvatarDisplay avatar={p.avatar} size="sm" className="w-5 h-5 text-xs" />
                           <span>{p.name}</span>
                         </span>
                         {isCorrect && (
@@ -336,6 +338,12 @@ export const VuotCNVRoundView: React.FC = () => {
                     <img
                       src={masterImageUrl}
                       alt="Hình ảnh Chướng Ngại Vật"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.src !== FALLBACK_IMAGE_URL) {
+                          target.src = FALLBACK_IMAGE_URL;
+                        }
+                      }}
                       className="absolute inset-0 w-full h-full object-cover transition-all duration-700"
                     />
                   )}

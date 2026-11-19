@@ -6,6 +6,7 @@ import { Flag, Star, Bell, Clock, Play, ArrowRight, Award, AlertTriangle, CheckC
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 export const VeDichRoundView: React.FC = () => {
   const currentRound = useGameStore((s) => s.currentRound);
@@ -257,7 +258,7 @@ export const VeDichRoundView: React.FC = () => {
       {/* Prioritized Contestant Banner */}
       <div className="p-4 rounded-2xl bg-[#FFD54F]/40 border-2 border-black flex items-center justify-between shadow-[2px_2px_0px_#000]">
         <div className="flex items-center gap-2.5">
-          <span className="text-2xl">{prioritizedPlayer?.avatar}</span>
+          <AvatarDisplay avatar={prioritizedPlayer?.avatar} size="sm" />
           <div>
             <div className="text-[10px] font-black uppercase text-slate-600">
               Thí sinh được ưu tiên trả lời (Lượt thi chính):
@@ -353,7 +354,7 @@ export const VeDichRoundView: React.FC = () => {
                   onClick={() => handleStealerBuzzer(p.id)}
                   className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-white border-2 border-black hover:bg-red-500 hover:text-white text-slate-900 transition-all shadow-[2px_2px_0px_#000] active:translate-y-0.5 group"
                 >
-                  <span className="text-xl">{p.avatar}</span>
+                  <AvatarDisplay avatar={p.avatar} size="sm" />
                   <span className="text-xs font-black truncate max-w-full">{p.name} ({p.score}đ)</span>
                   <div className="w-full py-1 rounded-xl bg-red-100 group-hover:bg-black group-hover:text-[#C7F284] text-red-700 font-black text-[10px] uppercase flex items-center justify-center gap-1 border border-red-300">
                     <Bell className="w-3 h-3" /> CƯỚP ĐIỂM

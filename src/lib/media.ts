@@ -65,11 +65,19 @@ export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions):
     params.set("disablekb", "1");
     params.set("fs", "0");
     params.set("iv_load_policy", "3");
+    params.set("autohide", "1");
+    params.set("cc_load_policy", "0");
   }
+
+  // Enable JS API for pause/play postMessage control & native continuous looping
+  params.set("enablejsapi", "1");
+  params.set("loop", "1");
+  params.set("playlist", id);
 
   params.set("rel", "0");
   params.set("modestbranding", "1");
   params.set("playsinline", "1");
+  params.set("showinfo", "0");
 
   const query = params.toString();
   return `https://www.youtube.com/embed/${id}${query ? `?${query}` : ""}`;

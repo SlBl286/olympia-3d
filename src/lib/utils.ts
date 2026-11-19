@@ -11,6 +11,139 @@ export function formatTime(seconds: number): string {
   return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 }
 
+export function removeVietnameseTones(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "d");
+}
+
+export function normalizeQuizText(str: string): string {
+  if (!str) return "";
+  return removeVietnameseTones(str)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const VN_COMMON_PREFIXES = [
+  "do la",
+  "la",
+  "banh",
+  "con",
+  "loai",
+  "cay",
+  "hoa",
+  "qua",
+  "trai",
+  "thanh pho",
+  "tp",
+  "tinh",
+  "thu do",
+  "quoc gia",
+  "dat nuoc",
+  "nuoc",
+  "nha tho",
+  "nha van",
+  "nhac si",
+  "ca si",
+  "dien vien",
+  "dao dien",
+  "hoa si",
+  "vua",
+  "hoang de",
+  "dai de",
+  "tuong",
+  "dai tuong",
+  "anh hung",
+  "song",
+  "nui",
+  "ho",
+  "bien",
+  "dao",
+  "vinh",
+  "bai hat",
+  "ca khuc",
+  "bai tho",
+  "bo phim",
+  "phim",
+  "cuon sach",
+  "quyen sach",
+  "sach",
+  "chiec",
+  "cai",
+  "chu",
+  "bac",
+  "ong",
+  "ba",
+  "nguoi",
+];
+
+export function stripVietnamesePrefix(str: string): string {
+  let text = normalizeQuizText(str);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const prefix of VN_COMMON_PREFIXES) {
+      if (text.startsWith(prefix + " ")) {
+        text = text.substring(prefix.length + 1).trim();
+        changed = true;
+        break;
+      }
+    }
+  }
+  return text;
+}
+
+export function isVietnameseAnswerMatch(
+  userInput: string,
+  correctAnswer: string,
+  acceptedAnswers?: string[]
+): boolean {
+  if (!userInput || !correctAnswer) return false;
+
+  const normInput = normalizeQuizText(userInput);
+  const normCorrect = normalizeQuizText(correctAnswer);
+
+  if (!normInput || !normCorrect) return false;
+
+  // 1. Direct match (case-insensitive & accent-insensitive)
+  if (normInput === normCorrect) return true;
+
+  // 2. Prefix-stripped match (e.g. "bánh chưng" vs "chưng")
+  const strippedInput = stripVietnamesePrefix(normInput);
+  const strippedCorrect = stripVietnamesePrefix(normCorrect);
+
+  if (strippedInput && strippedCorrect) {
+    if (strippedInput === strippedCorrect) return true;
+    if (strippedInput === normCorrect) return true;
+    if (normInput === strippedCorrect) return true;
+  }
+
+  // 3. Accepted answers match
+  const candidateTargets = [correctAnswer, ...(acceptedAnswers || [])];
+  for (const target of candidateTargets) {
+    const normTarget = normalizeQuizText(target);
+    const strippedTarget = stripVietnamesePrefix(normTarget);
+
+    if (normInput === normTarget) return true;
+    if (strippedInput && strippedTarget && strippedInput === strippedTarget) return true;
+    if (strippedInput && strippedInput === normTarget) return true;
+    if (normInput === strippedTarget) return true;
+
+    // Check if user answer is contained or contains the target (e.g. "Hồ Hoàn Kiếm (Hồ Gươm)")
+    if (normTarget.length >= 4 && normInput.length >= 4) {
+      if (normTarget.includes(normInput) || normInput.includes(normTarget)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export function playConfetti() {
   if (typeof window === "undefined") return;
   import("canvas-confetti").then((confettiModule) => {
