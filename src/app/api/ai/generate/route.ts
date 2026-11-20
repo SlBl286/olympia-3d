@@ -5,12 +5,16 @@ export async function POST(request: Request) {
   try {
     const body: AIGenerateRequest = await request.json();
 
-    if (!body.topic || !body.topic.trim()) {
+    const userPrompt = body.prompt?.trim() || body.userPrompt?.trim() || body.topic?.trim();
+    if (!userPrompt) {
       return NextResponse.json(
-        { success: false, message: "Vui lòng nhập chủ đề câu hỏi!" },
+        { success: false, message: "Vui lòng nhập câu prompt yêu cầu tạo đề!" },
         { status: 400 }
       );
     }
+
+    body.prompt = userPrompt;
+    if (!body.topic) body.topic = userPrompt;
 
     const result = await generateQuizQuestionsWithAI(body);
     return NextResponse.json(result);

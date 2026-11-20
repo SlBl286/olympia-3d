@@ -60,6 +60,7 @@ import {
   Upload,
   GripVertical,
   Search,
+  Music,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +119,9 @@ const INITIAL_STANDARD_QUESTIONS: Question[] = [
     correctAnswer: "Hà Nội",
     timeLimit: 20,
     points: 1000,
-    explanation: "Hà Nội là thủ đô của Việt Nam.",
+    explanationMediaType: "IMAGE",
+    explanationImageUrl: "https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=800&auto=format&fit=crop&q=80",
+    explanation: "Hà Nội là thủ đô ngàn năm văn hiến, trung tâm chính trị, văn hóa của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam.",
   },
   {
     id: "std-2",
@@ -190,6 +193,32 @@ const INITIAL_STANDARD_QUESTIONS: Question[] = [
     timeLimit: 30,
     points: 1500,
     explanation: "Đỉnh Fansipan cao 3.143m tại Sa Pa, Lào Cai.",
+  },
+  {
+    id: "std-6",
+    round: "STANDARD",
+    type: "SINGLE",
+    prompt: "Lắng nghe đoạn nhạc sau và chọn câu hát tiếp theo trong bản hit 'See Tình':",
+    category: "Âm nhạc",
+    mediaType: "YOUTUBE",
+    youtubeUrl: "https://www.youtube.com/watch?v=gJHSDZfJrRY",
+    youtubeStart: 20,
+    youtubeEnd: 35,
+    youtubeAutoplay: true,
+    options: [
+      "Tình tình tình tang tang tính",
+      "Đưa tay đây nào mãi bên nhau bạn nhé",
+      "Gió cuốn từng chiếc lá bay về trời",
+      "Nụ cười ươm tia nắng ánh mắt trong veo",
+    ],
+    correctAnswer: "Tình tình tình tang tang tính",
+    timeLimit: 25,
+    points: 1500,
+    explanationMediaType: "YOUTUBE",
+    explanationYoutubeUrl: "https://www.youtube.com/watch?v=gJHSDZfJrRY",
+    explanationYoutubeStart: 35,
+    explanationYoutubeEnd: 50,
+    explanation: "Lời bài hát tiếp theo: 'Tình tình tình tang tang tính, tang tình là tình tính tang...' - Bản hit 'See Tình' của Hoàng Thùy Linh (sáng tác bởi DTAP) đã tạo cơn sốt vũ đạo trên toàn thế giới.",
   },
 ];
 
@@ -1884,29 +1913,148 @@ export default function CreateRoomPage() {
                     <div className="flex flex-wrap items-center gap-3">
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] font-bold text-slate-600">Bắt đầu từ (giây):</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={activeQuestion.youtubeStart || 0}
-                          onChange={(e) => updateActiveQuestion({ youtubeStart: Math.max(0, Number(e.target.value)) })}
-                          className="w-16 px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold text-center"
-                        />
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeStart: Math.max(0, (activeQuestion.youtubeStart || 0) - 5),
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                            title="Lùi 5 giây"
+                          >
+                            -5s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeStart: Math.max(0, (activeQuestion.youtubeStart || 0) - 1),
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                            title="Lùi 1 giây"
+                          >
+                            -1s
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            value={activeQuestion.youtubeStart || 0}
+                            onChange={(e) =>
+                              updateActiveQuestion({ youtubeStart: Math.max(0, Number(e.target.value)) })
+                            }
+                            className="w-14 px-1.5 py-1 rounded-lg border border-slate-300 text-xs font-bold text-center"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeStart: (activeQuestion.youtubeStart || 0) + 1,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                            title="Tiến 1 giây"
+                          >
+                            +1s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeStart: (activeQuestion.youtubeStart || 0) + 5,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                            title="Tiến 5 giây"
+                          >
+                            +5s
+                          </button>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-slate-600">Kết thúc ở (giây):</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={activeQuestion.youtubeEnd || 20}
-                          onChange={(e) => updateActiveQuestion({ youtubeEnd: Math.max(0, Number(e.target.value)) })}
-                          className="w-16 px-2 py-1 rounded-lg border border-slate-300 text-xs font-bold text-center"
-                        />
+                        <span className="text-[11px] font-bold text-rose-700">Điểm ngắt dừng đoán (giây):</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeEnd: Math.max(0, (activeQuestion.youtubeEnd || 20) - 5),
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-800"
+                            title="Lùi 5 giây"
+                          >
+                            -5s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeEnd: Math.max(0, (activeQuestion.youtubeEnd || 20) - 1),
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-800"
+                            title="Lùi 1 giây"
+                          >
+                            -1s
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            value={activeQuestion.youtubeEnd || 20}
+                            onChange={(e) =>
+                              updateActiveQuestion({ youtubeEnd: Math.max(0, Number(e.target.value)) })
+                            }
+                            className="w-14 px-1.5 py-1 rounded-lg border-2 border-rose-400 bg-rose-50/50 text-xs font-black text-center text-rose-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeEnd: (activeQuestion.youtubeEnd || 20) + 1,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-800"
+                            title="Tiến 1 giây"
+                          >
+                            +1s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                youtubeEnd: (activeQuestion.youtubeEnd || 20) + 5,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-800"
+                            title="Tiến 5 giây"
+                          >
+                            +5s
+                          </button>
+                        </div>
                       </div>
 
-                      <span className="text-[11px] font-bold text-rose-600">
-                        (Thời lượng tối đa 30s)
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playClick();
+                          const cut = activeQuestion.youtubeEnd || 20;
+                          updateActiveQuestion({
+                            explanationMediaType: "YOUTUBE",
+                            explanationYoutubeUrl: activeQuestion.youtubeUrl,
+                            explanationYoutubeStart: Math.max(0, cut - 4),
+                            explanationYoutubeEnd: cut + 14,
+                          });
+                        }}
+                        className="px-3 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-[11px] font-black flex items-center gap-1.5 shadow-sm transition-all"
+                        title="Tự động cài đặt video giải thích phát từ trước điểm ngắt 4s và hát tiếp 14s"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>⚡ Đồng bộ đoạn giải thích (Phát từ {Math.max(0, (activeQuestion.youtubeEnd || 20) - 4)}s ➔ {(activeQuestion.youtubeEnd || 20) + 14}s)</span>
+                      </button>
                     </div>
 
                     {/* Sample videos */}
@@ -2290,19 +2438,284 @@ export default function CreateRoomPage() {
                 )}
               </div>
 
-              {/* Explanation Collapsible Input */}
-              <div className="flex flex-col gap-1.5 pt-2 border-t border-slate-200">
-                <label className="text-xs font-black text-slate-700 uppercase flex items-center gap-1.5">
-                  <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Giải thích chi tiết đáp án (Hiện khi hoàn thành câu hỏi):</span>
-                </label>
-                <input
-                  type="text"
-                  value={activeQuestion.explanation || ""}
-                  onChange={(e) => updateActiveQuestion({ explanation: e.target.value })}
-                  placeholder="VD: Chiến dịch Điện Biên Phủ toàn thắng vào ngày 7/5/1954..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs font-medium text-slate-800 focus:outline-none"
-                />
+              {/* ================= EXPLANATION & MEDIA (Sau mỗi câu hỏi / Điền lời bài hát) ================= */}
+              <div className="bg-[#FFFDF7] p-4 sm:p-5 rounded-2xl border-2 border-black shadow-[3px_3px_0px_#000] flex flex-col gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                  <label className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
+                    <Lightbulb className="w-4 h-4 text-amber-500" />
+                    <span>Giải thích sau câu hỏi (Ảnh / Chữ / Video điền tiếp lời bài hát):</span>
+                  </label>
+
+                  {/* Media Type Selector */}
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-300">
+                    <button
+                      type="button"
+                      onClick={() => updateActiveQuestion({ explanationMediaType: "NONE" })}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-black transition-all",
+                        (!activeQuestion.explanationMediaType || activeQuestion.explanationMediaType === "NONE")
+                          ? "bg-white text-black shadow-sm border border-slate-300"
+                          : "text-slate-600 hover:text-black"
+                      )}
+                    >
+                      📝 Chỉ chữ
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => updateActiveQuestion({ explanationMediaType: "IMAGE" })}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-black transition-all flex items-center gap-1",
+                        activeQuestion.explanationMediaType === "IMAGE"
+                          ? "bg-[#C7F284] text-black shadow-sm border border-black"
+                          : "text-slate-600 hover:text-black"
+                      )}
+                    >
+                      <ImageIcon className="w-3 h-3" />
+                      <span>Ảnh + Chữ</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updates: any = { explanationMediaType: "YOUTUBE" };
+                        // If no explanationYoutubeUrl yet, but question has youtubeUrl, auto-fill it!
+                        if (!activeQuestion.explanationYoutubeUrl && activeQuestion.youtubeUrl) {
+                          updates.explanationYoutubeUrl = activeQuestion.youtubeUrl;
+                          updates.explanationYoutubeStart = activeQuestion.youtubeEnd || 20;
+                          updates.explanationYoutubeEnd = (activeQuestion.youtubeEnd || 20) + 15;
+                        }
+                        updateActiveQuestion(updates);
+                      }}
+                      className={cn(
+                        "px-2.5 py-1 rounded-lg text-[11px] font-black transition-all flex items-center gap-1",
+                        activeQuestion.explanationMediaType === "YOUTUBE"
+                          ? "bg-[#FFB74D] text-black shadow-sm border border-black"
+                          : "text-slate-600 hover:text-black"
+                      )}
+                    >
+                      <Music className="w-3 h-3 text-rose-600" />
+                      <span>Video / Nhạc (Điền lời)</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 1. IMAGE EXPLANATION OPTIONS */}
+                {activeQuestion.explanationMediaType === "IMAGE" && (
+                  <div className="bg-white p-3.5 rounded-xl border border-slate-300 flex flex-col gap-2.5 animate-fadeIn">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase text-slate-700 flex items-center gap-1">
+                        <ImageIcon className="w-3.5 h-3.5 text-emerald-600" /> Đường link ảnh giải thích:
+                      </span>
+                    </div>
+                    <input
+                      type="url"
+                      value={activeQuestion.explanationImageUrl || ""}
+                      onChange={(e) => updateActiveQuestion({ explanationImageUrl: e.target.value })}
+                      placeholder="https://images.unsplash.com/... hoặc dán link ảnh trực tiếp"
+                      className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-300 text-xs font-medium focus:outline-none"
+                    />
+                    {activeQuestion.explanationImageUrl && (
+                      <div className="relative w-full max-w-xs h-32 rounded-xl overflow-hidden border border-black shadow mt-1">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={activeQuestion.explanationImageUrl}
+                          alt="Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 2. YOUTUBE / MUSIC QUIZ EXPLANATION OPTIONS */}
+                {activeQuestion.explanationMediaType === "YOUTUBE" && (
+                  <div className="bg-white p-3.5 rounded-xl border border-slate-300 flex flex-col gap-3 animate-fadeIn">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase text-slate-700 flex items-center gap-1">
+                        <Music className="w-3.5 h-3.5 text-rose-500" /> Video giải thích / Đoạn phát tiếp bài hát:
+                      </span>
+
+                      {activeQuestion.youtubeUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.playClick();
+                            const cut = activeQuestion.youtubeEnd || 20;
+                            updateActiveQuestion({
+                              explanationYoutubeUrl: activeQuestion.youtubeUrl,
+                              explanationYoutubeStart: Math.max(0, cut - 4),
+                              explanationYoutubeEnd: cut + 14,
+                            });
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-black flex items-center gap-1 transition-all"
+                          title="Lấy link video câu hỏi, chiếu lại từ trước điểm ngắt 4s và hát tiếp 14s"
+                        >
+                          <Sparkles className="w-3 h-3 text-indigo-600" />
+                          <span>⚡ Chiếu lại từ trước điểm cắt 4s (Phát {Math.max(0, (activeQuestion.youtubeEnd || 20) - 4)}s ➔ {(activeQuestion.youtubeEnd || 20) + 14}s)</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px] font-bold text-slate-600">Đường link YouTube giải thích:</span>
+                      <input
+                        type="url"
+                        value={activeQuestion.explanationYoutubeUrl || ""}
+                        onChange={(e) => updateActiveQuestion({ explanationYoutubeUrl: e.target.value })}
+                        placeholder="https://www.youtube.com/watch?v=..."
+                        className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-300 text-xs font-medium focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-slate-600">Phát từ (giây):</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                explanationYoutubeStart: Math.max(
+                                  0,
+                                  (activeQuestion.explanationYoutubeStart ?? (activeQuestion.youtubeEnd || 0)) - 1
+                                ),
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                          >
+                            -1s
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            value={activeQuestion.explanationYoutubeStart ?? Math.max(0, (activeQuestion.youtubeEnd || 20) - 4)}
+                            onChange={(e) =>
+                              updateActiveQuestion({ explanationYoutubeStart: Math.max(0, Number(e.target.value)) })
+                            }
+                            className="w-14 px-1.5 py-1 rounded-lg border border-slate-300 text-xs font-bold text-center"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                explanationYoutubeStart:
+                                  (activeQuestion.explanationYoutubeStart ?? (activeQuestion.youtubeEnd || 0)) + 1,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                          >
+                            +1s
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-slate-600">Đến (giây):</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                explanationYoutubeEnd: Math.max(
+                                  0,
+                                  (activeQuestion.explanationYoutubeEnd ?? ((activeQuestion.youtubeEnd || 0) + 15)) - 1
+                                ),
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                          >
+                            -1s
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            value={activeQuestion.explanationYoutubeEnd ?? ((activeQuestion.youtubeEnd || 20) + 14)}
+                            onChange={(e) =>
+                              updateActiveQuestion({ explanationYoutubeEnd: Math.max(0, Number(e.target.value)) })
+                            }
+                            className="w-14 px-1.5 py-1 rounded-lg border border-slate-300 text-xs font-bold text-center"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveQuestion({
+                                explanationYoutubeEnd:
+                                  (activeQuestion.explanationYoutubeEnd ?? ((activeQuestion.youtubeEnd || 0) + 15)) + 1,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[10px] font-bold"
+                          >
+                            +1s
+                          </button>
+                        </div>
+                      </div>
+
+                      <span className="text-[11px] font-bold text-indigo-600">
+                        (Thí sinh sẽ được nghe/xem đoạn này ngay khi có kết quả để đối chiếu đáp án)
+                      </span>
+                    </div>
+
+                    {/* Live YouTube Preview Iframe */}
+                    {(activeQuestion.explanationYoutubeUrl || activeQuestion.youtubeUrl) && (
+                      <div className="mt-1 flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                          <span className="flex items-center gap-1">
+                            <Play className="w-3.5 h-3.5 text-rose-600" /> Nghe thử đoạn phát tiếp giải thích:
+                          </span>
+                          <span>
+                            Tua: {activeQuestion.explanationYoutubeStart ?? (activeQuestion.youtubeEnd || 0)}s ➔{" "}
+                            {activeQuestion.explanationYoutubeEnd ?? ((activeQuestion.youtubeEnd || 0) + 15)}s
+                          </span>
+                        </div>
+                        {getYouTubeEmbedUrl(activeQuestion.explanationYoutubeUrl || activeQuestion.youtubeUrl, {
+                          start: activeQuestion.explanationYoutubeStart ?? (activeQuestion.youtubeEnd || 0),
+                          end: activeQuestion.explanationYoutubeEnd ?? ((activeQuestion.youtubeEnd || 0) + 15),
+                          autoplay: false,
+                        }) && (
+                          <div className="w-full max-w-sm aspect-video rounded-xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black">
+                            <iframe
+                              src={
+                                getYouTubeEmbedUrl(activeQuestion.explanationYoutubeUrl || activeQuestion.youtubeUrl, {
+                                  start: activeQuestion.explanationYoutubeStart ?? (activeQuestion.youtubeEnd || 0),
+                                  end: activeQuestion.explanationYoutubeEnd ?? ((activeQuestion.youtubeEnd || 0) + 15),
+                                  autoplay: false,
+                                }) || ""
+                              }
+                              className="w-full h-full"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                              title="Explanation Video Preview"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 3. EXPLANATION TEXT INPUT (Luôn có sẵn) */}
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                    <span>
+                      {activeQuestion.explanationMediaType === "YOUTUBE"
+                        ? "Lời bài hát tiếp theo & Lời giải thích:"
+                        : "Nội dung giải thích chi tiết bằng chữ:"}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-medium">Hỗ trợ xuống dòng nhiều dòng</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={activeQuestion.explanation || ""}
+                    onChange={(e) => updateActiveQuestion({ explanation: e.target.value })}
+                    placeholder={
+                      activeQuestion.explanationMediaType === "YOUTUBE"
+                        ? "VD: Lời bài hát tiếp theo: 'Tình tình tình tang tang tính...' - Trích bài hát See Tình của Hoàng Thùy Linh..."
+                        : "VD: Giải thích chi tiết sự kiện lịch sử, công thức hoặc kiến thức của câu hỏi..."
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs font-medium text-slate-800 focus:outline-none focus:border-black"
+                  />
+                </div>
               </div>
 
               {/* Slide Navigation Bottom Bar */}

@@ -226,12 +226,24 @@ export default function QuestionsPage() {
               </div>
 
               {/* Correct Answer & Explanation */}
-              <div className="pt-3 border-t border-slate-100 flex items-start gap-2 text-xs text-slate-600 bg-slate-50/70 p-2.5 rounded-xl">
-                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="leading-tight">
-                  <span className="font-bold text-emerald-700">Đáp án: {q.correctAnswer}.</span>{" "}
-                  {q.explanation}
+              <div className="pt-3 border-t border-slate-100 flex flex-col gap-1 text-xs text-slate-600 bg-slate-50/70 p-2.5 rounded-xl">
+                <div className="flex items-start gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <div className="leading-tight">
+                    <span className="font-bold text-emerald-700">Đáp án: {q.correctAnswer}.</span>{" "}
+                    {q.explanation}
+                  </div>
                 </div>
+                {(q.explanationMediaType === "YOUTUBE" || q.explanationYoutubeUrl) && (
+                  <span className="text-[10px] font-bold text-indigo-600 flex items-center gap-1 mt-0.5">
+                    🎵 Có video/nhạc phát tiếp giải thích ({q.explanationYoutubeStart || 0}s ➔ {q.explanationYoutubeEnd || 30}s)
+                  </span>
+                )}
+                {(q.explanationMediaType === "IMAGE" || q.explanationImageUrl) && (
+                  <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1 mt-0.5">
+                    🖼️ Có ảnh minh họa giải thích
+                  </span>
+                )}
               </div>
             </div>
           ))}

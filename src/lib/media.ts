@@ -25,6 +25,7 @@ export interface YouTubeEmbedOptions {
   autoplay?: boolean;
   mute?: boolean;
   hideControls?: boolean;
+  loop?: boolean;
 }
 
 export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions): string | null {
@@ -69,10 +70,14 @@ export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions):
     params.set("cc_load_policy", "0");
   }
 
-  // Enable JS API for pause/play postMessage control & native continuous looping
+  // Enable JS API for pause/play postMessage control
   params.set("enablejsapi", "1");
-  params.set("loop", "1");
-  params.set("playlist", id);
+
+  // Only enable native looping if explicitly requested (so videos pause at the cut point for guessing)
+  if (options?.loop === true) {
+    params.set("loop", "1");
+    params.set("playlist", id);
+  }
 
   params.set("rel", "0");
   params.set("modestbranding", "1");

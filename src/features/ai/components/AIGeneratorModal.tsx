@@ -13,10 +13,11 @@ import {
   Loader2,
   X,
   ArrowRight,
-  Globe,
   Lock,
-  LogIn,
   Sparkles,
+  ChevronDown,
+  ChevronUp,
+  Settings2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
@@ -32,6 +33,45 @@ interface AIGeneratorModalProps {
   ) => void;
 }
 
+const SAMPLE_PROMPTS = [
+  {
+    icon: "🎵",
+    label: "Điền lời bài hát V-Pop",
+    prompt:
+      "Tạo 10 câu đố vui âm nhạc V-Pop điền tiếp lời bài hát các ca khúc hot hit gần đây có video YouTube phát tiếp",
+  },
+  {
+    icon: "🌟",
+    label: "Kiến thức tổng hợp",
+    prompt:
+      "Tạo 10 câu hỏi đố vui kiến thức tổng hợp đa dạng dạng câu hỏi: trắc nghiệm, điền từ, sắp xếp mốc thời gian và đoán số",
+  },
+  {
+    icon: "📜",
+    label: "Lịch sử Việt Nam hào hùng",
+    prompt:
+      "Tạo 8 câu hỏi trắc nghiệm lịch sử Việt Nam thế kỷ 20 với các mốc sự kiện sắp xếp và câu hỏi con số năm",
+  },
+  {
+    icon: "🔬",
+    label: "Khoa học & Trí tuệ AI",
+    prompt:
+      "Tạo 10 câu hỏi khoa học công nghệ, trí tuệ nhân tạo và vũ trụ bí ẩn kèm hình ảnh minh họa",
+  },
+  {
+    icon: "🏆",
+    label: "Bộ 4 vòng thi Olympia",
+    prompt:
+      "Biên soạn bộ đề thi Đường Lên Đỉnh Olympia 4 vòng thi: Khởi động, Vượt chướng ngại vật, Tăng tốc và Về đích",
+  },
+  {
+    icon: "🎬",
+    label: "Điện ảnh & Bom tấn Oscar",
+    prompt:
+      "Tạo 10 câu trắc nghiệm điện ảnh thế giới, phim bom tấn Hollywood, giải Oscar và phim hoạt hình Pixar",
+  },
+];
+
 export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   isOpen,
   onClose,
@@ -46,18 +86,27 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const deepseekApiKey = useRoomStore((s) => s.deepseekApiKey);
   const setDeepseekApiKey = useRoomStore((s) => s.setDeepseekApiKey);
 
-  const [aiProvider, setAiProvider] = useState<"DEEPSEEK" | "GEMINI">("DEEPSEEK");
-  const [topic, setTopic] = useState("Kiến thức tổng hợp (Âm nhạc, Phim ảnh, Lịch sử, Khoa học, Thể thao...)");
-  const [format, setFormat] = useState<QuizFormat>("STANDARD");
-  const [isPublic, setIsPublic] = useState<boolean>(true);
-  const [questionCount, setQuestionCount] = useState(20);
-  const [difficulty, setDifficulty] = useState<"Dễ" | "Trung bình" | "Khó" | "Chuyên sâu">("Trung bình");
-  const [apiKeyInput, setApiKeyInput] = useState(deepseekApiKey);
-  const [showKeyConfig, setShowKeyConfig] = useState(false);
+  // Single prompt state: Người dùng chỉ cần nhập 1 câu prompt duy nhất!
+  const [promptText, setPromptText] = useState(
+    "Tạo 10 câu đố vui âm nhạc V-Pop điền tiếp lời bài hát các ca khúc hot hit gần đây có video YouTube phát tiếp"
+  );
 
+  // Advanced settings (Tùy chọn thu gọn)
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [aiProvider, setAiProvider] = useState<"DEEPSEEK" | "GEMINI">("DEEPSEEK");
+  const [apiKeyInput, setApiKeyInput] = useState(deepseekApiKey);
+  const [isPublic, setIsPublic] = useState<boolean>(true);
+
+  // Execution states
   const [isLoading, setIsLoading] = useState(false);
   const [isSavingRoom, setIsSavingRoom] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // AI-generated results
+  const [generatedTitle, setGeneratedTitle] = useState("");
+  const [generatedTopic, setGeneratedTopic] = useState("");
+  const [generatedFormat, setGeneratedFormat] = useState<QuizFormat>("STANDARD");
+  const [generatedDifficulty, setGeneratedDifficulty] = useState("Trung bình");
   const [generatedQuestions, setGeneratedQuestions] = useState<Question[] | null>(null);
   const [generatedCnv, setGeneratedCnv] = useState<CNVData | undefined>(undefined);
   const [showDetails, setShowDetails] = useState(false);
@@ -66,8 +115,8 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!topic.trim()) {
-      alert("Vui lòng nhập chủ đề!");
+    if (!promptText.trim()) {
+      alert("Vui lòng nhập câu prompt yêu cầu tạo đề!");
       return;
     }
 
@@ -79,7 +128,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
     sound.playClick();
     setIsLoading(true);
-    setStatusMessage(`AI (${aiProvider === "GEMINI" ? "Google Gemini" : "DeepSeek"}) đang soạn câu hỏi...`);
+    setStatusMessage(
+      `AI (${aiProvider === "GEMINI" ? "Google Gemini" : "DeepSeek"}) đang phân tích câu prompt và soạn đề thi chuẩn...`
+    );
     setGeneratedQuestions(null);
 
     try {
@@ -87,10 +138,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          topic,
-          format,
-          questionCount,
-          difficulty,
+          prompt: promptText.trim(),
           provider: aiProvider,
           apiKey: apiKeyInput.trim() || undefined,
         }),
@@ -98,18 +146,25 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
       const data = await res.json();
 
-      if (data.success && Array.isArray(data.questions)) {
+      if (data.success && Array.isArray(data.questions) && data.questions.length > 0) {
         sound.playCorrect();
+        setGeneratedTitle(data.title || promptText.trim());
+        setGeneratedTopic(data.topic || promptText.trim());
+        setGeneratedFormat(data.format || "STANDARD");
+        setGeneratedDifficulty(data.difficulty || "Trung bình");
         setGeneratedQuestions(data.questions);
         setGeneratedCnv(data.cnvData);
-        setStatusMessage(data.message || `Tạo thành công ${data.questions.length} câu hỏi.`);
+        setStatusMessage(
+          data.message ||
+            `Đã tạo thành công ${data.questions.length} câu hỏi theo chuẩn của trang.`
+        );
       } else {
         sound.playWrong();
         setStatusMessage(data.message || "Tạo câu hỏi thất bại.");
       }
     } catch {
       sound.playWrong();
-      setStatusMessage("Lỗi kết nối API.");
+      setStatusMessage("Lỗi kết nối máy chủ AI.");
     } finally {
       setIsLoading(false);
     }
@@ -127,26 +182,30 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     sound.playClick();
     setIsSavingRoom(true);
 
+    const finalTitle = generatedTitle || promptText.trim();
+    const finalTopic = generatedTopic || promptText.trim();
+
     try {
       // 1. Save quiz in PostgreSQL quizzes table
       const quizRes = await fetch("/api/quizzes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: topic,
-          topic,
-          format,
-          difficulty,
-          timePerQuestion: format === "STANDARD" ? 20 : 15,
+          title: finalTitle,
+          topic: finalTopic,
+          format: generatedFormat,
+          difficulty: generatedDifficulty,
+          timePerQuestion: generatedFormat === "STANDARD" ? 20 : 15,
           isPublic,
           questions: generatedQuestions,
           cnvData: generatedCnv,
           userId: user.id,
         }),
       });
+
       const quizData = await quizRes.json();
       if (!quizData.success) {
-        if (quizData.requireLogin) {
+        if (quizData.code === "AUTH_REQUIRED") {
           openAuthModal("LOGIN");
           return;
         }
@@ -163,9 +222,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           quizId,
           hostId: user.id,
           hostName: user.username || guestName || "Chủ phòng",
-          title: topic,
-          topic,
-          format,
+          title: finalTitle,
+          topic: finalTopic,
+          format: generatedFormat,
           isPublic,
           questions: generatedQuestions,
           cnvData: generatedCnv,
@@ -175,10 +234,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
       // Sync local Zustand
       const localRoom = createRoomLocal({
-        title: topic,
-        topic,
-        format,
-        difficulty,
+        title: finalTitle,
+        topic: finalTopic,
+        format: generatedFormat,
+        difficulty: generatedDifficulty as any,
         questions: generatedQuestions,
         cnvData: generatedCnv,
         isAiGenerated: true,
@@ -204,22 +263,29 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#FFFDF9] rounded-3xl p-6 sm:p-7 max-w-lg w-full border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col gap-4 max-h-[90vh] overflow-y-auto animate-scaleUp relative">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
+      <div className="bg-[#FFFDF9] rounded-3xl p-5 sm:p-7 max-w-xl w-full border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col gap-4 max-h-[92vh] overflow-y-auto animate-scaleUp relative">
+        {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black flex items-center justify-center text-black"
+          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black flex items-center justify-center text-black active:scale-95 transition-all shadow-[1px_1px_0px_#000]"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <div>
-          <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
-            <Bot className="w-5 h-5 text-indigo-600" /> Tạo Đề Bằng AI (DeepSeek & Gemini)
-          </h3>
-          <p className="text-xs text-slate-500 font-medium">
-            AI tự động soạn đề thi chuẩn hóa và lưu trực tiếp vào cơ sở dữ liệu.
-          </p>
+        {/* Modal Header */}
+        <div className="flex items-center gap-3 pr-8">
+          <div className="w-11 h-11 rounded-2xl bg-[#C7F284] border-2 border-black flex items-center justify-center shadow-[2px_2px_0px_#000] shrink-0">
+            <Sparkles className="w-6 h-6 text-black" />
+          </div>
+          <div>
+            <h3 className="text-lg sm:text-xl font-black text-slate-900 leading-tight">
+              Tạo Đề Thi Bằng AI
+            </h3>
+            <p className="text-xs text-slate-600 font-medium mt-0.5">
+              Chỉ cần 1 câu prompt, AI tự động chọn thể thức, gắn nhạc/ảnh và tạo đề đúng chuẩn!
+            </p>
+          </div>
         </div>
 
         {/* Require Login Alert if not signed in */}
@@ -239,318 +305,200 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           </div>
         )}
 
-        {/* Provider Selector: DeepSeek vs Google Gemini */}
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-black text-slate-800 uppercase block">
-            Chọn Mô Hình AI:
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                sound.playClick();
-                setAiProvider("DEEPSEEK");
-              }}
-              className={cn(
-                "p-2.5 rounded-2xl border-2 border-black text-left text-xs font-black transition-all flex items-center justify-between",
-                aiProvider === "DEEPSEEK" ? "bg-[#C7F284] shadow-[2px_2px_0px_#000]" : "bg-white hover:bg-slate-50"
-              )}
-            >
-              <div className="flex flex-col">
-                <span className="flex items-center gap-1">⚡ DeepSeek AI</span>
-                <span className="text-[10px] font-normal text-slate-600">deepseek-chat</span>
-              </div>
-              {aiProvider === "DEEPSEEK" && <CheckCircle className="w-4 h-4 text-black" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                sound.playClick();
-                setAiProvider("GEMINI");
-              }}
-              className={cn(
-                "p-2.5 rounded-2xl border-2 border-black text-left text-xs font-black transition-all flex items-center justify-between",
-                aiProvider === "GEMINI" ? "bg-[#C7F284] shadow-[2px_2px_0px_#000]" : "bg-white hover:bg-slate-50"
-              )}
-            >
-              <div className="flex flex-col">
-                <span className="flex items-center gap-1">✨ Google Gemini</span>
-                <span className="text-[10px] font-normal text-slate-600">gemini-2.0-flash</span>
-              </div>
-              {aiProvider === "GEMINI" && <CheckCircle className="w-4 h-4 text-black" />}
-            </button>
-          </div>
-        </div>
-
-        {/* API Key setting */}
-        <div className="p-2.5 bg-slate-100 rounded-2xl border border-slate-300 flex flex-col gap-1.5 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-black text-slate-700 flex items-center gap-1">
-              <Key className="w-3 h-3 text-amber-500" /> API Key ({aiProvider === "GEMINI" ? "Gemini" : "DeepSeek"}):
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowKeyConfig(!showKeyConfig)}
-              className="text-sky-700 font-bold underline"
-            >
-              {showKeyConfig ? "Ẩn" : "Đổi key"}
-            </button>
-          </div>
-
-          {showKeyConfig ? (
-            <div className="flex gap-1.5 mt-1">
-              <input
-                type="password"
-                value={apiKeyInput}
-                onChange={(e) => {
-                  setApiKeyInput(e.target.value);
-                  setDeepseekApiKey(e.target.value);
-                }}
-                placeholder={aiProvider === "GEMINI" ? "AIzaSy... (hoặc để trống dùng .env)" : "sk-xxxx... (hoặc để trống dùng .env)"}
-                className="flex-1 px-2.5 py-1 rounded-xl border border-black text-xs font-mono"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKeyConfig(false)}
-                className="px-3 py-1 bg-[#C7F284] text-black rounded-xl text-xs font-black border border-black"
-              >
-                Lưu
-              </button>
-            </div>
-          ) : (
-            <span className="text-[11px] text-slate-500">
-              {apiKeyInput ? "Đã nhập key tùy chỉnh" : "Đang sử dụng cấu hình mặc định máy chủ"}
-            </span>
-          )}
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleGenerate} className="flex flex-col gap-3">
-          <div>
-            <label className="text-xs font-black text-slate-800 uppercase block mb-1">
-              Chủ đề câu hỏi:
-            </label>
-            <input
-              type="text"
-              required
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="VD: Kiến thức tổng hợp (Âm nhạc, Phim ảnh, Lịch sử, Khoa học...)"
-              className="w-full px-3.5 py-2 rounded-xl bg-white border-2 border-black text-xs font-bold focus:outline-none"
-            />
-          </div>
-
-          {/* Quick mixed topics */}
-          <div className="flex flex-wrap gap-1">
-            {[
-              { label: "🌟 Tổng hợp (Hỗn hợp)", val: "Kiến thức tổng hợp (Âm nhạc, Phim ảnh, Lịch sử, Khoa học, Thể thao...)" },
-              { label: "🎵 Âm nhạc", val: "Âm nhạc Việt Nam & Quốc tế (Ca sĩ, nhạc sĩ, bài hát bất hủ)" },
-              { label: "🎬 Phim ảnh", val: "Điện ảnh & Phim ảnh (Oscar, bom tấn Hollywood, diễn viên)" },
-              { label: "📜 Lịch sử", val: "Lịch sử Việt Nam & Thế giới (Nhân vật, sự kiện, chiến công)" },
-              { label: "🔬 Khoa học", val: "Khoa học tự nhiên, Công nghệ & Vũ trụ" },
-              { label: "🌍 Địa lý", val: "Địa lý & Văn hóa các quốc gia (Kỳ quan, thủ đô)" },
-              { label: "⚽ Thể thao", val: "Thể thao đỉnh cao (World Cup, Olympic) & Đời sống" },
-            ].map((sug) => (
-              <button
-                key={sug.label}
-                type="button"
-                onClick={() => setTopic(sug.val)}
-                className="px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700 border border-slate-300 transition-colors"
-              >
-                {sug.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Format */}
-          <div>
-            <label className="text-xs font-black text-slate-800 uppercase block mb-1">
-              Thể thức thi đấu:
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  setFormat("STANDARD");
-                }}
-                className={cn(
-                  "p-2.5 rounded-2xl border-2 border-black text-left text-xs font-black transition-all flex items-center justify-between",
-                  format === "STANDARD" ? "bg-[#FF8E8E] shadow-[2px_2px_0px_#000]" : "bg-white"
-                )}
-              >
-                <span>Trắc nghiệm (Quiz.com)</span>
-                {format === "STANDARD" && <CheckCircle className="w-3.5 h-3.5" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  setFormat("OLYMPIA");
-                }}
-                className={cn(
-                  "p-2.5 rounded-2xl border-2 border-black text-left text-xs font-black transition-all flex items-center justify-between",
-                  format === "OLYMPIA" ? "bg-[#FFB74D] shadow-[2px_2px_0px_#000]" : "bg-white"
-                )}
-              >
-                <span>4 Vòng Olympia</span>
-                {format === "OLYMPIA" && <CheckCircle className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Question count for both STANDARD and OLYMPIA */}
-          <div>
-            <div className="flex justify-between items-center text-xs font-black text-slate-800 uppercase mb-1">
-              <span>Số lượng câu hỏi:</span>
-              <span className="font-mono text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
-                {questionCount} câu {questionCount === 40 && "(Tối đa)"}
+        {/* --- MAIN FORM: CHỈ 1 CÂU PROMPT DUY NHẤT --- */}
+        <form onSubmit={handleGenerate} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-black uppercase text-slate-800 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Bot className="w-4 h-4 text-indigo-600" /> Nhập yêu cầu tạo đề:
               </span>
-            </div>
-            <input
-              type="range"
-              min={5}
-              max={40}
-              step={1}
-              value={questionCount}
-              onChange={(e) => setQuestionCount(Number(e.target.value))}
-              className="w-full accent-black cursor-pointer"
-            />
-            {/* Quick Count Selector */}
-            <div className="grid grid-cols-4 gap-1.5 mt-1.5">
-              {[10, 20, 30, 40].map((num) => (
+              <span className="text-[10px] text-slate-500 font-bold">
+                (Tự hiểu chủ đề, thể thức, số lượng, nhạc/ảnh)
+              </span>
+            </label>
+
+            <div className="relative">
+              <textarea
+                rows={3}
+                required
+                value={promptText}
+                onChange={(e) => setPromptText(e.target.value)}
+                placeholder="VD: Tạo 10 câu đố vui âm nhạc V-Pop điền tiếp lời bài hát các hit gần đây có video YouTube phát tiếp..."
+                className="w-full p-3.5 rounded-2xl bg-white border-2 border-black shadow-[2px_3px_0px_#000] text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-black leading-relaxed"
+              />
+              {promptText && (
                 <button
-                  key={num}
                   type="button"
-                  onClick={() => setQuestionCount(num)}
-                  className={cn(
-                    "py-1 rounded-lg text-xs font-black border border-black transition-all",
-                    questionCount === num
-                      ? "bg-black text-[#C7F284] shadow-[1px_1px_0px_#000]"
-                      : "bg-white text-slate-700 hover:bg-slate-100"
-                  )}
+                  onClick={() => setPromptText("")}
+                  className="absolute top-2.5 right-2.5 p-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 text-xs"
+                  title="Xóa nhanh"
                 >
-                  {num === 40 ? "40 (Tối đa)" : `${num} câu`}
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Quick Prompt Chips (1-Click Suggestions) */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-black uppercase text-slate-500">
+              Gợi ý prompt 1-chạm:
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {SAMPLE_PROMPTS.map((sample) => (
+                <button
+                  key={sample.label}
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setPromptText(sample.prompt);
+                  }}
+                  className="p-2 rounded-xl bg-white hover:bg-[#FFE58F] text-slate-800 text-[11px] font-bold border-2 border-black hover:border-black transition-all shadow-[1.5px_2px_0px_#000] text-left flex items-start gap-1.5 active:scale-95 leading-snug"
+                >
+                  <span className="text-base shrink-0">{sample.icon}</span>
+                  <span className="line-clamp-2">{sample.label}</span>
                 </button>
               ))}
             </div>
-            {format === "OLYMPIA" && (
-              <p className="text-[10px] text-slate-500 mt-1 italic">
-                * Olympia sẽ tự động phân bổ câu hỏi vào 4 vòng: Khởi động, Chướng ngại vật, Tăng tốc, Về đích.
-              </p>
+          </div>
+
+          {/* Advanced Settings Collapsible (Mô hình AI & API Key tùy chọn) */}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced(!showAdvanced)}
+              className="text-[11px] font-bold text-slate-600 hover:text-black flex items-center gap-1 transition-colors"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-slate-500" />
+              <span>Tùy chọn nâng cao (Mô hình AI, API Key)</span>
+              {showAdvanced ? (
+                <ChevronUp className="w-3 h-3 text-slate-500" />
+              ) : (
+                <ChevronDown className="w-3 h-3 text-slate-500" />
+              )}
+            </button>
+
+            {showAdvanced && (
+              <div className="mt-2.5 p-3.5 bg-slate-100 rounded-2xl border-2 border-black flex flex-col gap-3 animate-fadeIn text-xs">
+                {/* AI Provider */}
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-black uppercase text-slate-700">
+                    Mô hình AI:
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAiProvider("DEEPSEEK")}
+                      className={cn(
+                        "p-2 rounded-xl border-2 border-black font-black text-xs text-left flex items-center justify-between",
+                        aiProvider === "DEEPSEEK" ? "bg-[#C7F284] shadow-[2px_2px_0px_#000]" : "bg-white"
+                      )}
+                    >
+                      <span>⚡ DeepSeek AI</span>
+                      {aiProvider === "DEEPSEEK" && <CheckCircle className="w-3.5 h-3.5 text-black" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAiProvider("GEMINI")}
+                      className={cn(
+                        "p-2 rounded-xl border-2 border-black font-black text-xs text-left flex items-center justify-between",
+                        aiProvider === "GEMINI" ? "bg-[#C7F284] shadow-[2px_2px_0px_#000]" : "bg-white"
+                      )}
+                    >
+                      <span>✨ Google Gemini</span>
+                      {aiProvider === "GEMINI" && <CheckCircle className="w-3.5 h-3.5 text-black" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* API Key */}
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-black uppercase text-slate-700 flex items-center gap-1">
+                    <Key className="w-3 h-3 text-amber-500" /> API Key ({aiProvider}):
+                  </label>
+                  <input
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => {
+                      setApiKeyInput(e.target.value);
+                      setDeepseekApiKey(e.target.value);
+                    }}
+                    placeholder={
+                      aiProvider === "GEMINI"
+                        ? "AIzaSy... (hoặc để trống để dùng .env máy chủ)"
+                        : "sk-xxxx... (hoặc để trống để dùng .env máy chủ)"
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-black bg-white text-xs font-mono"
+                  />
+                  <span className="text-[10px] text-slate-500">
+                    Để trống sẽ tự động dùng API Key cấu hình sẵn trên máy chủ.
+                  </span>
+                </div>
+              </div>
             )}
           </div>
 
-          {/* Difficulty */}
-          <div>
-            <label className="text-xs font-black text-slate-800 uppercase block mb-1">
-              Độ khó:
-            </label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(["Dễ", "Trung bình", "Khó", "Chuyên sâu"] as const).map((diff) => (
-                <button
-                  key={diff}
-                  type="button"
-                  onClick={() => setDifficulty(diff)}
-                  className={cn(
-                    "py-1.5 rounded-xl border border-black text-xs font-bold transition-all",
-                    difficulty === diff ? "bg-black text-white" : "bg-white text-slate-700"
-                  )}
-                >
-                  {diff}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Access: Public vs Private */}
-          <div>
-            <label className="text-xs font-black text-slate-800 uppercase block mb-1">
-              Quyền hiển thị:
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPublic(true)}
-                className={cn(
-                  "p-2 rounded-xl border-2 border-black text-xs font-bold flex items-center justify-center gap-1.5 transition-all",
-                  isPublic ? "bg-[#C7F284] text-black shadow-[1px_2px_0px_#000]" : "bg-white text-slate-600"
-                )}
-              >
-                <Globe className="w-3.5 h-3.5" /> Công khai
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPublic(false)}
-                className={cn(
-                  "p-2 rounded-xl border-2 border-black text-xs font-bold flex items-center justify-center gap-1.5 transition-all",
-                  !isPublic ? "bg-[#FFA39E] text-black shadow-[1px_2px_0px_#000]" : "bg-white text-slate-600"
-                )}
-              >
-                <Lock className="w-3.5 h-3.5" /> Riêng tư
-              </button>
-            </div>
-          </div>
-
-          {/* Submit AI Generate Button */}
+          {/* Action Button: Bắt đầu tạo đề */}
           <button
             type="submit"
-            disabled={isLoading || !topic.trim() || !user}
-            className="mt-2 w-full py-3 rounded-2xl bg-[#183A37] text-white font-black text-xs uppercase tracking-wider border-2 border-black shadow-[3px_3px_0px_#000] hover:bg-[#204d49] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+            disabled={isLoading || !promptText.trim() || !user}
+            className="w-full py-3.5 rounded-2xl bg-[#C7F284] hover:bg-[#b8eb6a] text-black font-black text-sm sm:text-base border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isLoading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-[#C7F284]" />
-                <span>AI đang soạn thảo đề thi...</span>
+                <Loader2 className="w-5 h-5 animate-spin text-black" />
+                <span>AI đang phân tích prompt & soạn đề...</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-4 h-4 text-[#C7F284]" />
-                <span>Bắt đầu soạn đề với {aiProvider === "GEMINI" ? "Gemini" : "DeepSeek"}</span>
+                <Sparkles className="w-5 h-5 text-black" />
+                <span>Bắt Đầu Tạo Đề Bằng AI</span>
               </>
             )}
           </button>
         </form>
 
-        {/* Status Message */}
+        {/* Status Notification */}
         {statusMessage && (
-          <div className="p-3 bg-slate-100 rounded-2xl border border-slate-300 text-xs font-bold text-slate-800 flex items-center gap-2">
+          <div className="p-3 bg-slate-100 rounded-2xl border border-slate-300 text-xs font-bold text-slate-800 flex items-center gap-2 animate-fadeIn">
             <span>ℹ️</span>
             <span>{statusMessage}</span>
           </div>
         )}
 
-        {/* Preview Generated Questions & Save Button */}
+        {/* --- RESULT PREVIEW CARD (Sau khi tạo thành công) --- */}
         {generatedQuestions && generatedQuestions.length > 0 && (
-          <div className="pt-2 border-t-2 border-black flex flex-col gap-3">
-            {/* Anti-spoiler ready card: Do not reveal questions and answers so the creator can play */}
+          <div className="pt-2 border-t-2 border-black flex flex-col gap-3 animate-scaleUp">
             <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50 to-indigo-50 border-2 border-black shadow-[3px_3px_0px_#000] flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-emerald-950 font-black text-sm">
-                  <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <span>Bộ câu hỏi đã tạo thành công!</span>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-emerald-950 font-black text-sm">
+                    <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+                    <span>{generatedTitle || "Bộ đề đã tạo thành công!"}</span>
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-600 mt-0.5">
+                    Chủ đề: <strong className="text-black">{generatedTopic}</strong> • Thể thức:{" "}
+                    <strong className="text-indigo-800">
+                      {generatedFormat === "STANDARD" ? "Trắc nghiệm Quiz.com" : "4 Vòng Olympia"}
+                    </strong>
+                  </div>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-black text-[#C7F284] text-[10px] font-black">
+
+                <span className="px-2.5 py-1 rounded-full bg-black text-[#C7F284] text-xs font-black shrink-0 border border-black shadow-sm">
                   {generatedQuestions.length} câu
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-white/95 border border-slate-300 text-xs text-slate-700 flex items-center gap-2 shadow-sm">
-                <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  <strong>Nội dung & đáp án được bảo mật</strong> để bạn có thể cùng mọi người thi đấu trực tiếp ngay bây giờ mà không lo lộ đáp án!
+              {/* Standard Badges */}
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                  🎯 Chuẩn 5 dạng: Chọn 1, Chọn nhiều, Kéo thả, Điền từ, Đoán số
                 </span>
-              </div>
-
-              {/* Summary Badges */}
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-400 text-slate-800 text-[11px] font-bold">
-                  🎯 Đa dạng: Trắc nghiệm, Sắp xếp, Đoán số, Điền từ
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                  🖼️ Kèm Video YouTube & Ảnh Unsplash
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-400 text-slate-800 text-[11px] font-bold">
-                  🖼️ Kèm ảnh Unsplash & Video YouTube
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                  💡 Kèm lời giải thích chi tiết
                 </span>
               </div>
 
@@ -561,12 +509,12 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   onClick={() => setShowDetails(!showDetails)}
                   className="text-[11px] text-slate-500 hover:text-slate-800 font-bold underline"
                 >
-                  {showDetails ? "Ẩn danh sách câu hỏi" : "Xem trước câu hỏi (Cảnh báo: Sẽ hiện đáp án)"}
+                  {showDetails ? "Ẩn danh sách câu hỏi" : "Xem trước danh sách câu hỏi"}
                 </button>
               </div>
 
               {showDetails && (
-                <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1 mt-1 border-t border-slate-300 pt-2">
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1 mt-1 border-t border-slate-300 pt-2">
                   {generatedQuestions.map((q, idx) => (
                     <div
                       key={idx}
@@ -576,8 +524,24 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                         #{idx + 1}. {q.prompt}
                       </div>
                       <div className="text-[10px] text-slate-500 flex items-center justify-between">
-                        <span>Lĩnh vực: {q.category}</span>
-                        <span className="text-emerald-700 font-bold">Đáp án: {q.correctAnswer}</span>
+                        <span>
+                          Loại:{" "}
+                          <strong className="text-black">
+                            {q.type === "REORDER"
+                              ? "Sắp xếp"
+                              : q.type === "RANGE"
+                              ? "Đoán số"
+                              : q.type === "MULTIPLE"
+                              ? "Nhiều đáp án"
+                              : q.type === "TYPE_ANSWER"
+                              ? "Điền từ"
+                              : "Chọn 1"}
+                          </strong>
+                          {q.mediaType === "YOUTUBE" && " 🎵 (YouTube)"}
+                        </span>
+                        <span className="text-emerald-700 font-bold truncate max-w-[150px]">
+                          Đ/A: {q.correctAnswer}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -585,6 +549,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               )}
             </div>
 
+            {/* Action Buttons */}
             <div className="flex flex-col gap-2">
               {onApplyQuestions && (
                 <button
@@ -592,13 +557,13 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   onClick={() => {
                     sound.playCorrect();
                     onApplyQuestions(generatedQuestions, generatedCnv, {
-                      topic,
-                      format,
-                      difficulty,
+                      topic: generatedTitle || generatedTopic,
+                      format: generatedFormat,
+                      difficulty: generatedDifficulty,
                     });
                     onClose();
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-[#FFE4A0] text-black font-black text-xs uppercase tracking-wider border-2 border-black shadow-[2px_3px_0px_#000] hover:bg-[#fed97a] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-2"
+                  className="w-full py-2.5 rounded-2xl bg-[#FFE4A0] hover:bg-[#fed97a] text-black font-black text-xs uppercase tracking-wider border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-2"
                 >
                   <Sparkles className="w-4 h-4 text-amber-700" />
                   <span>Áp dụng vào bộ đề đang soạn ({generatedQuestions.length} câu)</span>
@@ -609,7 +574,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 type="button"
                 onClick={handleCreateRoomWithAI}
                 disabled={isSavingRoom}
-                className="w-full py-3 rounded-2xl bg-[#C7F284] text-black font-black text-xs uppercase tracking-wider border-2 border-black shadow-[3px_4px_0px_#000] hover:bg-[#b6e56e] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full py-3.5 rounded-2xl bg-[#C7F284] hover:bg-[#b8eb6a] text-black font-black text-xs uppercase tracking-wider border-2 border-black shadow-[3px_4px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {isSavingRoom ? (
                   <>
@@ -619,7 +584,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 ) : (
                   <>
                     <CheckCircle className="w-4 h-4 text-black" />
-                    <span>Lưu vào DB & Bắt đầu phòng thi</span>
+                    <span>Lưu vào DB & Bắt đầu phòng thi ngay</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

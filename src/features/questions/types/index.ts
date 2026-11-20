@@ -28,17 +28,24 @@ export interface Question {
   points: number;
   category?: string;
 
-  // Media
+  // Question Media
   mediaType?: MediaType;
   imageUrl?: string;
   imageEffect?: ImageEffectType; // "NONE" | "BLUR" | "PIXEL"
 
-  // YouTube
+  // Question YouTube
   youtubeUrl?: string;
   youtubeStart?: number; // start seconds (default 0)
   youtubeEnd?: number; // end seconds (max 30s duration)
   youtubeAutoplay?: boolean; // default true
   musicQuery?: string; // Search query for music video retrieval
+
+  // Explanation Media (Hiển thị sau khi công bố đáp án / Điền tiếp lời bài hát)
+  explanationMediaType?: MediaType; // "NONE" | "IMAGE" | "YOUTUBE"
+  explanationImageUrl?: string;
+  explanationYoutubeUrl?: string;
+  explanationYoutubeStart?: number;
+  explanationYoutubeEnd?: number;
 
   // Specific to VCNV
   rowNumber?: number;

@@ -2,12 +2,15 @@ import { Question, CNVData, OlympiaRoundType } from "@/features/questions/types"
 import { searchYouTubeVideo } from "./youtube";
 import { extractYouTubeId, isValidImageUrl } from "./media";
 import { getUnsplashImageForQuestion } from "./unsplash";
+import { getVerifiedMusicQuizQuestions } from "./vpop-music-database";
 
 export type AIProvider = "DEEPSEEK" | "GEMINI";
 
 export interface AIGenerateRequest {
-  topic: string;
-  format: "STANDARD" | "OLYMPIA";
+  prompt?: string;
+  userPrompt?: string;
+  topic?: string;
+  format?: "STANDARD" | "OLYMPIA";
   questionCount?: number;
   difficulty?: "Dễ" | "Trung bình" | "Khó" | "Chuyên sâu";
   provider?: AIProvider;
@@ -22,6 +25,9 @@ export interface AIGenerateResponse {
   cnvData?: CNVData;
   source: "DEEPSEEK_AI" | "GEMINI_AI" | "SMART_FALLBACK";
   message?: string;
+  title?: string;
+  topic?: string;
+  difficulty?: string;
 }
 
 const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
@@ -180,7 +186,7 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
       q.category === "Âm nhạc" ||
       q.musicQuery ||
       q.mediaType === "YOUTUBE" ||
-      /(bài hát|ca khúc|nhạc sĩ|ca sĩ|giai điệu|MV|nhạc cụ|đoán tên bài)/i.test(q.prompt)
+      /(bài hát|ca khúc|nhạc sĩ|ca sĩ|giai điệu|MV|nhạc cụ|đoán tên bài|lời bài hát|điền lời)/i.test(q.prompt)
   );
 
   await Promise.all(
@@ -189,21 +195,62 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
       if (q.youtubeUrl && extractYouTubeId(q.youtubeUrl)) {
         q.mediaType = "YOUTUBE";
         q.youtubeAutoplay = true;
-        q.youtubeStart = q.youtubeStart || 0;
-        q.youtubeEnd = q.youtubeEnd || 30;
+        q.youtubeStart = q.youtubeStart ?? 20;
+        q.youtubeEnd = q.youtubeEnd ?? (q.youtubeStart + 18);
+        if (
+          q.explanationMediaType === "YOUTUBE" ||
+          q.explanationYoutubeStart !== undefined ||
+          /(lời bài hát|điền tiếp|hát tiếp)/i.test(q.prompt)
+        ) {
+          q.explanationMediaType = "YOUTUBE";
+          q.explanationYoutubeUrl = q.youtubeUrl;
+          if (q.explanationYoutubeStart === undefined) {
+            // Chiếu lại từ trước điểm cắt 4 giây để có đà hát tiếp câu bị khuyết
+            q.explanationYoutubeStart = Math.max(0, q.youtubeEnd - 4);
+            q.explanationYoutubeEnd = q.youtubeEnd + 14;
+          }
+        }
         return;
       }
 
       // Query from AI musicQuery or question prompt
-      const query = q.musicQuery || q.prompt;
+      let query = q.musicQuery || q.prompt;
+      // Clean query: remove prompt framing words so search finds clean music videos
+      query = query
+        .replace(/(Lắng nghe đoạn nhạc sau và|chọn câu hát tiếp theo|điền tiếp lời bài hát|trong bài|của|Điền từ còn thiếu vào chỗ trống:?)/gi, " ")
+        .replace(/lyric\s*video|lyrics|vietsub|karaoke/gi, " ")
+        .replace(/[?":\[\]]/g, " ")
+        .trim();
+
+      // TUYỆT ĐỐI KHÔNG TÌM LYRIC VIDEO (tránh lộ lời trên màn hình)!
+      // Ưu tiên bản "official audio" để người chơi chỉ nghe nhạc, không chép chữ
+      if (!/audio/i.test(query)) {
+        query = `${query} official audio`;
+      }
+
       try {
         const yt = await searchYouTubeVideo(query);
         if (yt && yt.url) {
           q.mediaType = "YOUTUBE";
           q.youtubeUrl = yt.url;
-          q.youtubeStart = q.youtubeStart || 0;
-          q.youtubeEnd = q.youtubeEnd || 30;
+          q.youtubeStart = q.youtubeStart ?? 20;
+          q.youtubeEnd = q.youtubeEnd ?? (q.youtubeStart + 18);
           q.youtubeAutoplay = true;
+
+          // Connect explanation continuation video for lyrics guessing
+          if (
+            q.explanationMediaType === "YOUTUBE" ||
+            q.explanationYoutubeStart !== undefined ||
+            /(lời bài hát|điền tiếp|hát tiếp)/i.test(q.prompt)
+          ) {
+            q.explanationMediaType = "YOUTUBE";
+            q.explanationYoutubeUrl = yt.url;
+            if (q.explanationYoutubeStart === undefined) {
+              // Chiếu lại từ trước điểm cắt 4 giây để có trớn nhạc và đối chiếu đáp án
+              q.explanationYoutubeStart = Math.max(0, q.youtubeEnd - 4);
+              q.explanationYoutubeEnd = q.youtubeEnd + 14;
+            }
+          }
         }
       } catch (err) {
         console.warn("Could not enrich question with YouTube:", query, err);
@@ -274,47 +321,98 @@ async function callAIProvider(
 export async function generateQuizQuestionsWithAI(
   req: AIGenerateRequest
 ): Promise<AIGenerateResponse> {
-  const {
-    topic,
-    format,
-    questionCount = 8,
-    difficulty = "Trung bình",
-    provider = "DEEPSEEK",
-    apiKey,
-    model,
-  } = req;
+  const rawPrompt = req.prompt?.trim() || req.userPrompt?.trim() || req.topic?.trim() || "Kiến thức tổng hợp";
 
-  // Try calling real DeepSeek API
+  // Auto-detect format from prompt if not explicitly specified
+  const isOlympiaRequested =
+    req.format === "OLYMPIA" ||
+    /(đường lên đỉnh olympia|vòng thi olympia|4 vòng thi|chướng ngại vật|vượt chướng ngại vật|vcnv|khởi động.*về đích)/i.test(rawPrompt);
+  const format: "STANDARD" | "OLYMPIA" = isOlympiaRequested ? "OLYMPIA" : (req.format || "STANDARD");
+
+  // Auto-detect question count from prompt: e.g. "10 câu", "15 câu", "5 câu"
+  let questionCount = req.questionCount;
+  if (!questionCount) {
+    const match = rawPrompt.match(/(\d+)\s*(câu|bài|question)/i);
+    if (match) {
+      questionCount = Math.max(4, Math.min(30, parseInt(match[1], 10)));
+    } else {
+      questionCount = format === "OLYMPIA" ? 18 : 10;
+    }
+  }
+
+  // Auto-detect difficulty from prompt
+  let difficulty = req.difficulty || "Trung bình";
+  if (/(chuyên sâu|cực khó|nâng cao|olympic|học sinh giỏi)/i.test(rawPrompt)) {
+    difficulty = "Chuyên sâu";
+  } else if (/(khó|hóc búa|thách thức)/i.test(rawPrompt)) {
+    difficulty = "Khó";
+  } else if (/(dễ|cơ bản|nhẹ nhàng|thiếu nhi|tiểu học|mới bắt đầu)/i.test(rawPrompt)) {
+    difficulty = "Dễ";
+  }
+
+  const topic = req.topic?.trim() || rawPrompt;
+  const { provider = "DEEPSEEK", apiKey, model } = req;
+
+  // Check if prompt specifically asks for "Điền tiếp lời bài hát" / "Đoán lời bài hát"
+  const isLyricsQuiz = /(lời bài hát|điền lời|điền tiếp.*bài hát|đoán.*lời|đoán.*bài hát|v-pop.*lời|vpop.*lời|nhạc.*điền|hát tiếp)/i.test(rawPrompt);
+  if (isLyricsQuiz && format === "STANDARD") {
+    const verifiedQuestions = getVerifiedMusicQuizQuestions(questionCount);
+    return {
+      success: true,
+      format: "STANDARD",
+      title: "Đố Vui Âm Nhạc V-Pop: Điền Tiếp Lời Bài Hát",
+      topic: "Âm nhạc V-Pop",
+      difficulty,
+      questions: verifiedQuestions,
+      source: "SMART_FALLBACK",
+      message: "Đã tạo bộ câu hỏi điền lời bài hát từ kho dữ liệu chuẩn xác 100% lời gốc & bản Official Audio không lộ lyrics",
+    };
+  }
+
+  // Try calling real DeepSeek or Gemini API
   try {
     if (format === "STANDARD") {
-      const systemPrompt = `Bạn là chuyên gia khảo thí và biên soạn đề thi đố vui trí tuệ đỉnh cao tương tự Quiz.com / Đường Lên Đỉnh Olympia / Ai Là Triệu Phú.
-Hãy tạo đề thi bằng Tiếng Việt theo chủ đề được yêu cầu.
+      const systemPrompt = `Bạn là chuyên gia biên soạn đề thi đố vui và game show trực tiếp số 1 Việt Nam (chuẩn Quiz.com / Kahoot / Ai Là Triệu Phú / Olympia).
+Người dùng cung cấp 1 câu PROMPT yêu cầu tạo đề. Hãy phân tích câu prompt này và tự động sáng tạo ra trọn bộ đề thi theo đúng chuẩn của hệ thống:
 
-ĐẶC BIỆT KHI CHỦ ĐỀ LÀ KIẾN THỨC TỔNG HỢP / HỖN HỢP:
-Hãy phân bổ phong phú, đan xen cân đối giữa các lĩnh vực hấp dẫn:
-- 🎵 Âm nhạc (Bài hát kinh điển, ca sĩ, nhạc sĩ Việt Nam & quốc tế, nhạc cụ, giải thưởng âm nhạc)
-- 🎬 Điện ảnh & Phim ảnh (Phim bom tấn, phim kinh điển, đạo diễn, diễn viên, giải Oscar, phim hoạt hình)
-- 📜 Lịch sử & Nhân vật (Sự kiện lịch sử hào hùng, danh nhân thế giới & Việt Nam, các triều đại, phát minh)
-- 🔬 Khoa học & Công nghệ (Trí tuệ nhân tạo, vũ trụ, vật lý, hóa học, sinh học, tự nhiên)
-- 🌍 Địa lý & Văn hóa (Kỳ quan thế giới, danh lam thắng cảnh, thủ đô, phong tục độc đáo)
-- ⚽ Thể thao & Đời sống (Bóng đá, Olympic, các môn thể thao, kiến thức đời sống thông thái)
+YÊU CẦU ĐỘC ĐÁO & CHUẨN XÁC:
+1. "title": Tiêu đề đề thi hấp dẫn, đúng phong cách game show (VD: "Đố Vui Âm Nhạc: Điền Tiếp Lời Bài Hát V-Pop", "Hào Khí Điện Biên Phủ: 56 Ngày Đêm Lịch Sử").
+2. "topic": Tên chủ đề ngắn gọn xúc tích (VD: "Âm nhạc V-Pop", "Lịch sử Việt Nam").
 
-QUY TẮC BẮT BUỘC CHO CÂU HỎI ÂM NHẠC:
-Đối với mỗi câu hỏi về Âm nhạc (hoặc có đề cập ca khúc, MV, nhạc sĩ, ca sĩ, giai điệu):
-- BẮT BUỘC cung cấp trường "musicQuery" chứa chính xác "Tên bài hát - Nghệ sĩ/Nhạc sĩ" (Ví dụ: "Tiến quân ca Văn Cao", "See Tình Hoàng Thùy Linh", "Bohemian Rhapsody Queen", "Lạc Trôi Sơn Tùng M-TP").
-- Đặt "mediaType": "YOUTUBE", "youtubeStart": 15, "youtubeEnd": 45 để hệ thống tự động lấy video YouTube tương ứng.
-
-Mỗi câu hỏi BẮT BUỘC ghi rõ lĩnh vực cụ thể vào trường "category" (VD: "Âm nhạc", "Phim ảnh", "Lịch sử", "Khoa học", "Địa lý", "Thể thao").
-
-Hỗ trợ và BẮT BUỘC ĐA DẠNG HÓA các dạng câu hỏi phong phú sau:
+3. BẮT BUỘC ĐA DẠNG HÓA 5 DẠNG CÂU HỎI CHUẨN CỦA TRANG:
+Trang web có 5 dạng câu hỏi đặc sắc sau, BẮT BUỘC phân bổ đan xen để tạo sự kịch tính cho người chơi:
 - "SINGLE": Trắc nghiệm 1 đáp án đúng (4 options: A, B, C, D)
-- "MULTIPLE": Chọn nhiều đáp án đúng (4 options, 2-3 đáp án đúng)
-- "TYPE_ANSWER": Điền từ khuyết / gõ từ ngắn
-- "REORDER": Sắp xếp các mục theo thứ tự chính xác (thời gian, quy trình, độ lớn, sự kiện). Cung cấp mảng "options" (đã xáo trộn) và "correctOrder" (mảng thứ tự đúng).
-- "RANGE": Dự đoán con số / mốc năm / độ lớn. Cung cấp "rangeMin", "rangeMax", "rangeCorrect", "rangeTolerance".
+- "MULTIPLE": Chọn nhiều đáp án đúng (4 options, cung cấp mảng "correctAnswers" gồm 2-3 đáp án đúng, "correctAnswer" là chuỗi nối bằng dấu phẩy)
+- "TYPE_ANSWER": Điền từ / gõ đáp án ngắn (cung cấp "correctAnswer" và mảng "acceptedAnswers" gồm các biến thể không dấu, viết hoa/thường)
+- "REORDER": Sắp xếp theo thứ tự chính xác (thời gian, diễn biến, độ lớn...). Cung cấp "options" (mảng xáo trộn) và "correctOrder" (mảng thứ tự đúng từ trước đến sau)
+- "RANGE": Ước lượng con số / mốc năm / thanh trượt. Cung cấp "rangeMin", "rangeMax", "rangeCorrect", "rangeTolerance" (sai số cho phép ±1 hoặc ±2)
+
+4. QUY TẮC ĐẶC BIỆT KHI CÂU HỎI LÀ ÂM NHẠC HOẶC ĐIỀN TIẾP LỜI BÀI HÁT:
+Nếu prompt hoặc câu hỏi liên quan đến Âm nhạc, đoán bài hát, điền tiếp lời bài hát:
+- "prompt": BẮT BUỘC trích dẫn CHÍNH XÁC 100% từng từ câu hát gốc dẫn dắt và chỗ trống [ ? ] (TUYỆT ĐỐI KHÔNG TỰ BỊA LỜI BÀI HÁT HOẶC TRÍCH LỆCH LỜI):
+  Ví dụ: "Lắng nghe đoạn nhạc và chọn câu hát tiếp theo vào chỗ trống [ ? ] trong bài 'Nơi Này Có Anh' của Sơn Tùng M-TP:\n\"Cầm tay anh, dựa vai anh, kề bên anh nơi này có anh / Gió mang câu tình ca, ngàn ánh sao vụt qua / Nhẹ ôm lấy em... [ ? ]\""
+- "type": "SINGLE" hoặc "TYPE_ANSWER"
+- "category": "Âm nhạc"
+- "mediaType": "YOUTUBE"
+- "musicQuery": "[Tên bài hát] [Tên ca sĩ] official audio" (BẮT BUỘC TÌM BẢN OFFICIAL AUDIO, TUYỆT ĐỐI KHÔNG DÙNG LYRIC VIDEO VÌ SẼ LỘ CHỮ TRÊN MÀN HÌNH!)
+- "youtubeStart": Giây bắt đầu câu hát dẫn dắt (thường 20 - 45s hoặc đoạn điệp khúc nổi tiếng)
+- "youtubeEnd": Giây CHÍNH XÁC ngắt tạm dừng bài hát ngay trước từ/câu cần đoán! (Thời lượng clip từ 12 - 20 giây để người chơi nghe vừa vặn)
+- "explanationMediaType": "YOUTUBE"
+- "explanationYoutubeStart": Giây phát lại đoạn giải thích (bắt đầu từ trước điểm ngắt 4 giây: youtubeEnd - 4 để có đà nhạc bắt tai)
+- "explanationYoutubeEnd": Giây kết thúc sau khi ca sĩ đã hát xong câu đáp án đúng (thường là youtubeEnd + 14)
+- "correctAnswer": Câu hát tiếp theo CHUẨN XÁC 100% theo bản gốc của ca sĩ, không được tự ý sửa chữ.
+- "explanation": "Lời bài hát chính xác tiếp theo: '...' - Trích ca khúc [Tên bài hát] sáng tác bởi [Nhạc sĩ]..."
+
+5. QUY TẮC GIẢI THÍCH CHI TIẾT ("explanation"):
+Mọi câu hỏi BẮT BUỘC có trường "explanation" giải thích cặn kẽ vì sao đáp án đúng, nguồn gốc bối cảnh hoặc kiến thức mở rộng thú vị.
+- Điểm số "points": 1000 - 1500đ.
+- Thời gian "timeLimit": 20 - 30 giây.
 
 Đầu ra BẮT BUỘC là 1 đối tượng JSON có cấu trúc chính xác sau:
 {
+  "title": "Tiêu đề bộ đề",
+  "topic": "Chủ đề",
+  "difficulty": "Dễ / Trung bình / Khó / Chuyên sâu",
   "questions": [
     {
       "prompt": "Nội dung câu hỏi rõ ràng, hấp dẫn",
@@ -332,28 +430,23 @@ Hỗ trợ và BẮT BUỘC ĐA DẠNG HÓA các dạng câu hỏi phong phú sa
       "mediaType": "NONE" hoặc "YOUTUBE",
       "musicQuery": "Tên bài hát - Nhạc sĩ/Ca sĩ (nếu là câu hỏi Âm nhạc)",
       "youtubeStart": 15,
-      "youtubeEnd": 45,
+      "youtubeEnd": 30,
+      "explanationMediaType": "NONE" hoặc "YOUTUBE",
+      "explanationYoutubeStart": 30,
+      "explanationYoutubeEnd": 45,
       "timeLimit": 20,
       "points": 1000,
-      "explanation": "Giải thích ngắn gọn súc tích vì sao đáp án này đúng"
+      "explanation": "Giải thích chi tiết đáp án"
     }
   ]
 }
 Chỉ trả về JSON thuần túy, không có văn bản giải thích nào khác ngoài JSON.`;
 
       const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
-      const userPrompt = `Hãy tạo chính xác ${questionCount} câu hỏi (số lượng: ${questionCount}) về chủ đề: "${topic}".
+      const userPrompt = `Yêu cầu tạo đề từ người dùng: "${rawPrompt}".
+Hãy phân tích yêu cầu này và tạo chính xác ${questionCount} câu hỏi (số lượng: ${questionCount}) đa dạng, kịch tính, chuẩn format trang web.
 Độ khó: ${difficulty}. Mã sinh đề mới: [Session #${sessionNonce}].
-
-YÊU CẦU ĐỘC ĐÁO & TRÁNH TRÙNG LẶP TUYỆT ĐỐI:
-- Đây là một lượt tạo đề hoàn toàn mới. TUYỆT ĐỐI KHÔNG lặp lại các câu hỏi phổ biến, sáo mòn hoặc đã xuất hiện ở những lần tạo đề trước đó.
-- Hãy tìm kiếm các câu hỏi sáng tạo, mở rộng kiến thức thú vị, các mốc sự kiện hoặc chi tiết bất ngờ, có chiều sâu tư duy nhưng chính xác 100%.
-
-LƯU Ý ĐẶC BIỆT VỀ KIẾN THỨC HỖN HỢP & ĐA DẠNG DẠNG CÂU HỎI:
-- Phân bổ đan xen các câu hỏi đa dạng về: Âm nhạc (bài hát, ca sĩ, ban nhạc), Phim ảnh & Điện ảnh (phim chiếu rạp, diễn viên, Oscar), Lịch sử (nhân vật, sự kiện), Khoa học công nghệ & Vũ trụ, Địa lý & Văn hóa, Thể thao & Đời sống.
-- BẮT BUỘC ĐAN XEN ĐA DẠNG CÁC KIỂU CÂU HỎI: SINGLE (chọn 1), MULTIPLE (chọn nhiều), TYPE_ANSWER (điền từ), REORDER (sắp xếp thứ tự thời gian/quy trình), RANGE (ước lượng con số).
-- Ghi đúng tên lĩnh vực vào trường "category".
-- Với các câu hỏi Âm nhạc, BẮT BUỘC ghi rõ trường "musicQuery" (ví dụ: "Tên bài hát - Nghệ sĩ") để hệ thống tự động gắn video YouTube!`;
+Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multiple, Reorder, Range, Type Answer) và quy tắc câu hỏi Âm nhạc / Lời bài hát nếu có liên quan.`;
 
       const { raw: aiRaw, usedProvider } = await callAIProvider(
         userPrompt,
@@ -362,9 +455,13 @@ LƯU Ý ĐẶC BIỆT VỀ KIẾN THỨC HỖN HỢP & ĐA DẠNG DẠNG CÂU H�
         apiKey,
         model
       );
-      const parsed = cleanAndParseJSON<{ questions: any[] }>(aiRaw);
+      const parsed = cleanAndParseJSON<{ title?: string; topic?: string; difficulty?: string; questions: any[] }>(aiRaw);
 
       if (parsed && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+        const finalTitle = parsed.title || topic;
+        const finalTopic = parsed.topic || topic;
+        const finalDifficulty = parsed.difficulty || difficulty;
+
         const questions: Question[] = parsed.questions.map((q, idx) => {
           const type =
             q.type === "MULTIPLE"
@@ -392,7 +489,7 @@ LƯU Ý ĐẶC BIỆT VỀ KIẾN THỨC HỖN HỢP & ĐA DẠNG DẠNG CÂU H�
             round: "STANDARD" as any,
             type,
             prompt: q.prompt,
-            category: q.category || topic,
+            category: q.category || finalTopic,
             options: (type === "SINGLE" || type === "MULTIPLE" || type === "REORDER")
               ? (Array.isArray(q.options) ? q.options : ["A", "B", "C", "D"])
               : undefined,
@@ -414,9 +511,14 @@ LƯU Ý ĐẶC BIỆT VỀ KIẾN THỨC HỖN HỢP & ĐA DẠNG DẠNG CÂU H�
             musicQuery: q.musicQuery,
             imageUrl: q.imageUrl,
             youtubeUrl: q.youtubeUrl,
-            youtubeStart: q.youtubeStart || 0,
+            youtubeStart: q.youtubeStart || 15,
             youtubeEnd: q.youtubeEnd || 30,
             youtubeAutoplay: true,
+            explanationMediaType: q.explanationMediaType || (q.mediaType === "YOUTUBE" ? "YOUTUBE" : undefined),
+            explanationImageUrl: q.explanationImageUrl,
+            explanationYoutubeUrl: q.explanationYoutubeUrl,
+            explanationYoutubeStart: q.explanationYoutubeStart,
+            explanationYoutubeEnd: q.explanationYoutubeEnd,
             timeLimit: q.timeLimit || 20,
             points: q.points || 1000,
             explanation: q.explanation || "",
@@ -434,9 +536,12 @@ LƯU Ý ĐẶC BIỆT VỀ KIẾN THỨC HỖN HỢP & ĐA DẠNG DẠNG CÂU H�
         return {
           success: true,
           format: "STANDARD",
+          title: finalTitle,
+          topic: finalTopic,
+          difficulty: finalDifficulty as any,
           questions,
           source: usedProvider,
-          message: `${providerName} đã tạo thành công ${questions.length} câu hỏi theo chủ đề "${topic}".`,
+          message: `${providerName} đã tự động biên soạn thành công ${questions.length} câu hỏi theo yêu cầu: "${rawPrompt}".`,
         };
       }
     } else {
@@ -631,13 +736,20 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
 
         const providerName = usedProvider === "GEMINI_AI" ? "Google Gemini AI" : "DeepSeek AI";
 
+        const finalTitle = parsed.title || topic;
+        const finalTopic = parsed.topic || topic;
+        const finalDifficulty = parsed.difficulty || difficulty;
+
         return {
           success: true,
           format: "OLYMPIA",
+          title: finalTitle,
+          topic: finalTopic,
+          difficulty: finalDifficulty as any,
           questions,
           cnvData,
           source: usedProvider,
-          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia cho chủ đề "${topic}".`,
+          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia cho chủ đề "${finalTopic}".`,
         };
       }
     }
@@ -980,6 +1092,9 @@ function generateSmartFallback(
     return {
       success: true,
       format: "STANDARD",
+      title: topic ? `Đề Thi: ${topic}` : "Bộ Đề Thi Trí Tuệ Tổng Hợp",
+      topic: topic || "Kiến thức tổng hợp",
+      difficulty: difficulty || "Trung bình",
       questions,
       source: "SMART_FALLBACK",
       message: `Đã chuẩn bị ${questions.length} câu hỏi kiến thức phong phú đa dạng (Trắc nghiệm, Nhiều đáp án, Điền từ, Sắp xếp, Đoán số).`,
@@ -1183,6 +1298,9 @@ function generateSmartFallback(
   return {
     success: true,
     format: "OLYMPIA",
+    title: topic ? `Olympia: ${topic}` : "Đường Lên Đỉnh Olympia Trí Tuệ",
+    topic: topic || "Đường Lên Đỉnh Olympia",
+    difficulty: difficulty || "Trung bình",
     questions,
     cnvData,
     source: "SMART_FALLBACK",

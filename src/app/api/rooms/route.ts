@@ -303,11 +303,25 @@ export async function PUT(request: Request) {
 
       if (currentPhase === "QUESTION") {
         // Skip question to answer reveal
+        const currentQData = questions[currentQIdx];
+        let revealDuration = 8;
+        if (
+          currentQData?.explanationYoutubeStart !== undefined &&
+          currentQData?.explanationYoutubeEnd !== undefined
+        ) {
+          const clipLen = currentQData.explanationYoutubeEnd - currentQData.explanationYoutubeStart;
+          revealDuration = Math.max(8, Math.min(30, clipLen + 2));
+        } else if (currentQData?.explanationYoutubeUrl) {
+          revealDuration = 15;
+        } else if (currentQData?.explanationImageUrl || currentQData?.explanation) {
+          revealDuration = 10;
+        }
+
         nextGameState = {
           ...nextGameState,
           phase: "ANSWER_REVEAL",
           phaseStartTime: Date.now(),
-          phaseDuration: 5,
+          phaseDuration: revealDuration,
         };
       } else if (currentPhase === "ANSWER_REVEAL") {
         // Skip answer reveal to round leaderboard
@@ -404,12 +418,26 @@ export async function PUT(request: Request) {
           isPaused: false,
         };
       } else if (currentPhase === "QUESTION") {
-        // Step 1: Move to Answer Reveal (5s) where correct answer & right/wrong contestants are shown!
+        // Step 1: Move to Answer Reveal where correct answer, right/wrong contestants & explanation media are shown!
+        const currentQData = questions[currentQIdx];
+        let revealDuration = 8;
+        if (
+          currentQData?.explanationYoutubeStart !== undefined &&
+          currentQData?.explanationYoutubeEnd !== undefined
+        ) {
+          const clipLen = currentQData.explanationYoutubeEnd - currentQData.explanationYoutubeStart;
+          revealDuration = Math.max(8, Math.min(30, clipLen + 2));
+        } else if (currentQData?.explanationYoutubeUrl) {
+          revealDuration = 15;
+        } else if (currentQData?.explanationImageUrl || currentQData?.explanation) {
+          revealDuration = 10;
+        }
+
         nextGameState = {
           ...gameState,
           phase: "ANSWER_REVEAL",
           phaseStartTime: Date.now(),
-          phaseDuration: 5,
+          phaseDuration: revealDuration,
           isPaused: false,
         };
       } else if (currentPhase === "ANSWER_REVEAL") {

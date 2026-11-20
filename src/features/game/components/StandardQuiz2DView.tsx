@@ -32,6 +32,10 @@ import {
   Play,
   FastForward,
   GripVertical,
+  Sparkles,
+  Music,
+  Lightbulb,
+  Image as ImageIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
@@ -144,59 +148,105 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
 
   const [isMuted, setIsMuted] = useState(false);
   const youtubeIframeRef = useRef<HTMLIFrameElement>(null);
+  const explanationIframeRef = useRef<HTMLIFrameElement>(null);
 
-  // Youtube Embed URL with start/end capping at max 30s & hidden controls
+  // Question Youtube Embed URL with start/end capping at max 30s & hidden controls
   const youtubeEmbed = getYouTubeEmbedUrl(currentQ?.youtubeUrl, {
     start: currentQ?.youtubeStart || 0,
     end: currentQ?.youtubeEnd || (currentQ?.youtubeStart || 0) + 30,
     autoplay: currentQ?.youtubeAutoplay !== false,
     mute: isMuted,
     hideControls: true,
+    loop: false,
   });
+
+  // Explanation Media Detection (Điền tiếp lời bài hát hoặc Video / Ảnh giải thích sau câu hỏi)
+  const hasExplanationVideo = Boolean(
+    currentQ?.explanationMediaType === "YOUTUBE" ||
+    currentQ?.explanationYoutubeUrl ||
+    currentQ?.youtubeUrl
+  );
+
+  const expVideoUrl = currentQ?.explanationYoutubeUrl || currentQ?.youtubeUrl;
+  const cutPoint = currentQ?.youtubeEnd ?? ((currentQ?.youtubeStart || 0) + 20);
+  // Replay cut section: play from 4s before cut point so contestants hear the lead-in to the answer!
+  const expStart = currentQ?.explanationYoutubeStart !== undefined
+    ? currentQ.explanationYoutubeStart
+    : Math.max(0, cutPoint - 4);
+  const expEnd = currentQ?.explanationYoutubeEnd !== undefined
+    ? currentQ.explanationYoutubeEnd
+    : Math.min(expStart + 25, cutPoint + 14);
+
+  const explanationYoutubeEmbed =
+    hasExplanationVideo && showAnswerReveal
+      ? getYouTubeEmbedUrl(expVideoUrl, {
+          start: expStart,
+          end: expEnd,
+          autoplay: true,
+          mute: isMuted,
+          hideControls: true,
+          loop: false,
+        })
+      : null;
+
+  const hasExplanationImage = Boolean(
+    !hasExplanationVideo &&
+    (currentQ?.explanationMediaType === "IMAGE" || currentQ?.explanationImageUrl)
+  );
+  const explanationImageUrl = currentQ?.explanationImageUrl;
+
+  // Track if question video has reached the cut point (chỗ cần đoán)
+  const [isClipPausedAtCutPoint, setIsClipPausedAtCutPoint] = useState(false);
 
   // Host Pause / Resume Video & Sound Synchronizer
   useEffect(() => {
-    const iframe = youtubeIframeRef.current;
+    const iframes = [youtubeIframeRef.current, explanationIframeRef.current];
     if (gameState?.isPaused) {
       sound.pauseAll();
-      try {
-        iframe?.contentWindow?.postMessage(
-          JSON.stringify({ event: "command", func: "pauseVideo", args: "" }),
-          "*"
-        );
-      } catch {}
+      iframes.forEach((iframe) => {
+        try {
+          iframe?.contentWindow?.postMessage(
+            JSON.stringify({ event: "command", func: "pauseVideo", args: "" }),
+            "*"
+          );
+        } catch {}
+      });
     } else {
       sound.resumeAll();
-      try {
-        iframe?.contentWindow?.postMessage(
-          JSON.stringify({ event: "command", func: "playVideo", args: "" }),
-          "*"
-        );
-      } catch {}
+      iframes.forEach((iframe) => {
+        try {
+          iframe?.contentWindow?.postMessage(
+            JSON.stringify({ event: "command", func: "playVideo", args: "" }),
+            "*"
+          );
+        } catch {}
+      });
     }
   }, [gameState?.isPaused]);
 
-  // YouTube video auto-loop mechanism
+  // Pause video when it reaches the cut point (chỗ cần đoán) so contestants have quiet time to guess!
   useEffect(() => {
-    if (!youtubeEmbed || !currentQ?.youtubeUrl) return;
+    if (!youtubeEmbed || !currentQ?.youtubeUrl || showAnswerReveal) {
+      setIsClipPausedAtCutPoint(false);
+      return;
+    }
 
     const startSec = currentQ.youtubeStart || 0;
-    const endSec = currentQ.youtubeEnd || (startSec + 30);
-    const clipDuration = Math.min(30, Math.max(5, endSec - startSec));
+    const endSec = currentQ.youtubeEnd || (startSec + 20);
+    const clipDuration = Math.min(30, Math.max(4, endSec - startSec));
 
     let elapsed = 0;
-    const loopTimer = setInterval(() => {
+    setIsClipPausedAtCutPoint(false);
+
+    const checkTimer = setInterval(() => {
       if (gameState?.isPaused) return;
       elapsed += 1;
       if (elapsed >= clipDuration) {
-        elapsed = 0;
+        clearInterval(checkTimer);
+        setIsClipPausedAtCutPoint(true);
         try {
           youtubeIframeRef.current?.contentWindow?.postMessage(
-            JSON.stringify({ event: "command", func: "seekTo", args: [startSec, true] }),
-            "*"
-          );
-          youtubeIframeRef.current?.contentWindow?.postMessage(
-            JSON.stringify({ event: "command", func: "playVideo", args: "" }),
+            JSON.stringify({ event: "command", func: "pauseVideo", args: "" }),
             "*"
           );
         } catch {}
@@ -206,36 +256,48 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     const handleMessage = (event: MessageEvent) => {
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
-        if (data?.event === "onStateChange" && data?.info === 0) {
-          elapsed = 0;
-          youtubeIframeRef.current?.contentWindow?.postMessage(
-            JSON.stringify({ event: "command", func: "seekTo", args: [startSec, true] }),
-            "*"
-          );
-          youtubeIframeRef.current?.contentWindow?.postMessage(
-            JSON.stringify({ event: "command", func: "playVideo", args: "" }),
-            "*"
-          );
+        // YouTube Player state 0 is ENDED, 2 is PAUSED
+        if (data?.event === "onStateChange" && (data?.info === 0 || data?.info === 2)) {
+          setIsClipPausedAtCutPoint(true);
         }
       } catch {}
     };
 
     window.addEventListener("message", handleMessage);
     return () => {
-      clearInterval(loopTimer);
+      clearInterval(checkTimer);
       window.removeEventListener("message", handleMessage);
     };
-  }, [youtubeEmbed, currentQ?.youtubeUrl, currentQ?.youtubeStart, currentQ?.youtubeEnd, gameState?.isPaused]);
+  }, [currentIndex, currentQ?.youtubeUrl, currentQ?.youtubeStart, currentQ?.youtubeEnd, showAnswerReveal, gameState?.isPaused]);
+
+  // Replay question audio clip if contestant wants to listen again
+  const handleReplayClip = () => {
+    sound.playClick();
+    setIsClipPausedAtCutPoint(false);
+    const startSec = currentQ?.youtubeStart || 0;
+    try {
+      youtubeIframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: "seekTo", args: [startSec, true] }),
+        "*"
+      );
+      youtubeIframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: "playVideo", args: "" }),
+        "*"
+      );
+    } catch {}
+  };
 
   const toggleVideoMute = () => {
     const next = !isMuted;
     setIsMuted(next);
-    try {
-      youtubeIframeRef.current?.contentWindow?.postMessage(
-        JSON.stringify({ event: "command", func: next ? "mute" : "unMute", args: "" }),
-        "*"
-      );
-    } catch {}
+    [youtubeIframeRef.current, explanationIframeRef.current].forEach((iframe) => {
+      try {
+        iframe?.contentWindow?.postMessage(
+          JSON.stringify({ event: "command", func: next ? "mute" : "unMute", args: "" }),
+          "*"
+        );
+      } catch {}
+    });
   };
 
   // Sync player name if user logs in or prop changes
@@ -267,6 +329,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     // Only reset user's local inputs when switching to a DIFFERENT question
     if (currentQIndexRef.current !== currentIndex) {
       currentQIndexRef.current = currentIndex;
+      setIsClipPausedAtCutPoint(false);
       setManualUnveilImage(false);
       setSelectedOption(null);
       setSelectedMultiple([]);
@@ -758,6 +821,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
       setTypedAnswer("");
       setIsAnswered(false);
       setIsCorrect(null);
+      setIsClipPausedAtCutPoint(false);
       setTimeRemaining(questions[nextIdx]?.timeLimit || timePerQuestion);
     }
   };
@@ -771,6 +835,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setTypedAnswer("");
     setIsAnswered(false);
     setIsCorrect(null);
+    setIsClipPausedAtCutPoint(false);
     setRevealedCorrectUpTo(-1);
     setDraggingIndex(null);
     setScore(0);
@@ -1683,6 +1748,22 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
                           : currentQ.correctAnswer
                       }. ${currentQ.explanation || ""}`}
                 </p>
+
+                {(hasExplanationVideo || hasExplanationImage) && (
+                  <span className="inline-flex items-center gap-1.5 mt-2 text-[10px] font-black bg-black text-[#C7F284] px-2.5 py-0.5 rounded-full border border-black shadow-sm">
+                    {hasExplanationVideo ? (
+                      <>
+                        <Music className="w-3 h-3 text-[#C7F284] animate-bounce" />
+                        <span>Xem đoạn phát tiếp bài hát ở bên phải ➔</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImageIcon className="w-3 h-3 text-[#C7F284]" />
+                        <span>Xem ảnh giải thích ở bên phải ➔</span>
+                      </>
+                    )}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1766,74 +1847,41 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               </div>
             </div>
 
-            {/* Media 1: Image with Blur / Pixel Progressive Reveal (Mở rộng kích thước to hơn) */}
-            {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
-              <div className="relative w-full max-h-80 sm:max-h-96 md:max-h-[380px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={currentQ.imageUrl}
-                  alt="Question Illustration"
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src !== FALLBACK_IMAGE_URL) {
-                      target.src = FALLBACK_IMAGE_URL;
-                    }
-                  }}
-                  className={cn("max-h-80 sm:max-h-96 md:max-h-[380px] w-full object-contain transition-all duration-700 ease-out")}
-                  style={{
-                    filter:
-                      imageEffect === "BLUR"
-                        ? `blur(${dynamicBlurPx}px)`
-                        : imageEffect === "PIXEL"
-                        ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
-                        : undefined,
-                  }}
-                />
-
-                {/* Hint & Manual Unveil Button for blur/pixel effects */}
-                {imageEffect !== "NONE" && !isAnswered && (
-                  <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setManualUnveilImage(!manualUnveilImage)}
-                      className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
-                    >
-                      <Eye className="w-3 h-3" />
-                      {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
-                    </button>
-                  </div>
-                )}
-                {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
-                  <span className="absolute bottom-2 left-2 bg-black/75 text-white text-[10px] font-mono px-2 py-0.5 rounded">
-                    Ảnh mở rõ dần ({Math.round(timeRemaining)}s)
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Media 2: YouTube Video Player (To hơn & ẩn triệt để 100% controls/title/watermark) */}
-            {youtubeEmbed && (
-              <div className="flex flex-col gap-1 w-full mx-auto">
+            {/* ================= MEDIA DISPLAY: QUESTION MEDIA OR EXPLANATION MEDIA ================= */}
+            {showAnswerReveal && hasExplanationVideo && explanationYoutubeEmbed ? (
+              /* 1. EXPLANATION VIDEO / SONG LYRICS CONTINUATION PLAYER */
+              <div className="flex flex-col gap-1 w-full mx-auto animate-scaleUp">
                 <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
-                  {/* Shift & scale iframe by 135% centered to crop out all YouTube controls, titles, icons and logos */}
                   <iframe
-                    ref={youtubeIframeRef}
-                    src={youtubeEmbed}
-                    title="YouTube Video"
+                    ref={explanationIframeRef}
+                    src={explanationYoutubeEmbed}
+                    title="Explanation Video"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
                   />
-                  {/* Top masking bar */}
+                  {/* Top masking bar with lively music indicator */}
                   <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black via-black/90 to-transparent z-15 pointer-events-none flex items-center px-4">
-                    <span className="text-[10px] font-black tracking-widest uppercase text-white/90 flex items-center gap-1.5 drop-shadow">
-                      <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
-                      Clip âm thanh / Video câu hỏi
+                    <span className="text-[10px] font-black tracking-widest uppercase text-white/95 flex items-center gap-1.5 drop-shadow">
+                      <Music className="w-3.5 h-3.5 text-[#C7F284] animate-bounce inline-block" />
+                      🎬 Chiếu lại đoạn bị cắt & Hát tiếp câu đúng
                     </span>
                   </div>
                   {/* Bottom masking bar */}
-                  <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
-                  {/* Full transparent blocker prevents hover controls or clicks */}
+                  <div className="absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
                   <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
+
+                  {/* Bottom indicator displaying correct answer */}
+                  <div className="absolute bottom-2 left-3 right-3 z-25 bg-black/85 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-white/20 text-white text-xs font-black flex items-center justify-between shadow-lg pointer-events-none">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className="text-[#C7F284] font-black shrink-0">✓ Lời bài hát đúng:</span>
+                      <span className="text-white font-bold truncate">
+                        {currentQ?.correctAnswer || (currentQ?.options && currentQ.options[0])}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-amber-300 font-mono shrink-0 ml-2">
+                      {expStart}s ➔ {expEnd}s
+                    </span>
+                  </div>
                   {/* Volume toggle button */}
                   <button
                     type="button"
@@ -1854,6 +1902,139 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
                   </button>
                 </div>
               </div>
+            ) : showAnswerReveal && hasExplanationImage && explanationImageUrl ? (
+              /* 2. EXPLANATION IMAGE DISPLAY */
+              <div className="relative w-full max-h-80 sm:max-h-96 md:max-h-[380px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group animate-scaleUp">
+                <div className="absolute top-2 left-2 z-10 bg-black/85 text-white text-[10px] font-black uppercase px-2.5 py-1 rounded-full border border-white/20 flex items-center gap-1 shadow">
+                  <ImageIcon className="w-3 h-3 text-[#C7F284]" />
+                  <span>Ảnh giải thích đáp án</span>
+                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={explanationImageUrl}
+                  alt="Explanation Illustration"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== FALLBACK_IMAGE_URL) {
+                      target.src = FALLBACK_IMAGE_URL;
+                    }
+                  }}
+                  className="max-h-80 sm:max-h-96 md:max-h-[380px] w-full object-contain"
+                />
+              </div>
+            ) : (
+              /* 3. ORIGINAL QUESTION MEDIA (Image or Video) */
+              <>
+                {/* Media 1: Image with Blur / Pixel Progressive Reveal */}
+                {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
+                  <div className="relative w-full max-h-80 sm:max-h-96 md:max-h-[380px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={currentQ.imageUrl}
+                      alt="Question Illustration"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.src !== FALLBACK_IMAGE_URL) {
+                          target.src = FALLBACK_IMAGE_URL;
+                        }
+                      }}
+                      className={cn("max-h-80 sm:max-h-96 md:max-h-[380px] w-full object-contain transition-all duration-700 ease-out")}
+                      style={{
+                        filter:
+                          imageEffect === "BLUR"
+                            ? `blur(${dynamicBlurPx}px)`
+                            : imageEffect === "PIXEL"
+                            ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
+                            : undefined,
+                      }}
+                    />
+
+                    {/* Hint & Manual Unveil Button for blur/pixel effects */}
+                    {imageEffect !== "NONE" && !isAnswered && (
+                      <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setManualUnveilImage(!manualUnveilImage)}
+                          className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" />
+                          {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
+                        </button>
+                      </div>
+                    )}
+                    {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
+                      <span className="absolute bottom-2 left-2 bg-black/75 text-white text-[10px] font-mono px-2 py-0.5 rounded">
+                        Ảnh mở rõ dần ({Math.round(timeRemaining)}s)
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Media 2: YouTube Video Player */}
+                {youtubeEmbed && !showAnswerReveal && (
+                  <div className="flex flex-col gap-1 w-full mx-auto">
+                    <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
+                      <iframe
+                        ref={youtubeIframeRef}
+                        src={youtubeEmbed}
+                        title="YouTube Video"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
+                      />
+                      {/* Top masking bar */}
+                      <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black via-black/90 to-transparent z-15 pointer-events-none flex items-center px-4">
+                        <span className="text-[10px] font-black tracking-widest uppercase text-white/90 flex items-center gap-1.5 drop-shadow">
+                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
+                          Clip âm thanh / Video câu hỏi
+                        </span>
+                      </div>
+                      {/* Bottom masking bar */}
+                      <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
+                      <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
+
+                      {/* Pause at Cut-Point Overlay (Đoạn ngắt tạm dừng chỗ cần đoán) */}
+                      {isClipPausedAtCutPoint && !showAnswerReveal && (
+                        <div className="absolute inset-0 z-25 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center animate-fadeIn pointer-events-auto select-none">
+                          <div className="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl bg-[#FFE58F] border-2 border-black text-black font-black text-xs sm:text-sm shadow-[3px_3px_0px_#000] flex items-center gap-2 mb-2 animate-bounce">
+                            <Pause className="w-4 h-4 fill-black" />
+                            <span>ĐÃ ĐẾN ĐOẠN NGẮT BÀI HÁT</span>
+                          </div>
+                          <p className="text-[11px] sm:text-xs text-white/95 font-bold max-w-sm drop-shadow mb-3 leading-relaxed">
+                            Đoạn nhạc đã tạm dừng ngay trước lời cần đoán. Hãy nhanh tay chọn đáp án chính xác trước khi hết thời gian ({timeRemaining}s)!
+                          </p>
+                          <button
+                            type="button"
+                            onClick={handleReplayClip}
+                            className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-2 active:scale-95 transition-all"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Nghe lại đoạn nhạc ({Math.max(4, (currentQ?.youtubeEnd || 20) - (currentQ?.youtubeStart || 0))}s)</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Volume toggle button */}
+                      <button
+                        type="button"
+                        onClick={toggleVideoMute}
+                        className="absolute top-2.5 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
+                      >
+                        {isMuted ? (
+                          <>
+                            <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                            <span>Bật tiếng</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
+                            <span>Đang phát</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Question Text Prompt */}
@@ -1861,8 +2042,25 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               {currentQ.prompt}
             </h2>
 
-            {/* Answer Reveal Hint */}
-            {showAnswerReveal && (
+            {/* Answer Explanation & Song Lyrics Continuation Box */}
+            {showAnswerReveal && currentQ.explanation && (
+              <div className="w-full bg-[#FFF9E6] border-2 border-black rounded-2xl p-4 sm:p-5 shadow-[3px_4px_0px_#000] flex flex-col gap-2 text-left animate-scaleUp">
+                <div className="flex items-center gap-2 text-xs font-black uppercase text-amber-950 tracking-wider">
+                  <Sparkles className="w-4 h-4 text-amber-600 animate-spin" />
+                  <span>
+                    {hasExplanationVideo
+                      ? "🎵 Lời bài hát tiếp theo & Lời giải thích:"
+                      : "💡 Giải thích chi tiết đáp án:"}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-line">
+                  {currentQ.explanation}
+                </p>
+              </div>
+            )}
+
+            {/* Answer Reveal Hint (nếu không có explanation text) */}
+            {showAnswerReveal && !currentQ.explanation && (
               <div className="w-full bg-[#C7F284] text-black p-3 rounded-2xl border-2 border-black shadow-[2px_2px_0px_#000] text-xs font-black flex items-center justify-center gap-2 animate-scaleUp">
                 <span>📢 Đáp án đúng đang được đánh dấu bên trái!</span>
               </div>
