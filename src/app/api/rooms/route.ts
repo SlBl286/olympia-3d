@@ -79,6 +79,15 @@ export async function GET(request: Request) {
       );
     }
 
+    // Auto clean up empty or abandoned rooms (khi không còn ai trong phòng hoặc phòng quá 3 tiếng)
+    try {
+      await query(`
+        DELETE FROM live_rooms 
+        WHERE (jsonb_array_length(CASE WHEN jsonb_typeof(players) = 'array' THEN players ELSE '[]'::jsonb END) = 0)
+           OR created_at < NOW() - INTERVAL '3 hours'
+      `);
+    } catch {}
+
     // Return list of live rooms
     const all = await query("SELECT * FROM live_rooms ORDER BY created_at DESC LIMIT 30");
     const list = all.rows.map((row) => ({
@@ -109,10 +118,47 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+    const { action } = body;
+
+    // Handle beacon LEAVE or CLOSE_ROOM sent via navigator.sendBeacon (which is always POST)
+    if (action === "LEAVE" || action === "CLOSE_ROOM") {
+      const { roomId, playerId } = body;
+      if (roomId) {
+        if (action === "CLOSE_ROOM") {
+          // Chủ phòng rời -> Huỷ phòng
+          await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
+          return NextResponse.json({ success: true, action: "CLOSE_ROOM", deleted: true });
+        }
+        const roomRes = await query("SELECT players FROM live_rooms WHERE id = $1", [roomId]);
+        if (roomRes.rowCount && roomRes.rowCount > 0) {
+          let players = typeof roomRes.rows[0].players === "string" 
+            ? JSON.parse(roomRes.rows[0].players) 
+            : roomRes.rows[0].players;
+          if (playerId) {
+            players = players.filter((p: any) => p.id !== playerId);
+          }
+          const humanPlayers = players.filter((p: any) => !String(p.id).startsWith("bot-"));
+          if (humanPlayers.length === 0) {
+            // Không còn ai trong phòng -> Phòng tự huỷ ngay lập tức!
+            await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
+            return NextResponse.json({ success: true, action: "LEAVE", deleted: true, players: [] });
+          } else {
+            await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
+              JSON.stringify(players),
+              roomId,
+            ]);
+            return NextResponse.json({ success: true, action: "LEAVE", deleted: false, players });
+          }
+        }
+      }
+      return NextResponse.json({ success: true, action });
+    }
+
     const {
       quizId,
       hostId,
       hostName = "Chủ phòng",
+      hostAvatar,
       title,
       topic,
       format = "STANDARD",
@@ -138,7 +184,7 @@ export async function POST(request: Request) {
         id: hostId || `host-${Date.now()}`,
         name: hostName,
         school: "Chủ phòng",
-        avatar: "👑",
+        avatar: hostAvatar || "👑",
         score: 0,
         podiumIndex: 0,
         color: "#F59E0B",
@@ -613,6 +659,13 @@ export async function PUT(request: Request) {
             JSON.stringify(players),
             roomId,
           ]);
+
+          // Persist avatar to users table if playerId corresponds to an authenticated user
+          if (avatar && typeof avatar === "string") {
+            try {
+              await query("UPDATE users SET avatar = $1 WHERE id = $2", [avatar, playerId]);
+            } catch {}
+          }
         }
       }
       return NextResponse.json({ success: true, action: "UPDATE_PLAYER", players });
@@ -622,17 +675,38 @@ export async function PUT(request: Request) {
       const { playerId } = body;
       if (playerId) {
         players = players.filter((p: any) => p.id !== playerId);
+      }
+      // Lọc danh sách người chơi thật (loại trừ bot)
+      const humanPlayers = players.filter((p: any) => !String(p.id).startsWith("bot-"));
+
+      // KHI KHÔNG CÒN AI TRONG PHÒNG -> PHÒNG TỰ HUỶ NGAY LẬP TỨC!
+      if (humanPlayers.length === 0) {
+        await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
+        return NextResponse.json({
+          success: true,
+          action: "LEAVE",
+          deleted: true,
+          message: "Phòng đã tự huỷ do không còn người chơi!",
+          players: [],
+        });
+      } else {
         await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
           JSON.stringify(players),
           roomId,
         ]);
+        return NextResponse.json({ success: true, action: "LEAVE", deleted: false, players });
       }
-      return NextResponse.json({ success: true, action: "LEAVE", players });
     }
 
     if (action === "CLOSE_ROOM") {
-      await query("UPDATE live_rooms SET status = 'FINISHED' WHERE id = $1", [roomId]);
-      return NextResponse.json({ success: true, action: "CLOSE_ROOM", status: "FINISHED" });
+      // Chủ phòng đóng hoặc rời phòng -> Tự huỷ phòng khỏi CSDL
+      await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
+      return NextResponse.json({
+        success: true,
+        action: "CLOSE_ROOM",
+        deleted: true,
+        status: "FINISHED",
+      });
     }
 
     if (action === "UPDATE_SCORE") {
@@ -657,6 +731,24 @@ export async function PUT(request: Request) {
     console.error("PUT Room Error:", error);
     return NextResponse.json(
       { success: false, message: error?.message || "Lỗi cập nhật phòng" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ success: false, message: "Thiếu id phòng!" }, { status: 400 });
+    }
+    await query("DELETE FROM live_rooms WHERE id = $1", [id]);
+    return NextResponse.json({ success: true, message: "Đã xoá phòng thi thành công!" });
+  } catch (error: any) {
+    console.error("DELETE Room Error:", error);
+    return NextResponse.json(
+      { success: false, message: error?.message || "Lỗi khi xoá phòng" },
       { status: 500 }
     );
   }

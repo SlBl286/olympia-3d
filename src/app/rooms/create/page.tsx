@@ -240,36 +240,44 @@ export default function CreateRoomPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showInfoSettings, setShowInfoSettings] = useState(true);
   const [cloneId, setCloneId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
 
-  // Check cloneId query param on mount
+  // Check cloneId or editId query param on mount
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const cId = params.get("cloneId");
       if (cId) setCloneId(cId);
+      const eId = params.get("editId");
+      if (eId) setEditId(eId);
     }
   }, []);
 
-  // Fetch and populate quiz data if cloning
+  // Fetch and populate quiz data if editing or cloning
   useEffect(() => {
-    if (!cloneId) return;
+    const targetId = editId || cloneId;
+    if (!targetId) return;
 
     if (!user) {
       sound.playWrong();
-      alert("Bạn cần đăng nhập tài khoản để nhân bản (clone) và chỉnh sửa bộ câu hỏi này!");
+      alert("Bạn cần đăng nhập tài khoản để chỉnh sửa hoặc nhân bản bộ câu hỏi này!");
       openAuthModal("LOGIN");
       router.push("/rooms");
       return;
     }
 
-    fetch(`/api/quizzes?id=${cloneId}`)
+    fetch(`/api/quizzes?id=${targetId}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.data) {
           const q = data.data;
-          setTitle(`${q.title} (Bản sao)`);
-          setTopic(q.topic);
-          setFormat(q.format);
+          if (editId) {
+            setTitle(q.title || "");
+          } else {
+            setTitle(`${q.title} (Bản sao)`);
+          }
+          setTopic(q.topic || "");
+          setFormat(q.format || "STANDARD");
           setDifficulty(q.difficulty || "Trung bình");
           setTimePerQuestion(q.timePerQuestion || 20);
           setIsPublic(q.isPublic ?? true);
@@ -287,8 +295,8 @@ export default function CreateRoomPage() {
           sound.playCorrect();
         }
       })
-      .catch((err) => console.error("Error cloning quiz:", err));
-  }, [cloneId, user, openAuthModal, router]);
+      .catch((err) => console.error("Error loading quiz:", err));
+  }, [cloneId, editId, user, openAuthModal, router]);
 
   // Standard Quiz State
   const [standardQuestions, setStandardQuestions] = useState<Question[]>(INITIAL_STANDARD_QUESTIONS);
@@ -619,43 +627,90 @@ export default function CreateRoomPage() {
     }
 
     try {
-      // 1. Save Quiz to database
-      const quizRes = await fetch("/api/quizzes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: user?.id || null,
+      let savedQuizId = editId;
+
+      if (editId) {
+        // 1. Update existing Quiz in database
+        const quizRes = await fetch("/api/quizzes", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: editId,
+            userId: user?.id || null,
+            title: title.trim(),
+            topic: topic.trim() || (format === "OLYMPIA" ? "Olympia Tổng hợp" : "Tổng hợp"),
+            format,
+            difficulty,
+            timePerQuestion,
+            isPublic,
+            questions: allFinalQuestions,
+            cnvData: finalCnv,
+          }),
+        });
+
+        const quizData = await quizRes.json();
+        if (!quizData.success) {
+          if (quizData.requireLogin) {
+            openAuthModal("LOGIN");
+            setIsSubmitting(false);
+            return;
+          }
+          throw new Error(quizData.message || "Lỗi cập nhật bộ câu hỏi");
+        }
+
+        // Update locally in useRoomStore
+        useRoomStore.getState().updateRoom(editId, {
           title: title.trim(),
-          topic: topic.trim() || (format === "OLYMPIA" ? "Olympia Tổng hợp" : "Tổng hợp"),
+          topic: topic.trim() || "Tổng hợp",
           format,
           difficulty,
           timePerQuestion,
-          isPublic,
           questions: allFinalQuestions,
           cnvData: finalCnv,
-        }),
-      });
+        });
 
-      const quizData = await quizRes.json();
-      if (!quizData.success) {
-        if (quizData.requireLogin) {
-          openAuthModal("LOGIN");
-          setIsSubmitting(false);
-          return;
+        savedQuizId = quizData.data?.id || editId;
+      } else {
+        // 1. Save new Quiz to database
+        const quizRes = await fetch("/api/quizzes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: user?.id || null,
+            title: title.trim(),
+            topic: topic.trim() || (format === "OLYMPIA" ? "Olympia Tổng hợp" : "Tổng hợp"),
+            format,
+            difficulty,
+            timePerQuestion,
+            isPublic,
+            questions: allFinalQuestions,
+            cnvData: finalCnv,
+          }),
+        });
+
+        const quizData = await quizRes.json();
+        if (!quizData.success) {
+          if (quizData.requireLogin) {
+            openAuthModal("LOGIN");
+            setIsSubmitting(false);
+            return;
+          }
+          throw new Error(quizData.message || "Lỗi lưu bộ câu hỏi");
         }
-        throw new Error(quizData.message || "Lỗi lưu bộ câu hỏi");
-      }
 
-      // Also save locally in useRoomStore for instant availability
-      createRoomLocal({
-        title: title.trim(),
-        topic: topic.trim() || "Tổng hợp",
-        format,
-        difficulty,
-        timePerQuestion,
-        questions: allFinalQuestions,
-        cnvData: finalCnv,
-      });
+        // Also save locally in useRoomStore for instant availability
+        createRoomLocal({
+          title: title.trim(),
+          topic: topic.trim() || "Tổng hợp",
+          format,
+          difficulty,
+          timePerQuestion,
+          questions: allFinalQuestions,
+          cnvData: finalCnv,
+        });
+
+        savedQuizId = quizData.quizId;
+      }
 
       sound.playCorrect();
 
@@ -665,9 +720,10 @@ export default function CreateRoomPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            quizId: quizData.quizId,
+            quizId: savedQuizId,
             hostId: user?.id || null,
             hostName: user?.username || guestName || "Chủ phòng",
+            hostAvatar: user?.avatar || useAuthStore.getState().guestAvatar || (typeof window !== "undefined" ? localStorage.getItem("olympia_custom_avatar") : null) || undefined,
             title: title.trim(),
             topic: topic.trim() || "Tổng hợp",
             format,
@@ -684,7 +740,7 @@ export default function CreateRoomPage() {
       }
 
       // Default: back to rooms list
-      alert(quizData.message || "Đã lưu bộ câu hỏi thành công!");
+      alert(editId ? "Đã cập nhật bộ câu hỏi thành công!" : "Đã lưu bộ câu hỏi thành công!");
       router.push("/rooms");
     } catch (err: any) {
       sound.playWrong();
@@ -714,9 +770,15 @@ export default function CreateRoomPage() {
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border border-black bg-[#C7F284] shrink-0">
-                  {format === "STANDARD" ? "⚡ Trắc nghiệm" : "🏆 Olympia"}
-                </span>
+                {editId ? (
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border border-black bg-amber-300 text-amber-950 shrink-0">
+                    ✏️ Đang sửa
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border border-black bg-[#C7F284] shrink-0">
+                    {format === "STANDARD" ? "⚡ Trắc nghiệm" : "🏆 Olympia"}
+                  </span>
+                )}
                 <span className="text-xs font-bold text-slate-400 hidden sm:inline">•</span>
                 <span className="text-xs font-bold text-slate-500 hidden sm:inline truncate">
                   {format === "STANDARD"
@@ -725,7 +787,7 @@ export default function CreateRoomPage() {
                 </span>
               </div>
               <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight truncate">
-                {title.trim() ? title : "Tạo Bộ Câu Hỏi Mới"}
+                {title.trim() ? title : (editId ? "Chỉnh Sửa Bộ Câu Hỏi" : "Tạo Bộ Câu Hỏi Mới")}
               </h1>
             </div>
           </div>
@@ -780,8 +842,8 @@ export default function CreateRoomPage() {
               ) : (
                 <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
               )}
-              <span className="hidden sm:inline">Lưu bộ câu hỏi</span>
-              <span className="sm:hidden">Lưu</span>
+              <span className="hidden sm:inline">{editId ? "Lưu thay đổi" : "Lưu bộ câu hỏi"}</span>
+              <span className="sm:hidden">{editId ? "Cập nhật" : "Lưu"}</span>
             </button>
 
             <button
@@ -791,8 +853,8 @@ export default function CreateRoomPage() {
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] hover:bg-[#bde672] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5 fill-black" />
-              <span className="hidden sm:inline">Bắt đầu thi đấu</span>
-              <span className="sm:hidden">Vào thi</span>
+              <span className="hidden sm:inline">{editId ? "Lưu & Vào thi" : "Bắt đầu thi đấu"}</span>
+              <span className="sm:hidden">{editId ? "Vào thi" : "Thi đấu"}</span>
             </button>
           </div>
         </div>

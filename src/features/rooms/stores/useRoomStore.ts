@@ -26,6 +26,7 @@ interface RoomStoreState {
     cnvData?: CNVData;
     isAiGenerated?: boolean;
   }) => QuizRoom;
+  updateRoom: (id: string, patch: Partial<QuizRoom>) => void;
   deleteRoom: (id: string) => void;
   getRoomById: (id: string) => QuizRoom | undefined;
   getRoomByCode: (code: string) => QuizRoom | undefined;
@@ -77,6 +78,11 @@ export const useRoomStore = create<RoomStoreState>()(
 
         return newRoom;
       },
+
+      updateRoom: (id, patch) =>
+        set((state) => ({
+          rooms: state.rooms.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+        })),
 
       deleteRoom: (id) =>
         set((state) => ({

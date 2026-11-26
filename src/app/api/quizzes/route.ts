@@ -198,3 +198,99 @@ export async function POST(request: Request) {
   }
 }
 
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json();
+    const {
+      id,
+      userId,
+      title,
+      topic,
+      format = "STANDARD",
+      difficulty = "Trung bình",
+      timePerQuestion = 20,
+      isPublic = true,
+      questions,
+      cnvData,
+    } = body;
+
+    if (!id || !title || !topic || !questions || !Array.isArray(questions) || questions.length === 0) {
+      return NextResponse.json(
+        { success: false, message: "Vui lòng nhập đầy đủ tiêu đề, chủ đề và danh sách câu hỏi!" },
+        { status: 400 }
+      );
+    }
+
+    // Update quiz in PostgreSQL
+    const res = await query(
+      `UPDATE quizzes
+       SET title = $1, topic = $2, format = $3, difficulty = $4, time_per_question = $5, is_public = $6, questions = $7, cnv_data = $8
+       WHERE id = $9
+       RETURNING *`,
+      [
+        title.trim(),
+        topic.trim(),
+        format,
+        difficulty,
+        timePerQuestion,
+        isPublic,
+        JSON.stringify(questions),
+        cnvData ? JSON.stringify(cnvData) : null,
+        id,
+      ]
+    );
+
+    if (res.rowCount === 0) {
+      // If quiz didn't exist in quizzes table (e.g. was a mock or legacy), insert it
+      await query(
+        `INSERT INTO quizzes (id, user_id, title, topic, format, difficulty, time_per_question, is_public, questions, cnv_data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (id) DO UPDATE
+         SET title = EXCLUDED.title, topic = EXCLUDED.topic, format = EXCLUDED.format, difficulty = EXCLUDED.difficulty, time_per_question = EXCLUDED.time_per_question, is_public = EXCLUDED.is_public, questions = EXCLUDED.questions, cnv_data = EXCLUDED.cnv_data`,
+        [
+          id,
+          userId || null,
+          title.trim(),
+          topic.trim(),
+          format,
+          difficulty,
+          timePerQuestion,
+          isPublic,
+          JSON.stringify(questions),
+          cnvData ? JSON.stringify(cnvData) : null,
+        ]
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Đã cập nhật bộ câu hỏi thành công!",
+      quizId: id,
+    });
+  } catch (error: any) {
+    console.error("PUT Quiz Error:", error);
+    return NextResponse.json(
+      { success: false, message: error?.message || "Lỗi khi cập nhật bộ đề" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ success: false, message: "Thiếu id bộ đề!" }, { status: 400 });
+    }
+    await query("DELETE FROM quizzes WHERE id = $1", [id]);
+    return NextResponse.json({ success: true, message: "Đã xóa bộ câu hỏi thành công!" });
+  } catch (error: any) {
+    console.error("DELETE Quiz Error:", error);
+    return NextResponse.json(
+      { success: false, message: error?.message || "Lỗi khi xóa bộ đề" },
+      { status: 500 }
+    );
+  }
+}
+

@@ -8,6 +8,7 @@ import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { StandardQuiz2DView } from "@/features/game/components/StandardQuiz2DView";
 import { Olympia2DArenaView } from "@/features/game/components/Olympia2DArenaView";
 import { LobbyView } from "@/features/rooms/components/LobbyView";
+import { DEFAULT_SERIALIZED_AVATAR } from "@/features/rooms/components/AvatarDisplay";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { sound } from "@/lib/sound";
@@ -20,6 +21,14 @@ export default function ActiveRoomPage() {
   const user = useAuthStore((s) => s.user);
   const guestName = useAuthStore((s) => s.guestName);
   const setGuestName = useAuthStore((s) => s.setGuestName);
+  const guestAvatar = useAuthStore((s) => s.guestAvatar);
+  const updateAvatar = useAuthStore((s) => s.updateAvatar);
+
+  const effectiveAvatar =
+    user?.avatar ||
+    guestAvatar ||
+    (typeof window !== "undefined" ? localStorage.getItem("olympia_custom_avatar") : null) ||
+    DEFAULT_SERIALIZED_AVATAR;
 
   const getRoomById = useRoomStore((s) => s.getRoomById);
   const getRoomByCode = useRoomStore((s) => s.getRoomByCode);
@@ -60,6 +69,8 @@ export default function ActiveRoomPage() {
   const serverOffsetRef = useRef<number>(0);
   const hasJoinedRef = useRef(false);
   const isTransitioningRef = useRef(false);
+  const hasLoadedOnceRef = useRef(false);
+  const hasLeftRef = useRef(false);
 
   // Advance server phase (Host authority)
   const handleNextPhase = useCallback(async () => {
@@ -174,8 +185,27 @@ export default function ActiveRoomPage() {
     async function syncRoom() {
       try {
         const res = await fetch(`/api/rooms?id=${roomId}`);
+        if (res.status === 404 || !res.ok) {
+          if (!hasLeftRef.current && hasLoadedOnceRef.current) {
+            hasLeftRef.current = true;
+            alert("Phòng chơi đã kết thúc hoặc không còn người trong phòng.");
+            router.push("/rooms");
+          }
+          return;
+        }
+
         const data = await res.json();
-        if (!isMounted || !data.success || !data.data) return;
+        if (!isMounted) return;
+        if (!data.success || !data.data) {
+          if (!hasLeftRef.current && hasLoadedOnceRef.current) {
+            hasLeftRef.current = true;
+            alert("Phòng chơi đã kết thúc hoặc không còn người trong phòng.");
+            router.push("/rooms");
+          }
+          return;
+        }
+
+        hasLoadedOnceRef.current = true;
 
         // Synchronize server time offset to eliminate cross-device clock skew
         if (typeof data.serverTime === "number") {
@@ -241,7 +271,7 @@ export default function ActiveRoomPage() {
                   player: {
                     id: currentPlayerId,
                     name: currentPlayerName === "Thí sinh" ? `Thí sinh ${livePlayers.length + 1}` : currentPlayerName,
-                    avatar: "⚡",
+                    avatar: effectiveAvatar,
                   },
                 }),
               });
@@ -314,6 +344,30 @@ export default function ActiveRoomPage() {
     }
   }, [room, playersList]);
 
+  // Auto-cleanup on window / tab close or navigation away (must be called unconditionally before early returns)
+  useEffect(() => {
+    const handleUnload = () => {
+      if (hasLeftRef.current || !roomId) return;
+      const targetRoomId = room?.id || roomId;
+      const payload = JSON.stringify({
+        action: isHost ? "CLOSE_ROOM" : "LEAVE",
+        roomId: targetRoomId,
+        playerId: currentPlayerId,
+      });
+      if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: "application/json" });
+        navigator.sendBeacon("/api/rooms", blob);
+      }
+    };
+
+    window.addEventListener("pagehide", handleUnload);
+    window.addEventListener("beforeunload", handleUnload);
+    return () => {
+      window.removeEventListener("pagehide", handleUnload);
+      window.removeEventListener("beforeunload", handleUnload);
+    };
+  }, [roomId, room?.id, isHost, currentPlayerId]);
+
   if (!room) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[#FDFBF7] text-center min-h-screen">
@@ -356,6 +410,12 @@ export default function ActiveRoomPage() {
   // Player edits their character name & avatar directly in the lobby
   const handleUpdatePlayer = async (newName: string, newAvatar: string) => {
     setGuestName(newName);
+    updateAvatar(newAvatar);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("olympia_custom_avatar", newAvatar);
+      } catch {}
+    }
     // Optimistic local update
     setPlayersList((prev) =>
       prev.map((p) =>
@@ -384,12 +444,17 @@ export default function ActiveRoomPage() {
 
   // Player leaves room or host closes room
   const handleLeaveRoom = async () => {
+    if (hasLeftRef.current) return;
+    hasLeftRef.current = true;
+    sound.playClick();
+    const targetRoomId = room?.id || roomId;
+
     try {
       if (isHost) {
         await fetch("/api/rooms", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "CLOSE_ROOM", roomId: room.id }),
+          body: JSON.stringify({ action: "CLOSE_ROOM", roomId: targetRoomId }),
         });
       } else {
         await fetch("/api/rooms", {
@@ -397,7 +462,7 @@ export default function ActiveRoomPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "LEAVE",
-            roomId: room.id,
+            roomId: targetRoomId,
             playerId: currentPlayerId,
           }),
         });
@@ -435,7 +500,7 @@ export default function ActiveRoomPage() {
         isHost={isHost}
         currentPlayerId={currentPlayerId}
         currentPlayerName={myPlayer?.name || currentPlayerName}
-        currentPlayerAvatar={myPlayer?.avatar || "⚡"}
+        currentPlayerAvatar={myPlayer?.avatar || effectiveAvatar}
         countdown={countdown}
         onStartGame={handleHostStartGame}
         onUpdatePlayer={handleUpdatePlayer}
@@ -467,7 +532,7 @@ export default function ActiveRoomPage() {
             onTogglePause={handleTogglePause}
             onSkipQuestion={handleSkipQuestion}
             onSubmitAnswerSync={handleSubmitAnswerSync}
-            onExit={() => router.push("/rooms")}
+            onExit={handleLeaveRoom}
           />
         ) : (
           /* ACTIVE OLYMPIA (Format Olympia) */
@@ -475,7 +540,10 @@ export default function ActiveRoomPage() {
             <div className="flex items-center justify-between">
               <Link
                 href="/rooms"
-                onClick={() => sound.playClick()}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleLeaveRoom();
+                }}
                 className="inline-flex items-center gap-1.5 text-xs font-black text-slate-600 hover:text-black transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" /> Danh sách phòng
@@ -486,7 +554,7 @@ export default function ActiveRoomPage() {
                 </span>
               </div>
             </div>
-            <Olympia2DArenaView roomTitle={room.title} onExit={() => router.push("/rooms")} />
+            <Olympia2DArenaView roomTitle={room.title} onExit={handleLeaveRoom} />
           </>
         )}
       </div>

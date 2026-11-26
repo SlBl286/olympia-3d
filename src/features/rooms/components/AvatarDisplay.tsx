@@ -49,6 +49,8 @@ export function serializeAvatar(cfg: AvatarConfig): string {
   return `custom:${cfg.hat}-${cfg.hair}-${cfg.eyes}-${cfg.mouth}-${cfg.body}-${cfg.skin}-${bgClean}`;
 }
 
+export const DEFAULT_SERIALIZED_AVATAR = serializeAvatar(DEFAULT_AVATAR_CONFIG);
+
 export function parseAvatar(raw?: string): AvatarConfig | null {
   if (!raw || typeof raw !== "string") return null;
   if (!raw.startsWith("custom:")) {
@@ -79,7 +81,7 @@ export function parseAvatar(raw?: string): AvatarConfig | null {
 interface AvatarDisplayProps {
   avatar?: string | AvatarConfig;
   className?: string;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "2xl";
 }
 
 export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
@@ -104,6 +106,7 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
     md: "w-16 h-16 sm:w-20 sm:h-20 text-3xl sm:text-4xl",
     lg: "w-28 h-28 text-5xl",
     xl: "w-44 h-44 sm:w-52 sm:h-52 text-7xl",
+    "2xl": "w-56 h-56 sm:w-64 sm:h-64 text-8xl",
   }[size];
 
   // If simple emoji string

@@ -3,14 +3,15 @@
 import React, { useState } from "react";
 import {
   X,
-  ChevronLeft,
-  ChevronRight,
   Shuffle,
   Palette,
   ZoomIn,
   ZoomOut,
   Trash2,
   RotateCcw,
+  Sliders,
+  Sparkles,
+  EyeOff,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
@@ -18,12 +19,13 @@ import {
   AvatarConfig,
   DEFAULT_AVATAR_CONFIG,
   BG_COLORS,
+  SKIN_TONES,
   AvatarDisplay,
   serializeAvatar,
   parseAvatar,
 } from "./AvatarDisplay";
 
-// Catalog previews for the 5 rows
+// Catalog previews
 const HATS_CATALOG = [
   { id: 0, label: "Trống", icon: "🚫" },
   { id: 1, label: "Thủy thủ", icon: "⚓" },
@@ -80,6 +82,8 @@ const BODIES_CATALOG = [
   { id: 7, label: "Áo pháp sư", icon: "🧙‍♂️" },
 ];
 
+type CategoryType = "BODIES" | "HATS" | "HAIRS" | "EYES" | "MOUTHS" | "SKIN";
+
 interface CharacterCustomizerModalProps {
   initialName: string;
   initialAvatar?: string;
@@ -99,20 +103,19 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
 
   const [config, setConfig] = useState<AvatarConfig>(() => {
     const parsed = parseAvatar(initialAvatar);
-    return parsed || DEFAULT_AVATAR_CONFIG;
+    if (parsed) return parsed;
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("olympia_custom_avatar");
+      const fromSaved = parseAvatar(saved || undefined);
+      if (fromSaved) return fromSaved;
+    }
+    return DEFAULT_AVATAR_CONFIG;
   });
 
   const [history, setHistory] = useState<AvatarConfig[]>([config]);
   const [zoomScale, setZoomScale] = useState(1);
-
-  // Pagination index for 5 rows
-  const [hatsPage, setHatsPage] = useState(0);
-  const [hairsPage, setHairsPage] = useState(0);
-  const [eyesPage, setEyesPage] = useState(0);
-  const [mouthsPage, setMouthsPage] = useState(0);
-  const [bodiesPage, setBodiesPage] = useState(0);
-
-  const ITEMS_PER_ROW = 6;
+  const [showAccessories, setShowAccessories] = useState(false); // Mặc định ẩn để ngắm outfit
+  const [activeCategory, setActiveCategory] = useState<CategoryType>("BODIES");
 
   const updateConfig = (patch: Partial<AvatarConfig>) => {
     sound.playClick();
@@ -167,27 +170,76 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
   const handleDone = () => {
     sound.playCorrect();
     const serialized = serializeAvatar(config);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("olympia_custom_avatar", serialized);
+      } catch {}
+    }
     onSave(name.trim() || "Thí sinh", serialized);
     onClose();
   };
 
-  // Helper row paginator
-  const getVisibleItems = <T,>(list: T[], page: number) => {
-    const start = page * ITEMS_PER_ROW;
-    let slice = list.slice(start, start + ITEMS_PER_ROW);
-    if (slice.length < ITEMS_PER_ROW && list.length > ITEMS_PER_ROW) {
-      // wrap around
-      slice = [...slice, ...list.slice(0, ITEMS_PER_ROW - slice.length)];
+  const getActiveCatalog = () => {
+    switch (activeCategory) {
+      case "BODIES":
+        return BODIES_CATALOG;
+      case "HATS":
+        return HATS_CATALOG;
+      case "HAIRS":
+        return HAIRS_CATALOG;
+      case "EYES":
+        return EYES_CATALOG;
+      case "MOUTHS":
+        return MOUTHS_CATALOG;
+      default:
+        return BODIES_CATALOG;
     }
-    return slice;
+  };
+
+  const getActiveSelectedId = () => {
+    switch (activeCategory) {
+      case "BODIES":
+        return config.body;
+      case "HATS":
+        return config.hat;
+      case "HAIRS":
+        return config.hair;
+      case "EYES":
+        return config.eyes;
+      case "MOUTHS":
+        return config.mouth;
+      default:
+        return config.body;
+    }
+  };
+
+  const handleSelectCatalogItem = (id: number) => {
+    sound.playClick();
+    switch (activeCategory) {
+      case "BODIES":
+        updateConfig({ body: id });
+        break;
+      case "HATS":
+        updateConfig({ hat: id });
+        break;
+      case "HAIRS":
+        updateConfig({ hair: id });
+        break;
+      case "EYES":
+        updateConfig({ eyes: id });
+        break;
+      case "MOUTHS":
+        updateConfig({ mouth: id });
+        break;
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 select-none animate-scaleUp">
       {/* Modal Container */}
-      <div className="w-full max-w-xl bg-[#141738] text-white rounded-3xl border-[3.5px] border-black shadow-[6px_8px_0px_#000] flex flex-col overflow-hidden relative max-h-[95vh]">
+      <div className="w-full max-w-xl bg-[#141738] text-white rounded-3xl border-[3.5px] border-black shadow-[6px_8px_0px_#000] flex flex-col overflow-hidden relative max-h-[92vh]">
         {/* --- 1. TOP HEADER: Clear, PIN code, Done --- */}
-        <div className="w-full px-5 py-3.5 bg-[#0D0F26] border-b-2 border-black flex items-center justify-between">
+        <div className="w-full px-5 py-3.5 bg-[#0D0F26] border-b-2 border-black flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={handleClear}
@@ -197,10 +249,10 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
           </button>
 
           <div className="flex flex-col items-center">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">
               PIN code:
             </span>
-            <span className="text-xl sm:text-2xl font-black font-mono tracking-widest text-[#A3E635] drop-shadow">
+            <span className="text-xl sm:text-2xl font-black font-mono tracking-widest text-[#A3E635] drop-shadow leading-tight">
               {pinCode}
             </span>
           </div>
@@ -215,7 +267,7 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
         </div>
 
         {/* --- 2. NAME INPUT BOX --- */}
-        <div className="w-full pt-4 px-6 flex justify-center">
+        <div className="w-full pt-3 px-6 flex justify-center shrink-0">
           <div className="relative w-full max-w-xs">
             <input
               type="text"
@@ -237,76 +289,151 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
           </div>
         </div>
 
-        {/* --- 3. MAIN ARENA: CENTER PREVIEW + 5 ROWS OF ITEMS --- */}
-        <div className="relative w-full flex-1 px-4 sm:px-6 py-3 flex flex-col items-center justify-center overflow-y-auto">
-          {/* Centered Large Circular Character Preview (Underneath / Background Center) */}
+        {/* --- 3. MAIN ARENA: CLEAN NON-OVERLAPPING STAGE --- */}
+        <div
+          className={cn(
+            "w-full flex-1 px-3 sm:px-6 py-2 sm:py-3 flex flex-col items-center overflow-y-auto min-h-[350px]",
+            !showAccessories ? "justify-center" : "justify-start gap-2 sm:gap-3"
+          )}
+        >
+          {/* AVATAR DISPLAY (Always unobstructed) */}
           <div
-            className="absolute z-0 pointer-events-none transition-transform duration-300"
-            style={{ transform: `scale(${zoomScale})` }}
+            onClick={() => {
+              if (!showAccessories) {
+                sound.playClick();
+                setShowAccessories(true);
+              }
+            }}
+            className={cn(
+              "flex flex-col items-center justify-center transition-all duration-300 shrink-0",
+              !showAccessories ? "my-auto cursor-pointer" : "pt-1 pb-1"
+            )}
+            style={{ transform: `scale(${!showAccessories ? zoomScale : Math.min(zoomScale, 1.05)})` }}
           >
-            <AvatarDisplay avatar={config} size="xl" className="shadow-[0_0_30px_rgba(0,0,0,0.5)]" />
+            <AvatarDisplay
+              avatar={config}
+              size={!showAccessories ? "2xl" : "lg"}
+              className={cn(
+                "transition-all duration-300",
+                !showAccessories
+                  ? "shadow-[0_0_50px_rgba(163,230,53,0.35)] ring-4 ring-[#A3E635]/60 hover:scale-105"
+                  : "shadow-[0_0_20px_rgba(0,0,0,0.5)] ring-2 ring-black"
+              )}
+            />
+            {!showAccessories && (
+              <div className="mt-4 flex flex-col items-center gap-1.5 animate-in fade-in slide-in-from-bottom-2 duration-200">
+                <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#1C2045] hover:bg-[#2A2F60] border-2 border-black text-xs font-black text-[#A3E635] shadow-[2px_2px_0px_#000] cursor-pointer transition-all hover:scale-105">
+                  <Sparkles className="w-3.5 h-3.5 text-[#A3E635]" />
+                  <span>Bấm vào nhân vật để mở tủ đồ phụ kiện</span>
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* 5 Rows overlaid across the view with < and > arrows */}
-          <div className="relative z-10 w-full flex flex-col gap-2 my-auto">
-            {/* ROW 1: HATS / HEADWEAR */}
-            {renderRow({
-              items: HATS_CATALOG,
-              currentId: config.hat,
-              page: hatsPage,
-              onPageChange: (p) => setHatsPage(p),
-              onSelect: (id) => updateConfig({ hat: id }),
-            })}
+          {/* WARDROBE SECTION (Positioned cleanly below the avatar, with divider line and zero overlapping) */}
+          {showAccessories && (
+            <div className="w-full max-w-lg flex flex-col items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150 shrink-0 pt-2 border-t border-white/10">
+              {/* Category Tabs */}
+              <div className="flex items-center justify-center gap-1.5 sm:gap-2 overflow-x-auto py-1 px-1 no-scrollbar w-full">
+                {[
+                  { id: "BODIES", label: "Trang phục", icon: "🧥" },
+                  { id: "HATS", label: "Mũ", icon: "👑" },
+                  { id: "HAIRS", label: "Tóc", icon: "💇" },
+                  { id: "EYES", label: "Mắt/Kính", icon: "🕶️" },
+                  { id: "MOUTHS", label: "Miệng", icon: "😁" },
+                  { id: "SKIN", label: "Màu da", icon: "🎨" },
+                ].map((tab) => {
+                  const isActive = activeCategory === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        setActiveCategory(tab.id as CategoryType);
+                      }}
+                      className={cn(
+                        "px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black border-2 border-black transition-all flex items-center gap-1 shrink-0",
+                        isActive
+                          ? "bg-[#FEF08A] text-black shadow-[1.5px_2px_0px_#000] scale-105 ring-2 ring-[#A3E635]"
+                          : "bg-[#1E234B] text-slate-300 hover:bg-[#2A3066] border-white/10 active:scale-95"
+                      )}
+                    >
+                      <span>{tab.icon}</span>
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {/* ROW 2: HAIRSTYLES */}
-            {renderRow({
-              items: HAIRS_CATALOG,
-              currentId: config.hair,
-              page: hairsPage,
-              onPageChange: (p) => setHairsPage(p),
-              onSelect: (id) => updateConfig({ hair: id }),
-            })}
-
-            {/* ROW 3: EYES & GLASSES */}
-            {renderRow({
-              items: EYES_CATALOG,
-              currentId: config.eyes,
-              page: eyesPage,
-              onPageChange: (p) => setEyesPage(p),
-              onSelect: (id) => updateConfig({ eyes: id }),
-            })}
-
-            {/* ROW 4: MOUTHS */}
-            {renderRow({
-              items: MOUTHS_CATALOG,
-              currentId: config.mouth,
-              page: mouthsPage,
-              onPageChange: (p) => setMouthsPage(p),
-              onSelect: (id) => updateConfig({ mouth: id }),
-            })}
-
-            {/* ROW 5: BODIES / OUTFITS */}
-            {renderRow({
-              items: BODIES_CATALOG,
-              currentId: config.body,
-              page: bodiesPage,
-              onPageChange: (p) => setBodiesPage(p),
-              onSelect: (id) => updateConfig({ body: id }),
-            })}
-          </div>
+              {/* Items Grid for Active Category */}
+              {activeCategory === "SKIN" ? (
+                /* Skin tones row */
+                <div className="flex items-center justify-center gap-3 py-2">
+                  {SKIN_TONES.map((color, idx) => {
+                    const isSelected = config.skin === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          sound.playClick();
+                          updateConfig({ skin: idx });
+                        }}
+                        className={cn(
+                          "w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border-2 border-black shadow-[2px_2px_0px_#000] transition-all",
+                          isSelected
+                            ? "scale-115 ring-3 ring-[#A3E635] shadow-[3px_3px_0px_#000]"
+                            : "hover:scale-105 opacity-80 hover:opacity-100"
+                        )}
+                        style={{ backgroundColor: color }}
+                        title={`Tông da ${idx + 1}`}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                /* Accessory items grid */
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 w-full justify-items-center py-1">
+                  {getActiveCatalog().map((item) => {
+                    const isSelected = getActiveSelectedId() === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={item.label}
+                        onClick={() => handleSelectCatalogItem(item.id)}
+                        className={cn(
+                          "w-12 h-14 sm:w-14 sm:h-16 rounded-2xl border-2 border-black flex flex-col items-center justify-center p-1 transition-all",
+                          isSelected
+                            ? "bg-[#FEF08A] text-black scale-105 shadow-[2px_2px_0px_#000] ring-2 ring-[#A3E635]"
+                            : "bg-[#FFF8E7] hover:bg-white text-black shadow-[1.5px_1.5px_0px_#000] active:scale-95"
+                        )}
+                      >
+                        <span className="text-xl sm:text-2xl leading-none">{item.icon}</span>
+                        <span className="text-[8px] font-bold text-slate-700 truncate max-w-[44px] leading-tight mt-1">
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* --- 4. BOTTOM ACTION DOCK (6 BUTTONS MATCHING SCREENSHOT) --- */}
-        <div className="w-full pb-4 pt-1 flex justify-center">
-          <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-[#0D0F26] border-2 border-black shadow-[3px_3px_0px_#000]">
+        {/* --- 4. BOTTOM ACTION DOCK --- */}
+        <div className="w-full pb-4 pt-1 flex justify-center shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-[#0D0F26] border-2 border-black shadow-[3px_3px_0px_#000]">
             {/* 1. Shuffle / Random */}
             <button
               type="button"
               onClick={handleRandomize}
               title="Phối ngẫu nhiên (Shuffle)"
-              className="w-10 h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-amber-200 active:scale-95 transition-all"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-amber-200 active:scale-95 transition-all"
             >
-              <Shuffle className="w-5 h-5 text-amber-600" />
+              <Shuffle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-600" />
             </button>
 
             {/* 2. Color Palette (Cycle Background) */}
@@ -314,9 +441,9 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
               type="button"
               onClick={handleCycleBg}
               title="Đổi màu nền avatar"
-              className="w-10 h-10 rounded-xl bg-[#20B2AA] text-white border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:brightness-110 active:scale-95 transition-all"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#20B2AA] text-white border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:brightness-110 active:scale-95 transition-all"
             >
-              <Palette className="w-5 h-5 text-white" />
+              <Palette className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
             </button>
 
             {/* 3. Zoom In */}
@@ -327,9 +454,9 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
                 setZoomScale((z) => Math.min(1.25, z + 0.1));
               }}
               title="Phóng to"
-              className="w-10 h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-slate-200 active:scale-95 transition-all"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-slate-200 active:scale-95 transition-all"
             >
-              <ZoomIn className="w-5 h-5 text-slate-800" />
+              <ZoomIn className="w-4 h-4 sm:w-5 sm:h-5 text-slate-800" />
             </button>
 
             {/* 4. Zoom Out */}
@@ -340,9 +467,9 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
                 setZoomScale((z) => Math.max(0.75, z - 0.1));
               }}
               title="Thu nhỏ"
-              className="w-10 h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-slate-200 active:scale-95 transition-all"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-slate-200 active:scale-95 transition-all"
             >
-              <ZoomOut className="w-5 h-5 text-slate-800" />
+              <ZoomOut className="w-4 h-4 sm:w-5 sm:h-5 text-slate-800" />
             </button>
 
             {/* 5. Trash / Clear */}
@@ -350,9 +477,9 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
               type="button"
               onClick={handleReset}
               title="Đặt lại về mặc định"
-              className="w-10 h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-rose-100 active:scale-95 transition-all"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-rose-100 active:scale-95 transition-all"
             >
-              <Trash2 className="w-5 h-5 text-rose-600" />
+              <Trash2 className="w-4 h-4 sm:w-5 sm:h-5 text-rose-600" />
             </button>
 
             {/* 6. Undo */}
@@ -360,9 +487,31 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
               type="button"
               onClick={handleUndo}
               title="Hoàn tác (Undo)"
-              className="w-10 h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-sky-100 active:scale-95 transition-all"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFFDF5] text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center hover:bg-sky-100 active:scale-95 transition-all"
             >
-              <RotateCcw className="w-5 h-5 text-sky-600" />
+              <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5 text-sky-600" />
+            </button>
+
+            {/* 7. Toggle Accessories (Show/Hide menu for outfit preview) */}
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setShowAccessories(!showAccessories);
+              }}
+              title={showAccessories ? "Ẩn menu phụ kiện (Ngắm outfit)" : "Mở tủ đồ phụ kiện"}
+              className={cn(
+                "w-9 h-9 sm:w-10 sm:h-10 rounded-xl text-black border-2 border-black shadow-[1px_1px_0px_#000] flex items-center justify-center active:scale-95 transition-all",
+                showAccessories
+                  ? "bg-[#FFFDF5] hover:bg-amber-100"
+                  : "bg-[#A3E635] hover:bg-[#84cc16] ring-2 ring-white/60 animate-pulse"
+              )}
+            >
+              {showAccessories ? (
+                <EyeOff className="w-4 h-4 sm:w-5 sm:h-5 text-slate-800" />
+              ) : (
+                <Sliders className="w-4 h-4 sm:w-5 sm:h-5 text-black" />
+              )}
             </button>
           </div>
         </div>
@@ -371,72 +520,3 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
   );
 };
 
-/* --- SUBCOMPONENT: 1 ROW WITH LEFT/RIGHT ARROWS AND 6 CARDS --- */
-
-interface RowProps {
-  items: Array<{ id: number; label: string; icon: string }>;
-  currentId: number;
-  page: number;
-  onPageChange: (newPage: number) => void;
-  onSelect: (id: number) => void;
-}
-
-function renderRow({ items, currentId, page, onPageChange, onSelect }: RowProps) {
-  const maxPages = Math.ceil(items.length / 6);
-  const start = (page % maxPages) * 6;
-  const visible = items.slice(start, start + 6);
-  if (visible.length < 6) {
-    visible.push(...items.slice(0, 6 - visible.length));
-  }
-
-  return (
-    <div className="flex items-center justify-center gap-1.5 sm:gap-2 w-full">
-      {/* Left Arrow */}
-      <button
-        type="button"
-        onClick={() => {
-          sound.playClick();
-          onPageChange((page - 1 + maxPages) % maxPages);
-        }}
-        className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#1C2045]/80 hover:bg-[#2A2F60] text-slate-300 flex items-center justify-center border border-white/10 active:scale-90 transition-all shrink-0"
-      >
-        <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-      </button>
-
-      {/* 6 Cards */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        {visible.map((it) => {
-          const isSelected = it.id === currentId;
-          return (
-            <button
-              key={it.id}
-              type="button"
-              title={it.label}
-              onClick={() => onSelect(it.id)}
-              className={cn(
-                "w-10 h-10 sm:w-12 sm:h-12 rounded-2xl border-2 flex items-center justify-center text-xl sm:text-2xl transition-all",
-                isSelected
-                  ? "bg-[#FEF08A] border-black scale-110 shadow-[2px_2px_0px_#000] ring-2 ring-[#A3E635] z-10"
-                  : "bg-[#FFF8E7] hover:bg-[#FFF] border-black shadow-[1.5px_1.5px_0px_#000] active:scale-95"
-              )}
-            >
-              <span>{it.icon}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Right Arrow */}
-      <button
-        type="button"
-        onClick={() => {
-          sound.playClick();
-          onPageChange((page + 1) % maxPages);
-        }}
-        className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#1C2045]/80 hover:bg-[#2A2F60] text-slate-300 flex items-center justify-center border border-white/10 active:scale-90 transition-all shrink-0"
-      >
-        <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
-      </button>
-    </div>
-  );
-}

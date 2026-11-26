@@ -19,6 +19,7 @@ import {
   LogIn,
   Loader2,
   Copy,
+  Pencil,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -170,6 +171,7 @@ export default function RoomsPage() {
           quizId: quiz.id,
           hostId: user?.id || `host-${Date.now()}`,
           hostName: user?.username || guestName || "Chủ phòng",
+          hostAvatar: user?.avatar || useAuthStore.getState().guestAvatar || (typeof window !== "undefined" ? localStorage.getItem("olympia_custom_avatar") : null) || undefined,
           title: quiz.title,
           topic: quiz.topic,
           format: quiz.format,
@@ -190,6 +192,37 @@ export default function RoomsPage() {
       router.push(`/room/${quiz.id}`);
     } finally {
       setHostingQuizId(null);
+    }
+  };
+
+  // Edit a quiz: owner edits directly; other users clone to edit
+  const handleEditQuiz = (quiz: QuizItem) => {
+    sound.playClick();
+    if (quiz.userId === user?.id) {
+      router.push(`/rooms/create?editId=${quiz.id}`);
+    } else {
+      if (!user) {
+        sound.playWrong();
+        alert("Bạn cần đăng nhập tài khoản để chỉnh sửa hoặc nhân bản bộ câu hỏi này!");
+        openAuthModal("LOGIN");
+        return;
+      }
+      router.push(`/rooms/create?cloneId=${quiz.id}`);
+    }
+  };
+
+  // Delete quiz from local store and database
+  const handleDeleteQuiz = async (quizId: string) => {
+    if (!confirm("Xóa bộ câu hỏi này khỏi tài khoản?")) return;
+    sound.playClick();
+    deleteRoomLocal(quizId);
+    setQuizzes((prev) => prev.filter((q) => q.id !== quizId));
+    try {
+      await fetch(`/api/quizzes?id=${quizId}${user?.id ? `&userId=${user.id}` : ""}`, {
+        method: "DELETE",
+      });
+    } catch (err) {
+      console.warn("Failed to delete quiz:", err);
     }
   };
 
@@ -476,26 +509,30 @@ export default function RoomsPage() {
                     {/* Delete if owned by user */}
                     {quiz.userId === user?.id && (
                       <button
-                        onClick={() => {
-                          if (confirm("Xóa bộ câu hỏi này khỏi tài khoản?")) {
-                            sound.playClick();
-                            deleteRoomLocal(quiz.id);
-                            setQuizzes(quizzes.filter((q) => q.id !== quiz.id));
-                          }
-                        }}
+                        onClick={() => handleDeleteQuiz(quiz.id)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                        title="Xóa bộ câu hỏi"
+                        title="Xóa bộ câu hỏi khỏi tài khoản"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
 
                     <div className="flex items-center gap-2 ml-auto">
+                      {/* Edit button */}
+                      <button
+                        onClick={() => handleEditQuiz(quiz)}
+                        className="px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1"
+                        title={quiz.userId === user?.id ? "Chỉnh sửa bộ câu hỏi này" : "Nhân bản để sửa bộ câu hỏi"}
+                      >
+                        <Pencil className="w-3 h-3 text-amber-700" />
+                        <span>Sửa</span>
+                      </button>
+
                       {/* Clone / Duplicate button */}
                       <button
                         onClick={() => handleCloneQuiz(quiz)}
                         className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-100 text-slate-800 font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1"
-                        title={user ? "Nhân bản để chỉnh sửa bộ câu hỏi" : "Cần đăng nhập để nhân bản bộ đề"}
+                        title={user ? "Nhân bản để tạo bộ câu hỏi mới" : "Cần đăng nhập để nhân bản bộ đề"}
                       >
                         <Copy className="w-3 h-3 text-slate-700" />
                         <span>Clone</span>
