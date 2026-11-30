@@ -292,8 +292,8 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
         {/* --- 3. MAIN ARENA: CLEAN NON-OVERLAPPING STAGE --- */}
         <div
           className={cn(
-            "w-full flex-1 px-3 sm:px-6 py-2 sm:py-3 flex flex-col items-center overflow-y-auto min-h-[350px]",
-            !showAccessories ? "justify-center" : "justify-start gap-2 sm:gap-3"
+            "w-full flex-1 px-3 sm:px-6 py-2 flex flex-col items-center overflow-y-auto min-h-[350px]",
+            !showAccessories ? "justify-center" : "justify-start gap-1 sm:gap-2"
           )}
         >
           {/* AVATAR DISPLAY (Always unobstructed) */}
@@ -306,9 +306,11 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
             }}
             className={cn(
               "flex flex-col items-center justify-center transition-all duration-300 shrink-0",
-              !showAccessories ? "my-auto cursor-pointer" : "pt-1 pb-1"
+              !showAccessories ? "my-auto cursor-pointer py-4" : "py-2 sm:py-3 mb-2"
             )}
-            style={{ transform: `scale(${!showAccessories ? zoomScale : Math.min(zoomScale, 1.05)})` }}
+            style={{
+              transform: `scale(${!showAccessories ? zoomScale : Math.min(zoomScale, 1.0)})`,
+            }}
           >
             <AvatarDisplay
               avatar={config}
@@ -317,7 +319,7 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
                 "transition-all duration-300",
                 !showAccessories
                   ? "shadow-[0_0_50px_rgba(163,230,53,0.35)] ring-4 ring-[#A3E635]/60 hover:scale-105"
-                  : "shadow-[0_0_20px_rgba(0,0,0,0.5)] ring-2 ring-black"
+                  : "shadow-[0_0_24px_rgba(0,0,0,0.6)] ring-2 ring-black"
               )}
             />
             {!showAccessories && (
@@ -332,9 +334,9 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
 
           {/* WARDROBE SECTION (Positioned cleanly below the avatar, with divider line and zero overlapping) */}
           {showAccessories && (
-            <div className="w-full max-w-lg flex flex-col items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150 shrink-0 pt-2 border-t border-white/10">
+            <div className="w-full max-w-lg flex flex-col items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150 shrink-0 pt-3 border-t-2 border-white/10">
               {/* Category Tabs */}
-              <div className="flex items-center justify-center gap-1.5 sm:gap-2 overflow-x-auto py-1 px-1 no-scrollbar w-full">
+              <div className="flex items-center justify-center gap-1 sm:gap-2 overflow-x-auto py-1 px-1 no-scrollbar w-full">
                 {[
                   { id: "BODIES", label: "Trang phục", icon: "🧥" },
                   { id: "HATS", label: "Mũ", icon: "👑" },
@@ -353,9 +355,9 @@ export const CharacterCustomizerModal: React.FC<CharacterCustomizerModalProps> =
                         setActiveCategory(tab.id as CategoryType);
                       }}
                       className={cn(
-                        "px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-black border-2 border-black transition-all flex items-center gap-1 shrink-0",
+                        "px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black border-2 border-black transition-all flex items-center gap-1 shrink-0",
                         isActive
-                          ? "bg-[#FEF08A] text-black shadow-[1.5px_2px_0px_#000] scale-105 ring-2 ring-[#A3E635]"
+                          ? "bg-[#FEF08A] text-black shadow-[2px_2px_0px_#000] ring-2 ring-[#A3E635]"
                           : "bg-[#1E234B] text-slate-300 hover:bg-[#2A3066] border-white/10 active:scale-95"
                       )}
                     >
