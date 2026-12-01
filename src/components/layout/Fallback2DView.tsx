@@ -3,6 +3,7 @@
 import React from "react";
 import { Trophy, Award, Sparkles, Monitor } from "lucide-react";
 import { useGameStore } from "@/features/game/stores/useGameStore";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 export const Fallback2DView: React.FC<{ type: "hero" | "stage" | "podium" }> = ({ type }) => {
   const players = useGameStore((s) => s.players);
@@ -42,7 +43,7 @@ export const Fallback2DView: React.FC<{ type: "hero" | "stage" | "podium" }> = (
         <div className="grid grid-cols-3 items-end gap-4 w-full max-w-lg mb-6">
           {/* Rank 2 */}
           <div className="flex flex-col items-center">
-            <div className="text-3xl mb-2">{ranked[1]?.avatar || "🥈"}</div>
+            <AvatarDisplay avatar={ranked[1]?.avatar || "🥈"} size="sm" className="mb-2" />
             <div className="text-sm font-bold text-slate-800 text-center truncate w-full">
               {ranked[1]?.name}
             </div>
@@ -53,7 +54,7 @@ export const Fallback2DView: React.FC<{ type: "hero" | "stage" | "podium" }> = (
           </div>
           {/* Rank 1 */}
           <div className="flex flex-col items-center">
-            <div className="text-4xl mb-2 animate-bounce">{ranked[0]?.avatar || "🥇"}</div>
+            <AvatarDisplay avatar={ranked[0]?.avatar || "🥇"} size="md" className="w-12 h-12 mb-2 animate-bounce" />
             <div className="text-base font-black text-amber-950 text-center truncate w-full">
               {ranked[0]?.name}
             </div>
@@ -65,7 +66,7 @@ export const Fallback2DView: React.FC<{ type: "hero" | "stage" | "podium" }> = (
           </div>
           {/* Rank 3 */}
           <div className="flex flex-col items-center">
-            <div className="text-3xl mb-2">{ranked[2]?.avatar || "🥉"}</div>
+            <AvatarDisplay avatar={ranked[2]?.avatar || "🥉"} size="sm" className="mb-2" />
             <div className="text-sm font-bold text-slate-800 text-center truncate w-full">
               {ranked[2]?.name}
             </div>

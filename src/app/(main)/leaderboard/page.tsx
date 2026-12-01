@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 import { sound } from "@/lib/sound";
 import { Trophy, LogIn, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -76,8 +77,12 @@ export default function LeaderboardPage() {
               <LogIn className="w-3.5 h-3.5" /> Đăng nhập để lưu điểm
             </button>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white border-2 border-black text-xs font-black">
-              <span>{user.avatar}</span>
+            <div className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white border-2 border-black text-xs font-black">
+              <AvatarDisplay
+                avatar={user.avatar}
+                size="sm"
+                className="w-6 h-6 text-xs border-[1.5px] shadow-none"
+              />
               <span>{user.username}</span>
             </div>
           )}

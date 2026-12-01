@@ -9,17 +9,33 @@ import { KhoiDongRoundView } from "@/features/game/components/KhoiDongRoundView"
 import { VuotCNVRoundView } from "@/features/game/components/VuotCNVRoundView";
 import { TangTocRoundView } from "@/features/game/components/TangTocRoundView";
 import { VeDichRoundView } from "@/features/game/components/VeDichRoundView";
-import { Trophy, RotateCcw, CheckCircle2, ShieldAlert } from "lucide-react";
+import { Trophy, RotateCcw, CheckCircle2, ShieldAlert, Pause, Play, Crown, X } from "lucide-react";
 import Link from "next/link";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 interface Olympia2DArenaViewProps {
   roomTitle: string;
   onExit?: () => void;
+  isHost?: boolean;
+  currentPlayerId?: string;
+  gameState?: any;
+  serverOffset?: number;
+  onTogglePause?: () => void;
+  onOlympiaAction?: (subAction: string, extra?: Record<string, any>) => Promise<any>;
 }
 
-export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitle, onExit }) => {
+export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
+  roomTitle,
+  onExit,
+  isHost = false,
+  currentPlayerId,
+  gameState,
+  serverOffset = 0,
+  onTogglePause,
+  onOlympiaAction,
+}) => {
   const currentRound = useGameStore((s) => s.currentRound);
   const resetGame = useGameStore((s) => s.resetGame);
   const players = useGameStore((s) => s.players);
@@ -29,6 +45,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
 
   const [savedStatus, setSavedStatus] = useState<{ saved: boolean; message: string } | null>(null);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
 
   const ranked = [...players].sort((a, b) => b.score - a.score);
   const champion = ranked[0] || players[0];
@@ -62,51 +79,97 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
   };
 
   return (
-    <div className="w-full flex flex-col gap-4 pb-12">
-      {/* --- TOP HEADER BAR --- */}
-      <div className="bg-[#FFFDF9] rounded-3xl border-[2.5px] border-black p-4 shadow-[3px_4px_0px_#000] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#FFB74D] border-2 border-black flex items-center justify-center text-xl shadow-[2px_2px_0px_#000]">
+    <div className="w-full flex flex-col gap-2 pb-4">
+      {/* --- COMPACT TOP HEADER BAR --- */}
+      <div className="bg-[#FFFDF9] rounded-2xl border-2 border-black px-3.5 py-2 shadow-[2px_3px_0px_#000] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-[#FFB74D] border-2 border-black flex items-center justify-center text-base shadow-[1px_1px_0px_#000] shrink-0">
             👑
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase text-black bg-[#C7F284] px-2.5 py-0.5 rounded-full border border-black shadow-[1px_1px_0px_#000]">
-                Olympia
-              </span>
-              <span className="text-xs text-slate-400">•</span>
-              <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
-                {roomTitle}
-              </h1>
-            </div>
-            <p className="text-xs text-slate-500 font-semibold">
-              4 vòng: Khởi Động, VCNV, Tăng Tốc, Về Đích.
-            </p>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[10px] font-black uppercase text-black bg-[#C7F284] px-2 py-0.5 rounded-full border border-black shrink-0">
+              Olympia
+            </span>
+            <h1 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight truncate">
+              {roomTitle}
+            </h1>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              if (confirm("Đặt lại điểm số trận đấu?")) {
-                resetGame();
-                setSavedStatus(null);
-              }
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border-2 border-black text-xs font-black hover:bg-slate-50 transition-colors shadow-[1px_2px_0px_#000]"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> Làm mới
-          </button>
+          {isHost && onTogglePause && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                onTogglePause();
+              }}
+              className={cn(
+                "flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all",
+                gameState?.isPaused || gameState?.olympia?.isPaused
+                  ? "bg-[#C7F284] text-black"
+                  : "bg-[#FFE58F] text-amber-950"
+              )}
+            >
+              {gameState?.isPaused || gameState?.olympia?.isPaused ? (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-black" />
+                  <span>Tiếp tục</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="w-3.5 h-3.5 fill-amber-950" />
+                  <span>Tạm dừng</span>
+                </>
+              )}
+            </button>
+          )}
 
-          <Link
-            href="/leaderboard"
-            onClick={() => sound.playClick()}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFB74D] text-black text-xs font-black border-2 border-black shadow-[2px_2px_0px_#000] transition-all"
+          {(!gameState || isHost) && (
+            <button
+              onClick={() => {
+                if (confirm("Đặt lại điểm số trận đấu?")) {
+                  resetGame();
+                  setSavedStatus(null);
+                }
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border-2 border-black text-xs font-black hover:bg-slate-50 transition-colors shadow-[1px_2px_0px_#000]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Làm mới
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              setShowLeaderboardModal(true);
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black text-xs font-black border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
           >
             <Trophy className="w-3.5 h-3.5" /> Xếp hạng
-          </Link>
+          </button>
         </div>
       </div>
+
+      {/* --- HOST PAUSED BANNER --- */}
+      {(gameState?.isPaused || gameState?.olympia?.isPaused) && (
+        <div className="w-full bg-[#FFE58F] text-amber-950 p-3.5 rounded-2xl border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-between text-xs sm:text-sm font-black animate-pulse">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-xl bg-amber-400 border border-black flex items-center justify-center font-black">
+              ⏸
+            </div>
+            <div>
+              <div>Trận đấu Olympia đang tạm dừng bởi chủ phòng</div>
+              <div className="text-[11px] font-bold text-amber-800">
+                {isHost
+                  ? "Bấm nút 'Tiếp tục' ở góc trên để tiếp tục đồng hồ và cho thí sinh bấm chuông"
+                  : "Vui lòng chờ chủ phòng tiếp tục ván đấu"}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* --- 4 ROUNDS TAB SELECTOR --- */}
       <RoundTabBar />
@@ -116,28 +179,149 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
 
       {/* --- ACTIVE ROUND VIEW --- */}
       <div className="w-full">
-        {currentRound === "KHOI_DONG" && <KhoiDongRoundView />}
-        {currentRound === "VUOT_CNV" && <VuotCNVRoundView />}
-        {currentRound === "TANG_TOC" && <TangTocRoundView />}
-        {currentRound === "VE_DICH" && <VeDichRoundView />}
+        {currentRound === "KHOI_DONG" && (
+          <KhoiDongRoundView
+            isHost={isHost}
+            currentPlayerId={currentPlayerId}
+            gameState={gameState}
+            serverOffset={serverOffset}
+            onOlympiaAction={onOlympiaAction}
+          />
+        )}
+        {currentRound === "VUOT_CNV" && (
+          <VuotCNVRoundView
+            isHost={isHost}
+            currentPlayerId={currentPlayerId}
+            gameState={gameState}
+            serverOffset={serverOffset}
+            onOlympiaAction={onOlympiaAction}
+          />
+        )}
+        {currentRound === "TANG_TOC" && (
+          <TangTocRoundView
+            isHost={isHost}
+            currentPlayerId={currentPlayerId}
+            gameState={gameState}
+            serverOffset={serverOffset}
+            onOlympiaAction={onOlympiaAction}
+          />
+        )}
+        {currentRound === "VE_DICH" && (
+          <VeDichRoundView
+            isHost={isHost}
+            currentPlayerId={currentPlayerId}
+            gameState={gameState}
+            serverOffset={serverOffset}
+            onOlympiaAction={onOlympiaAction}
+          />
+        )}
         {currentRound === "FINISHED" && (
-          <div className="p-8 text-center bg-[#FFFDF9] rounded-3xl border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col items-center animate-scaleUp">
-            <div className="w-20 h-20 rounded-full bg-[#FFB74D] border-2 border-black flex items-center justify-center text-4xl shadow-[3px_3px_0px_#000] mb-4 animate-bounce">
-              👑
+          <div className="p-6 sm:p-8 text-center bg-[#FFFDF9] rounded-3xl border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col items-center animate-scaleUp gap-5">
+            {/* Champion Spotlight Card */}
+            <div className="w-full max-w-xl p-6 rounded-3xl bg-gradient-to-br from-[#FFF8DB] via-[#FFE58F] to-[#FFB74D] border-[3px] border-black shadow-[4px_5px_0px_#000] flex flex-col items-center relative overflow-hidden">
+              <div className="px-3.5 py-1 rounded-full bg-black text-[#FFE58F] text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 mb-3 shadow">
+                <Crown className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                <span>NHÀ VÔ ĐỊCH OLYMPIA — VÒNG NGUYỆT QUẾ</span>
+              </div>
+
+              <div className="relative mb-3">
+                <div className="absolute -top-4 left-1/2 -translate-x-1/2 text-3xl animate-bounce z-10 select-none">
+                  👑
+                </div>
+                <AvatarDisplay
+                  avatar={champion?.avatar}
+                  size="lg"
+                  className="ring-4 ring-black shadow-[4px_4px_0px_#000]"
+                />
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+                {champion?.name || "Quán quân"}
+              </h2>
+              <div className="mt-2 px-5 py-1.5 rounded-full bg-[#C7F284] border-2 border-black shadow-[2px_2px_0px_#000] font-mono font-black text-base sm:text-lg text-black">
+                🏆 {champion?.score ?? 0} ĐIỂM
+              </div>
+              <p className="text-xs font-bold text-amber-950/80 mt-2">
+                Xuất sắc vượt qua 4 vòng thi Khởi Động • VCNV • Tăng Tốc • Về Đích!
+              </p>
             </div>
 
-            <span className="text-xs font-black uppercase text-black bg-[#C7F284] px-3.5 py-1 rounded-full border-2 border-black shadow-[1px_1px_0px_#000] mb-2">
-              KẾT QUẢ
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mb-2">
-              QUÁN QUÂN: {champion?.name} ({champion?.score} ĐIỂM)
-            </h2>
-            <p className="text-xs text-slate-600 max-w-md mb-6">
-              Chúc mừng các thí sinh đã hoàn thành 4 vòng thi!
-            </p>
+            {/* Full Ranked Leaderboard with Avatars */}
+            <div className="w-full max-w-xl bg-white rounded-2xl border-2 border-black shadow-[3px_4px_0px_#000] p-4 sm:p-5 text-left">
+              <div className="flex items-center justify-between border-b-2 border-slate-100 pb-2.5 mb-3">
+                <span className="text-xs font-black uppercase text-slate-800 flex items-center gap-1.5">
+                  <Trophy className="w-4 h-4 text-amber-500" /> Bảng xếp hạng chung cuộc
+                </span>
+                <span className="text-[11px] font-bold text-slate-500">
+                  {ranked.length} thí sinh
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {ranked.map((p, idx) => {
+                  const isChamp = idx === 0;
+                  const isMe = Boolean(currentPlayerId && p.id === currentPlayerId);
+                  const rankBadge =
+                    idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+
+                  return (
+                    <div
+                      key={p.id || idx}
+                      className={cn(
+                        "flex items-center justify-between p-3 rounded-2xl border-2 transition-all",
+                        isChamp
+                          ? "bg-[#FFF8DB] border-black shadow-[2px_2px_0px_#000]"
+                          : isMe
+                          ? "bg-sky-50 border-black"
+                          : "bg-slate-50 border-slate-200"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={cn(
+                            "w-8 h-8 rounded-xl font-black text-sm flex items-center justify-center border border-black shrink-0",
+                            isChamp
+                              ? "bg-[#FFB74D] text-black"
+                              : idx === 1
+                              ? "bg-slate-200 text-slate-800"
+                              : idx === 2
+                              ? "bg-amber-700 text-white"
+                              : "bg-white text-slate-700"
+                          )}
+                        >
+                          {rankBadge}
+                        </span>
+                        <AvatarDisplay avatar={p.avatar} size="sm" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-black text-slate-900 truncate">
+                              {p.name}
+                            </span>
+                            {isChamp && (
+                              <span className="px-2 py-0.5 rounded-full bg-black text-[#FFE58F] text-[9px] font-black uppercase">
+                                👑 Vô địch
+                              </span>
+                            )}
+                            {isMe && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#C7F284] text-black border border-black text-[9px] font-black uppercase">
+                                Bạn
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span className="font-mono font-black text-sm sm:text-base text-slate-900 shrink-0 ml-2">
+                        {p.score}đ
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Save to Leaderboard Action & Status */}
-            <div className="w-full max-w-md mb-6">
+            <div className="w-full max-w-xl">
               {!savedStatus ? (
                 <button
                   onClick={handleSaveToLeaderboard}
@@ -189,6 +373,86 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({ roomTitl
           </div>
         )}
       </div>
+
+      {/* --- LIVE ROOM LEADERBOARD POPUP MODAL --- */}
+      {showLeaderboardModal && (
+        <div
+          onClick={() => setShowLeaderboardModal(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FFFDF9] rounded-3xl p-5 sm:p-6 max-w-md w-full border-[3px] border-black shadow-[6px_7px_0px_#000] flex flex-col gap-4 animate-scaleUp"
+          >
+            <div className="flex items-center justify-between border-b-2 border-black pb-3">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-amber-500" />
+                <h3 className="text-base font-black text-slate-900">
+                  Bảng xếp hạng phòng hiện tại
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLeaderboardModal(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black flex items-center justify-center text-black"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2 max-h-80 overflow-y-auto pr-1">
+              {ranked.map((p, idx) => {
+                const isMe = Boolean(currentPlayerId && p.id === currentPlayerId);
+                const rankBadge =
+                  idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+                return (
+                  <div
+                    key={p.id || idx}
+                    className={cn(
+                      "flex items-center justify-between p-2.5 rounded-2xl border-2",
+                      idx === 0
+                        ? "bg-[#FFF8DB] border-black shadow-[2px_2px_0px_#000]"
+                        : isMe
+                        ? "bg-sky-50 border-black"
+                        : "bg-white border-slate-200"
+                    )}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-xl bg-[#FFB74D] text-black font-black text-xs flex items-center justify-center border border-black shrink-0">
+                        {rankBadge}
+                      </span>
+                      <AvatarDisplay
+                        avatar={p.avatar}
+                        size="sm"
+                        className="w-8 h-8 text-xs border-[1.5px] shadow-none"
+                      />
+                      <span className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                        {p.name}
+                      </span>
+                      {isMe && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#C7F284] text-black border border-black text-[9px] font-black uppercase shrink-0">
+                          Bạn
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono font-black text-sm text-amber-700 shrink-0 ml-2">
+                      {p.score}đ
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowLeaderboardModal(false)}
+              className="w-full py-2.5 rounded-xl bg-black text-[#C7F284] font-black text-xs uppercase tracking-wider"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

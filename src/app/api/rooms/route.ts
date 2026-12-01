@@ -267,7 +267,7 @@ export async function PUT(request: Request) {
 
     // 1. HOST STARTS GAME (Synchronized Countdown for all players)
     if (action === "START_GAME" || action === "STARTING") {
-      const initialGameState = {
+      const initialGameState: any = {
         phase: "COUNTDOWN",
         phaseStartTime: Date.now(),
         phaseDuration: 3,
@@ -275,6 +275,22 @@ export async function PUT(request: Request) {
         answers: {},
         isPaused: false,
       };
+      if (room.format === "OLYMPIA") {
+        initialGameState.olympia = {
+          round: "KHOI_DONG",
+          questionIndex: 0,
+          subPhase: "ANNOUNCE",
+          phaseStartTime: Date.now() + 3000,
+          phaseDuration: 1.5,
+          mainRemainingOnBuzz: 20,
+          answeringPlayerId: null,
+          attemptedPlayerIds: [],
+          winnerPlayerId: null,
+          selectedOption: null,
+          statusMessage: null,
+          isPaused: false,
+        };
+      }
       // Reset player scores at beginning of match
       players = players.map((p: any) => ({
         ...p,
@@ -303,6 +319,14 @@ export async function PUT(request: Request) {
         const remaining = Math.max(0, (gameState.phaseDuration || 20) - elapsed);
         gameState.isPaused = true;
         gameState.pausedRemaining = remaining;
+
+        if (gameState.olympia && !gameState.olympia.isPaused) {
+          const olyElapsed = (Date.now() - (gameState.olympia.phaseStartTime || Date.now())) / 1000;
+          const olyRemaining = Math.max(0, (gameState.olympia.phaseDuration || 20) - olyElapsed);
+          gameState.olympia.isPaused = true;
+          gameState.olympia.pausedRemaining = Number(olyRemaining.toFixed(2));
+        }
+
         await query("UPDATE live_rooms SET game_state = $1 WHERE id = $2", [
           JSON.stringify(gameState),
           roomId,
@@ -325,6 +349,15 @@ export async function PUT(request: Request) {
         gameState.phaseStartTime = Date.now();
         gameState.phaseDuration = Math.max(1, remaining);
         delete gameState.pausedRemaining;
+
+        if (gameState.olympia && gameState.olympia.isPaused) {
+          const olyRem = gameState.olympia.pausedRemaining ?? gameState.olympia.phaseDuration ?? 20;
+          gameState.olympia.isPaused = false;
+          gameState.olympia.phaseStartTime = Date.now();
+          gameState.olympia.phaseDuration = Math.max(0.5, olyRem);
+          delete gameState.olympia.pausedRemaining;
+        }
+
         await query("UPDATE live_rooms SET game_state = $1 WHERE id = $2", [
           JSON.stringify(gameState),
           roomId,
@@ -334,6 +367,829 @@ export async function PUT(request: Request) {
         success: true,
         serverTime: Date.now(),
         action: "RESUME_GAME",
+        gameState,
+        players,
+      });
+    }
+
+    // 1.2b OLYMPIA REALTIME ACTIONS (Sync buzzer, 20s/5s timers, answers, scores across all players)
+    if (action === "OLYMPIA_ACTION") {
+      const { subAction, playerId: actorId, option, round: targetRound, delta } = body;
+      const kdQuestions = questions.filter((q: any) => q.round === "KHOI_DONG");
+
+      if (!gameState.olympia) {
+        gameState.olympia = {
+          round: "KHOI_DONG",
+          questionIndex: 0,
+          subPhase: "ANNOUNCE",
+          phaseStartTime: Date.now(),
+          phaseDuration: 1.5,
+          mainRemainingOnBuzz: 20,
+          answeringPlayerId: null,
+          attemptedPlayerIds: [],
+          winnerPlayerId: null,
+          selectedOption: null,
+          statusMessage: null,
+          isPaused: Boolean(gameState.isPaused),
+        };
+      }
+
+      const oly = gameState.olympia;
+
+      if (subAction === "BUZZ") {
+        if (
+          !oly.isPaused &&
+          !gameState.isPaused &&
+          oly.round === "KHOI_DONG" &&
+          oly.subPhase === "OPEN" &&
+          !oly.answeringPlayerId &&
+          actorId &&
+          !(oly.attemptedPlayerIds || []).includes(actorId)
+        ) {
+          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          const mainRem = Math.max(1, Math.ceil((oly.phaseDuration || 20) - elapsed));
+          oly.mainRemainingOnBuzz = mainRem;
+          oly.subPhase = "BUZZED";
+          oly.answeringPlayerId = actorId;
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 5;
+          const p = players.find((x: any) => x.id === actorId);
+          oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có 5 giây để chọn đáp án)`;
+        }
+      } else if (subAction === "ANSWER" || subAction === "BUZZ_TIMEOUT") {
+        if (oly.round === "KHOI_DONG" && oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
+          const activeId = oly.answeringPlayerId;
+          if (subAction === "ANSWER" && actorId && actorId !== activeId) {
+            return NextResponse.json({ success: false, message: "Không phải lượt của bạn" }, { status: 403 });
+          }
+
+          const currentQ = kdQuestions[oly.questionIndex || 0];
+          const isTimeout = subAction === "BUZZ_TIMEOUT";
+          const isCorrect =
+            !isTimeout &&
+            currentQ &&
+            String(option || "").trim().toLowerCase() === String(currentQ.correctAnswer || "").trim().toLowerCase();
+
+          if (isCorrect) {
+            const pts = currentQ?.points || 10;
+            const pIdx = players.findIndex((p: any) => p.id === activeId);
+            if (pIdx !== -1) {
+              players[pIdx].score = (players[pIdx].score || 0) + pts;
+            }
+            const winner = players.find((p: any) => p.id === activeId);
+            oly.selectedOption = option;
+            oly.winnerPlayerId = activeId;
+            oly.answeringPlayerId = null;
+            oly.subPhase = "REVEAL";
+            oly.phaseStartTime = Date.now();
+            oly.phaseDuration = 2.5;
+            oly.statusMessage = `🎉 CHÍNH XÁC! ${winner?.name || "Thí sinh"} giành được +${pts} điểm!`;
+          } else {
+            const attempted = [...(oly.attemptedPlayerIds || []), activeId];
+            oly.attemptedPlayerIds = attempted;
+            oly.answeringPlayerId = null;
+            oly.selectedOption = isTimeout ? null : option;
+            const failed = players.find((p: any) => p.id === activeId);
+            const mainRem = oly.mainRemainingOnBuzz ?? 0;
+
+            if (attempted.length >= players.length || mainRem <= 0) {
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 2.5;
+              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"}. Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+            } else {
+              oly.subPhase = "OPEN";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = mainRem;
+              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
+            }
+          }
+        }
+      } else if (subAction === "ADVANCE") {
+        if (!oly.isPaused && !gameState.isPaused && oly.round === "KHOI_DONG") {
+          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          if (elapsed >= (oly.phaseDuration || 0) - 0.35) {
+            const currentQ = kdQuestions[oly.questionIndex || 0];
+            if (oly.subPhase === "ANNOUNCE") {
+              oly.subPhase = "OPEN";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 20;
+              oly.mainRemainingOnBuzz = 20;
+              oly.statusMessage = "⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!";
+            } else if (oly.subPhase === "OPEN") {
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 2.5;
+              oly.statusMessage = `⏰ Hết 20 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+            } else if (oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
+              const activeId = oly.answeringPlayerId;
+              const attempted = [...(oly.attemptedPlayerIds || []), activeId];
+              oly.attemptedPlayerIds = attempted;
+              oly.answeringPlayerId = null;
+              const failed = players.find((p: any) => p.id === activeId);
+              const mainRem = oly.mainRemainingOnBuzz ?? 0;
+              if (attempted.length >= players.length || mainRem <= 0) {
+                oly.subPhase = "REVEAL";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 2.5;
+                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+              } else {
+                oly.subPhase = "OPEN";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = mainRem;
+                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây và mất quyền. Chuông mở lại (${mainRem}s)!`;
+              }
+            } else if (oly.subPhase === "REVEAL") {
+              const nextIdx = (oly.questionIndex || 0) + 1;
+              if (nextIdx >= kdQuestions.length) {
+                oly.round = "VUOT_CNV";
+                oly.questionIndex = 0;
+                oly.statusMessage = null;
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 10;
+                oly.cnv = {
+                  subPhase: "PICKING",
+                  currentTurnIdx: 0,
+                  turnOrderPlayerIds: [...players]
+                    .sort((a: any, b: any) => (a.score || 0) - (b.score || 0))
+                    .map((p: any) => p.id),
+                  playedRowIndices: [],
+                  openedPieceIndices: [],
+                  revealedAnswerRowIndices: [],
+                  activeRowIndex: null,
+                  submittedAnswers: {},
+                  rowGradingResult: null,
+                  guessedPlayerIds: [],
+                  isCnvSolved: false,
+                  cnvWinnerPlayerId: null,
+                };
+              } else {
+                oly.questionIndex = nextIdx;
+                oly.subPhase = "ANNOUNCE";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 1.5;
+                oly.mainRemainingOnBuzz = 20;
+                oly.answeringPlayerId = null;
+                oly.attemptedPlayerIds = [];
+                oly.winnerPlayerId = null;
+                oly.selectedOption = null;
+                oly.statusMessage = null;
+              }
+            }
+          }
+        } else if (oly.round === "TANG_TOC") {
+          const ttQuestions = questions.filter((q: any) => q.round === "TANG_TOC");
+          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          if (elapsed >= (oly.phaseDuration || 0) - 0.35) {
+            const currentQ = ttQuestions[oly.questionIndex || 0];
+            if (oly.subPhase === "ANNOUNCE") {
+              oly.subPhase = "OPEN";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = currentQ?.timeLimit || 30;
+              oly.tangToc = { answers: {} };
+            } else if (oly.subPhase === "OPEN") {
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 3.5;
+            } else if (oly.subPhase === "REVEAL") {
+              const nextIdx = (oly.questionIndex || 0) + 1;
+              if (nextIdx >= ttQuestions.length) {
+                oly.round = "VE_DICH";
+                oly.questionIndex = 0;
+                oly.subPhase = "STAR_CHOICE";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 10;
+                oly.veDich = {
+                  turnIdx: 0,
+                  subPhase: "STAR_CHOICE",
+                  activePlayerId: players[0]?.id || null,
+                  starActive: false,
+                  stealerId: null,
+                  selectedOption: null,
+                  stealerOption: null,
+                  resultMessage: null,
+                };
+              } else {
+                oly.questionIndex = nextIdx;
+                oly.subPhase = "ANNOUNCE";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 1.5;
+                oly.tangToc = { answers: {} };
+              }
+            }
+          }
+        } else if (oly.round === "VE_DICH") {
+          const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
+          const totalTurns = Math.max(1, players.length) * 2;
+          const vd = oly.veDich || {
+            turnIdx: 0,
+            subPhase: "STAR_CHOICE",
+            activePlayerId: players[0]?.id || null,
+            starActive: false,
+            stealerId: null,
+            selectedOption: null,
+            stealerOption: null,
+            resultMessage: null,
+          };
+          const turnIdx = vd.turnIdx || 0;
+          const currentQ = vdQuestions.length > 0 ? vdQuestions[turnIdx % vdQuestions.length] : null;
+          const basePts = currentQ?.points || 20;
+          const activeId = vd.activePlayerId || players[Math.floor(turnIdx / 2) % Math.max(1, players.length)]?.id;
+          const activePlayer = players.find((p: any) => p.id === activeId);
+
+          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          if (elapsed >= (oly.phaseDuration || 0) - 0.35) {
+            if (vd.subPhase === "STAR_CHOICE") {
+              vd.starActive = false;
+              vd.subPhase = "MAIN_ANSWER";
+              oly.subPhase = "MAIN_ANSWER";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = currentQ?.timeLimit || 20;
+              vd.resultMessage = `⏱️ ${activePlayer?.name || "Thí sinh"} bắt đầu trả lời câu hỏi ${basePts}đ!`;
+            } else if (vd.subPhase === "MAIN_ANSWER") {
+              if (vd.starActive && activeId) {
+                const pIdx = players.findIndex((p: any) => p.id === activeId);
+                if (pIdx !== -1) players[pIdx].score = (players[pIdx].score || 0) - basePts;
+              }
+              if (players.length > 1) {
+                vd.subPhase = "STEAL_OPEN";
+                oly.subPhase = "STEAL_OPEN";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 5;
+                vd.resultMessage = `⏰ Hết giờ! Quyền bấm chuông cướp điểm (50% = ${Math.round(basePts * 0.5)}đ) mở cho các thí sinh khác!`;
+              } else {
+                vd.subPhase = "REVEAL";
+                oly.subPhase = "REVEAL";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 3;
+                vd.resultMessage = `⏰ Hết giờ! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+              }
+            } else if (vd.subPhase === "STEAL_OPEN") {
+              vd.subPhase = "REVEAL";
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 3;
+              vd.resultMessage = `Không có thí sinh nào bấm chuông cướp điểm. Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+            } else if (vd.subPhase === "STEAL_ANSWER") {
+              const stealPts = Math.round(basePts * 0.5);
+              if (vd.stealerId) {
+                const sIdx = players.findIndex((p: any) => p.id === vd.stealerId);
+                if (sIdx !== -1) players[sIdx].score = (players[sIdx].score || 0) - stealPts;
+              }
+              const stealer = players.find((p: any) => p.id === vd.stealerId);
+              vd.subPhase = "REVEAL";
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 3;
+              vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 5 giây cướp điểm và bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
+            } else if (vd.subPhase === "REVEAL") {
+              const nextTurn = turnIdx + 1;
+              if (nextTurn >= totalTurns || vdQuestions.length === 0) {
+                oly.round = "FINISHED";
+                oly.questionIndex = 0;
+              } else {
+                const nextPlayer = players[Math.floor(nextTurn / 2) % Math.max(1, players.length)];
+                oly.questionIndex = nextTurn % vdQuestions.length;
+                oly.subPhase = "STAR_CHOICE";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 10;
+                oly.veDich = {
+                  turnIdx: nextTurn,
+                  subPhase: "STAR_CHOICE",
+                  activePlayerId: nextPlayer?.id || null,
+                  starActive: false,
+                  stealerId: null,
+                  selectedOption: null,
+                  stealerOption: null,
+                  resultMessage: null,
+                };
+              }
+            }
+            if (oly.round === "VE_DICH" && vd.subPhase !== "REVEAL") {
+              oly.veDich = vd;
+            }
+          }
+        }
+      } else if (subAction === "SKIP") {
+        if (oly.round === "KHOI_DONG") {
+          const currentQ = kdQuestions[oly.questionIndex || 0];
+          oly.answeringPlayerId = null;
+          oly.subPhase = "REVEAL";
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 2.5;
+          oly.statusMessage = `Đã đóng câu hỏi. Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+        }
+      } else if (subAction === "SET_ROUND" && targetRound) {
+        oly.round = targetRound;
+        oly.questionIndex = 0;
+        if (targetRound === "TANG_TOC") {
+          oly.subPhase = "ANNOUNCE";
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 1.5;
+          oly.tangToc = { answers: {} };
+        }
+        if (targetRound === "VE_DICH") {
+          oly.subPhase = "STAR_CHOICE";
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 10;
+          oly.veDich = {
+            turnIdx: 0,
+            subPhase: "STAR_CHOICE",
+            activePlayerId: players[0]?.id || null,
+            starActive: false,
+            stealerId: null,
+            selectedOption: null,
+            stealerOption: null,
+            resultMessage: null,
+          };
+        }
+        if (targetRound === "VUOT_CNV" && !oly.cnv) {
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 10;
+          oly.cnv = {
+            subPhase: "PICKING",
+            currentTurnIdx: 0,
+            turnOrderPlayerIds: [...players]
+              .sort((a: any, b: any) => (a.score || 0) - (b.score || 0))
+              .map((p: any) => p.id),
+            playedRowIndices: [],
+            openedPieceIndices: [],
+            revealedAnswerRowIndices: [],
+            activeRowIndex: null,
+            submittedAnswers: {},
+            rowGradingResult: null,
+            guessedPlayerIds: [],
+            isCnvSolved: false,
+            cnvWinnerPlayerId: null,
+          };
+        }
+      } else if (subAction === "VD_CHOOSE_STAR") {
+        const vd = oly.veDich;
+        if (oly.round === "VE_DICH" && vd && vd.subPhase === "STAR_CHOICE" && !oly.isPaused && !gameState.isPaused) {
+          if (actorId && vd.activePlayerId && actorId !== vd.activePlayerId) {
+            return NextResponse.json({ success: false, message: "Không phải lượt của bạn" }, { status: 403 });
+          }
+          const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
+          const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          vd.starActive = Boolean(body.useStar);
+          vd.subPhase = "MAIN_ANSWER";
+          oly.subPhase = "MAIN_ANSWER";
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = currentQ?.timeLimit || 20;
+          const activePlayer = players.find((p: any) => p.id === vd.activePlayerId);
+          vd.resultMessage = vd.starActive
+            ? `⭐ ${activePlayer?.name || "Thí sinh"} ĐÃ ĐẶT NGÔI SAO HY VỌNG! (Đúng x2 điểm!)`
+            : `${activePlayer?.name || "Thí sinh"} bắt đầu trả lời câu hỏi!`;
+        }
+      } else if (subAction === "VD_MAIN_ANSWER") {
+        const vd = oly.veDich;
+        if (oly.round === "VE_DICH" && vd && vd.subPhase === "MAIN_ANSWER" && !oly.isPaused && !gameState.isPaused) {
+          if (actorId && vd.activePlayerId && actorId !== vd.activePlayerId) {
+            return NextResponse.json({ success: false, message: "Không phải lượt của bạn" }, { status: 403 });
+          }
+          const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
+          const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const basePts = currentQ?.points || 20;
+          const opt = body.answer !== undefined ? body.answer : String(body.option || "");
+          const isCorrect =
+            typeof body.isCorrect === "boolean"
+              ? body.isCorrect
+              : Boolean(
+                  currentQ &&
+                    String(opt).trim().toLowerCase() === String(currentQ.correctAnswer || "").trim().toLowerCase()
+                );
+          vd.selectedOption = typeof opt === "string" ? opt : JSON.stringify(opt);
+          const activePlayer = players.find((p: any) => p.id === vd.activePlayerId);
+
+          if (isCorrect) {
+            const pts = vd.starActive ? basePts * 2 : basePts;
+            const pIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
+            if (pIdx !== -1) players[pIdx].score = (players[pIdx].score || 0) + pts;
+            vd.subPhase = "REVEAL";
+            oly.subPhase = "REVEAL";
+            oly.phaseStartTime = Date.now();
+            oly.phaseDuration = 3;
+            vd.resultMessage = `🎉 CHÍNH XÁC! ${activePlayer?.name || "Thí sinh"} giành được +${pts}đ!`;
+          } else {
+            if (vd.starActive) {
+              const pIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
+              if (pIdx !== -1) players[pIdx].score = (players[pIdx].score || 0) - basePts;
+            }
+            if (players.length > 1) {
+              vd.subPhase = "STEAL_OPEN";
+              oly.subPhase = "STEAL_OPEN";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 5;
+              vd.resultMessage = `❌ ${activePlayer?.name || "Thí sinh"} trả lời sai! Chuông cướp điểm (50% = ${Math.round(basePts * 0.5)}đ) ĐÃ MỞ trong 5 giây!`;
+            } else {
+              vd.subPhase = "REVEAL";
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 3;
+              vd.resultMessage = `❌ Chưa chính xác! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+            }
+          }
+        }
+      } else if (subAction === "VD_STEAL_BUZZ") {
+        const vd = oly.veDich;
+        if (
+          oly.round === "VE_DICH" &&
+          vd &&
+          vd.subPhase === "STEAL_OPEN" &&
+          !vd.stealerId &&
+          !oly.isPaused &&
+          !gameState.isPaused &&
+          actorId &&
+          actorId !== vd.activePlayerId
+        ) {
+          vd.stealerId = actorId;
+          vd.subPhase = "STEAL_ANSWER";
+          oly.subPhase = "STEAL_ANSWER";
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 5;
+          const stealer = players.find((p: any) => p.id === actorId);
+          vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã bấm chuông cướp điểm! (Có 5 giây chọn đáp án)`;
+        }
+      } else if (subAction === "VD_STEAL_ANSWER") {
+        const vd = oly.veDich;
+        if (oly.round === "VE_DICH" && vd && vd.subPhase === "STEAL_ANSWER" && !oly.isPaused && !gameState.isPaused) {
+          if (actorId && vd.stealerId && actorId !== vd.stealerId) {
+            return NextResponse.json({ success: false, message: "Không phải lượt cướp điểm của bạn" }, { status: 403 });
+          }
+          const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
+          const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const basePts = currentQ?.points || 20;
+          const stealPts = Math.round(basePts * 0.5);
+          const opt = body.answer !== undefined ? body.answer : String(body.option || "");
+          const isCorrect =
+            typeof body.isCorrect === "boolean"
+              ? body.isCorrect
+              : Boolean(
+                  currentQ &&
+                    String(opt).trim().toLowerCase() === String(currentQ.correctAnswer || "").trim().toLowerCase()
+                );
+          vd.stealerOption = typeof opt === "string" ? opt : JSON.stringify(opt);
+
+          const stealer = players.find((p: any) => p.id === vd.stealerId);
+          const mainPlayer = players.find((p: any) => p.id === vd.activePlayerId);
+
+          if (isCorrect) {
+            const sIdx = players.findIndex((p: any) => p.id === vd.stealerId);
+            const mIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
+            if (sIdx !== -1) players[sIdx].score = (players[sIdx].score || 0) + stealPts;
+            if (mIdx !== -1) players[mIdx].score = (players[mIdx].score || 0) - stealPts;
+            vd.resultMessage = `⚡ CƯỚP ĐIỂM THÀNH CÔNG! ${stealer?.name || "Thí sinh"} lấy +${stealPts}đ từ ${mainPlayer?.name || "thí sinh chính"}!`;
+          } else {
+            const sIdx = players.findIndex((p: any) => p.id === vd.stealerId);
+            if (sIdx !== -1) players[sIdx].score = (players[sIdx].score || 0) - stealPts;
+            vd.resultMessage = `❌ CƯỚP ĐIỂM THẤT BẠI! ${stealer?.name || "Thí sinh"} bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
+          }
+          vd.subPhase = "REVEAL";
+          oly.subPhase = "REVEAL";
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 3;
+        }
+      } else if (subAction === "TT_SUBMIT_ANSWER") {
+        if (oly.round === "TANG_TOC" && oly.subPhase === "OPEN" && !oly.isPaused && !gameState.isPaused && actorId) {
+          const ttQuestions = questions.filter((q: any) => q.round === "TANG_TOC");
+          const currentQ = ttQuestions[oly.questionIndex || 0];
+          if (!oly.tangToc) oly.tangToc = { answers: {} };
+          if (!oly.tangToc.answers) oly.tangToc.answers = {};
+
+          if (!oly.tangToc.answers[actorId]) {
+            const isCorrect = Boolean(body.isCorrect);
+            const basePts = currentQ?.points || 40;
+            const dur = oly.phaseDuration || 30;
+            const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+            const rem = Math.max(0, dur - elapsed);
+            const ratio = Math.max(0, Math.min(1, rem / Math.max(1, dur)));
+            const pts = isCorrect ? Math.max(10, Math.round(basePts * (0.25 + 0.75 * ratio))) : 0;
+
+            oly.tangToc.answers[actorId] = {
+              answer: body.answer,
+              isCorrect,
+              points: pts,
+            };
+
+            if (isCorrect && pts > 0) {
+              const pIdx = players.findIndex((p: any) => p.id === actorId);
+              if (pIdx !== -1) {
+                players[pIdx].score = (players[pIdx].score || 0) + pts;
+              }
+            }
+
+            // Auto-reveal if all players have submitted
+            if (Object.keys(oly.tangToc.answers).length >= Math.max(1, players.length)) {
+              oly.subPhase = "REVEAL";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 3.5;
+            }
+          }
+        }
+      } else if (subAction === "CNV_PICK_PIECE") {
+        const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
+        const rowsCount = cnvData?.rows?.length || 4;
+        const pieceIdx = Number(body.pieceIdx ?? 0);
+        const targetRowIdx = Math.min(pieceIdx, Math.max(0, rowsCount - 1));
+
+        if (!oly.cnv) {
+          oly.cnv = {
+            subPhase: "PICKING",
+            currentTurnIdx: 0,
+            turnOrderPlayerIds: [...players]
+              .sort((a: any, b: any) => (a.score || 0) - (b.score || 0))
+              .map((p: any) => p.id),
+            playedRowIndices: [],
+            openedPieceIndices: [],
+            revealedAnswerRowIndices: [],
+            activeRowIndex: null,
+            submittedAnswers: {},
+            rowGradingResult: null,
+            guessedPlayerIds: [],
+            isCnvSolved: false,
+            cnvWinnerPlayerId: null,
+          };
+        }
+
+        const cnvState = oly.cnv;
+        const turnIds: string[] =
+          cnvState.turnOrderPlayerIds && cnvState.turnOrderPlayerIds.length > 0
+            ? cnvState.turnOrderPlayerIds
+            : [...players].sort((a: any, b: any) => (a.score || 0) - (b.score || 0)).map((p: any) => p.id);
+        const expectedPlayerId = turnIds[(cnvState.currentTurnIdx || 0) % Math.max(1, turnIds.length)];
+
+        // Only the current turn player can pick, ONLY during PICKING, and only unplayed rows
+        if (
+          !oly.isPaused &&
+          !gameState.isPaused &&
+          !cnvState.isCnvSolved &&
+          cnvState.subPhase === "PICKING" &&
+          actorId &&
+          actorId === expectedPlayerId &&
+          !(cnvState.playedRowIndices || []).includes(targetRowIdx)
+        ) {
+          cnvState.activeRowIndex = targetRowIdx;
+          cnvState.subPhase = "ANSWERING";
+          cnvState.submittedAnswers = {};
+          cnvState.rowGradingResult = null;
+          oly.phaseStartTime = Date.now();
+          oly.phaseDuration = 20;
+        }
+      } else if (subAction === "CNV_SUBMIT_ANSWER") {
+        const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
+        const cnvState = oly.cnv;
+        if (cnvState && cnvState.subPhase === "ANSWERING" && !oly.isPaused && !gameState.isPaused) {
+          const rowIdx = Number(cnvState.activeRowIndex ?? 0);
+          const targetRow = cnvData?.rows?.[rowIdx];
+          const answerText = String(body.answer || "").trim();
+
+          if (!cnvState.submittedAnswers) cnvState.submittedAnswers = {};
+          if (actorId && cnvState.submittedAnswers[actorId] === undefined) {
+            cnvState.submittedAnswers[actorId] = answerText;
+          }
+
+          // Auto-grade when all players have submitted
+          const submittedCount = Object.keys(cnvState.submittedAnswers).length;
+          if (submittedCount >= Math.max(1, players.length)) {
+            const correctIds: string[] = [];
+            if (targetRow) {
+              const targetAns = String(targetRow.answer || "").trim().toUpperCase().replace(/\s+/g, "");
+              players.forEach((p: any, pIdx: number) => {
+                const pAns = String(cnvState.submittedAnswers[p.id] || "")
+                  .trim()
+                  .toUpperCase()
+                  .replace(/\s+/g, "");
+                if (targetAns.length > 0 && pAns === targetAns) {
+                  correctIds.push(p.id);
+                  players[pIdx].score = (players[pIdx].score || 0) + 10;
+                }
+              });
+            }
+
+            if (!(cnvState.playedRowIndices || []).includes(rowIdx)) {
+              cnvState.playedRowIndices = [...(cnvState.playedRowIndices || []), rowIdx];
+            }
+            if (!(cnvState.revealedAnswerRowIndices || []).includes(rowIdx)) {
+              cnvState.revealedAnswerRowIndices = [...(cnvState.revealedAnswerRowIndices || []), rowIdx];
+            }
+            // Image piece ONLY opens if at least 1 player answered correctly!
+            if (correctIds.length > 0 && !(cnvState.openedPieceIndices || []).includes(rowIdx)) {
+              cnvState.openedPieceIndices = [...(cnvState.openedPieceIndices || []), rowIdx];
+            }
+
+            cnvState.rowGradingResult = {
+              rowIndex: rowIdx,
+              correctPlayerIds: correctIds,
+              submitted: true,
+            };
+            cnvState.subPhase = "RESULT";
+            oly.phaseStartTime = Date.now();
+            oly.phaseDuration = 3;
+          }
+        }
+      } else if (subAction === "CNV_ADVANCE") {
+        const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
+        const rowsCount = cnvData?.rows?.length || 4;
+        if (oly.round === "VUOT_CNV" && oly.cnv && !oly.isPaused && !gameState.isPaused && !oly.cnv.isCnvSolved) {
+          const cnvState = oly.cnv;
+          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          if (elapsed >= (oly.phaseDuration || 0) - 0.35) {
+            if (cnvState.subPhase === "PICKING") {
+              // Default to smallest unplayed row index
+              const played: number[] = cnvState.playedRowIndices || [];
+              let smallestIdx = 0;
+              for (let i = 0; i < rowsCount; i++) {
+                if (!played.includes(i)) {
+                  smallestIdx = i;
+                  break;
+                }
+              }
+              cnvState.activeRowIndex = smallestIdx;
+              cnvState.subPhase = "ANSWERING";
+              cnvState.submittedAnswers = {};
+              cnvState.rowGradingResult = null;
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 20;
+            } else if (cnvState.subPhase === "ANSWERING") {
+              const rowIdx = Number(cnvState.activeRowIndex ?? 0);
+              const targetRow = cnvData?.rows?.[rowIdx];
+              const correctIds: string[] = [];
+              if (targetRow) {
+                const targetAns = String(targetRow.answer || "").trim().toUpperCase().replace(/\s+/g, "");
+                players.forEach((p: any, pIdx: number) => {
+                  const pAns = String(cnvState.submittedAnswers?.[p.id] || "")
+                    .trim()
+                    .toUpperCase()
+                    .replace(/\s+/g, "");
+                  if (targetAns.length > 0 && pAns === targetAns) {
+                    correctIds.push(p.id);
+                    players[pIdx].score = (players[pIdx].score || 0) + 10;
+                  }
+                });
+              }
+              if (!(cnvState.playedRowIndices || []).includes(rowIdx)) {
+                cnvState.playedRowIndices = [...(cnvState.playedRowIndices || []), rowIdx];
+              }
+              if (!(cnvState.revealedAnswerRowIndices || []).includes(rowIdx)) {
+                cnvState.revealedAnswerRowIndices = [...(cnvState.revealedAnswerRowIndices || []), rowIdx];
+              }
+              if (correctIds.length > 0 && !(cnvState.openedPieceIndices || []).includes(rowIdx)) {
+                cnvState.openedPieceIndices = [...(cnvState.openedPieceIndices || []), rowIdx];
+              }
+              cnvState.rowGradingResult = {
+                rowIndex: rowIdx,
+                correctPlayerIds: correctIds,
+                submitted: true,
+              };
+              cnvState.subPhase = "RESULT";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 3;
+            } else if (cnvState.subPhase === "RESULT") {
+              const played: number[] = cnvState.playedRowIndices || [];
+              const turnIds: string[] =
+                cnvState.turnOrderPlayerIds && cnvState.turnOrderPlayerIds.length > 0
+                  ? cnvState.turnOrderPlayerIds
+                  : players.map((p: any) => p.id);
+              cnvState.currentTurnIdx = ((cnvState.currentTurnIdx || 0) + 1) % Math.max(1, turnIds.length);
+              cnvState.activeRowIndex = null;
+              cnvState.submittedAnswers = {};
+              cnvState.rowGradingResult = null;
+              if (played.length >= rowsCount) {
+                cnvState.subPhase = "FINAL_GUESS";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 50;
+              } else {
+                cnvState.subPhase = "PICKING";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 10;
+              }
+            } else if (cnvState.subPhase === "FINAL_GUESS") {
+              cnvState.subPhase = "DONE";
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 0;
+            }
+          }
+        }
+      } else if (subAction === "CNV_GRADE_ROW") {
+        const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
+        const rowIdx = Number(body.rowIndex ?? oly.cnv?.activeRowIndex ?? 0);
+        const targetRow = cnvData?.rows?.[rowIdx];
+        const answersMap: Record<string, string> = body.answers || {};
+
+        if (!oly.cnv) {
+          oly.cnv = {
+            currentTurnIdx: 0,
+            openedPieceIndices: [rowIdx],
+            revealedAnswerRowIndices: [],
+            activeRowIndex: rowIdx,
+            rowGradingResult: null,
+            guessedPlayerIds: [],
+            isCnvSolved: false,
+            cnvWinnerPlayerId: null,
+          };
+        }
+
+        const correctIds: string[] = [];
+        if (targetRow) {
+          const targetAns = String(targetRow.answer || "").trim().toUpperCase().replace(/\s+/g, "");
+          players.forEach((p: any, pIdx: number) => {
+            const pAns = String(answersMap[p.id] || "").trim().toUpperCase().replace(/\s+/g, "");
+            if (targetAns.length > 0 && pAns === targetAns) {
+              correctIds.push(p.id);
+              players[pIdx].score = (players[pIdx].score || 0) + 10;
+            }
+          });
+        }
+
+        if (!oly.cnv.revealedAnswerRowIndices.includes(rowIdx)) {
+          oly.cnv.revealedAnswerRowIndices.push(rowIdx);
+        }
+        oly.cnv.rowGradingResult = {
+          rowIndex: rowIdx,
+          correctPlayerIds: correctIds,
+          submitted: true,
+        };
+        if (players.length > 0) {
+          oly.cnv.currentTurnIdx = ((oly.cnv.currentTurnIdx || 0) + 1) % players.length;
+        }
+      } else if (subAction === "CNV_SOLVE") {
+        const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
+        const normCnv = (s: string) =>
+          s
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/đ/g, "d")
+            .replace(/Đ/g, "D")
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, "");
+
+        const guess = normCnv(String(body.guess || ""));
+        const targetKeyword = normCnv(String(cnvData?.mainKeyword || body.fallbackKeyword || ""));
+        if (!oly.cnv) {
+          oly.cnv = {
+            subPhase: "PICKING",
+            currentTurnIdx: 0,
+            turnOrderPlayerIds: [...players].sort((a: any, b: any) => (a.score || 0) - (b.score || 0)).map((p: any) => p.id),
+            playedRowIndices: [],
+            openedPieceIndices: [],
+            revealedAnswerRowIndices: [],
+            activeRowIndex: null,
+            submittedAnswers: {},
+            rowGradingResult: null,
+            guessedPlayerIds: [],
+            isCnvSolved: false,
+            cnvWinnerPlayerId: null,
+          };
+        }
+
+        if (oly.cnv.isCnvSolved || oly.cnv.subPhase === "DONE") {
+          // Already solved or ended
+        } else if (actorId && (oly.cnv.guessedPlayerIds || []).includes(actorId)) {
+          // Player already used their 1 CNV guess
+        } else {
+          const openedCount = (oly.cnv.openedPieceIndices || []).length;
+          const pts =
+            openedCount === 0 ? 80 : openedCount === 1 ? 60 : openedCount === 2 ? 50 : openedCount === 3 ? 40 : openedCount === 4 ? 30 : 20;
+
+          if (actorId && !oly.cnv.guessedPlayerIds.includes(actorId)) {
+            oly.cnv.guessedPlayerIds.push(actorId);
+          }
+
+          if (targetKeyword && guess === targetKeyword && actorId) {
+            const pIdx = players.findIndex((p: any) => p.id === actorId);
+            if (pIdx !== -1) {
+              players[pIdx].score = (players[pIdx].score || 0) + pts;
+            }
+            const winner = players.find((p: any) => p.id === actorId);
+            oly.cnv.isCnvSolved = true;
+            oly.cnv.cnvWinnerPlayerId = actorId;
+            oly.cnv.subPhase = "DONE";
+            oly.cnv.lastGuessFeedback = `🎉 ${winner?.name || "Thí sinh"} đã giải thành công CNV (+${pts}đ)!`;
+          } else {
+            const failed = players.find((p: any) => p.id === actorId);
+            oly.cnv.lastGuessFeedback = `❌ ${failed?.name || "Thí sinh"} đoán sai CNV và đã hết lượt giải CNV!`;
+            if ((oly.cnv.guessedPlayerIds || []).length >= Math.max(1, players.length)) {
+              oly.cnv.subPhase = "DONE";
+            }
+          }
+        }
+      } else if (subAction === "ADD_SCORE" && actorId && typeof delta === "number") {
+        const pIdx = players.findIndex((p: any) => p.id === actorId);
+        if (pIdx !== -1) {
+          players[pIdx].score = (players[pIdx].score || 0) + delta;
+        }
+      }
+
+      await query("UPDATE live_rooms SET game_state = $1, players = $2 WHERE id = $3", [
+        JSON.stringify(gameState),
+        JSON.stringify(players),
+        roomId,
+      ]);
+
+      return NextResponse.json({
+        success: true,
+        serverTime: Date.now(),
+        action: "OLYMPIA_ACTION",
         gameState,
         players,
       });
@@ -462,6 +1318,24 @@ export async function PUT(request: Request) {
           questionIndex: 0,
           answers: {},
           isPaused: false,
+          ...(room.format === "OLYMPIA"
+            ? {
+                olympia: {
+                  round: "KHOI_DONG",
+                  questionIndex: 0,
+                  subPhase: "ANNOUNCE",
+                  phaseStartTime: Date.now(),
+                  phaseDuration: 1.5,
+                  mainRemainingOnBuzz: 20,
+                  answeringPlayerId: null,
+                  attemptedPlayerIds: [],
+                  winnerPlayerId: null,
+                  selectedOption: null,
+                  statusMessage: null,
+                  isPaused: false,
+                },
+              }
+            : {}),
         };
       } else if (currentPhase === "QUESTION") {
         // Step 1: Move to Answer Reveal where correct answer, right/wrong contestants & explanation media are shown!

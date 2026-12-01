@@ -3,10 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import { useGameStore } from "@/features/game/stores/useGameStore";
-import { DynamicGameStageScene } from "@/components/scenes/DynamicGameStageScene";
 import { RoundTabBar } from "@/features/game/components/RoundTabBar";
 import { PlayerCardsBar } from "@/features/game/components/PlayerCardsBar";
-import { CameraModeControls } from "@/features/game/components/CameraModeControls";
 import { KhoiDongRoundView } from "@/features/game/components/KhoiDongRoundView";
 import { VuotCNVRoundView } from "@/features/game/components/VuotCNVRoundView";
 import { TangTocRoundView } from "@/features/game/components/TangTocRoundView";
@@ -41,16 +39,13 @@ export default function GameArenaPage() {
               <div>
                 <h1 className="text-sm font-black text-slate-900 tracking-tight">{gameTitle}</h1>
                 <p className="text-[10px] text-slate-500 font-semibold">
-                  Sân Khấu Gameshow 3D Đa Tầng • Next.js & Three.js
+                  Đấu Trường Olympia • 4 Vòng Thi Trực Tiếp
                 </p>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* 3D Camera Controls */}
-            <CameraModeControls />
-
             {/* Reset Game Button */}
             <button
               onClick={() => {
@@ -81,20 +76,6 @@ export default function GameArenaPage() {
       {/* --- 4 ROUNDS TAB SELECTOR --- */}
       <RoundTabBar />
 
-      {/* --- 3D GAMESHOW STAGE ARENA --- */}
-      <div className="max-w-7xl mx-auto px-4 w-full pt-4">
-        <div className="relative w-full h-[400px] sm:h-[480px] lg:h-[540px] rounded-3xl overflow-hidden bg-gradient-to-b from-sky-100/60 via-slate-100/50 to-sky-50/70 border border-sky-200/80 shadow-2xl">
-          {/* Subtle Stage Info Badge */}
-          <div className="absolute top-4 left-4 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/85 backdrop-blur text-sky-950 text-[11px] font-bold border border-sky-200 shadow-sm pointer-events-none">
-            <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping" />
-            <span>Sân Khấu 3D Trực Tiếp • Kéo chuột để xoay camera</span>
-          </div>
-
-          {/* Real Three.js Canvas Scene */}
-          <DynamicGameStageScene />
-        </div>
-      </div>
-
       {/* --- 4 CONTESTANT PODIUM CARDS --- */}
       <PlayerCardsBar />
 
@@ -111,14 +92,14 @@ export default function GameArenaPage() {
               TRẬN ĐẤU ĐÃ KẾT THÚC THÀNH CÔNG RỰC RỠ!
             </h2>
             <p className="text-sm text-slate-600 max-w-md mb-6">
-              Vòng Nguyệt Quế 3D và Cúp Vô Địch đang chờ đón tân vương leo núi. Hãy mở bục vinh
-              danh 3D để chiêm ngưỡng khoảnh khắc vinh quang.
+              Vòng Nguyệt Quế và Cúp Vô Địch đang chờ đón tân vương leo núi. Hãy mở bục vinh
+              danh để chiêm ngưỡng khoảnh khắc vinh quang.
             </p>
             <Link
               href="/game/result/match-2026-chungket"
               className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 text-amber-950 font-black text-sm shadow-xl shadow-amber-500/25 hover:scale-105 transition-all"
             >
-              👑 Xem Lễ Trao Vòng Nguyệt Quế 3D
+              👑 Xem Lễ Trao Vòng Nguyệt Quế
             </Link>
           </div>
         )}

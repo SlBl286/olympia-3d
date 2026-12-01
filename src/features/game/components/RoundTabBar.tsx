@@ -6,58 +6,51 @@ import { OlympiaRoundType } from "@/features/questions/types";
 import { Zap, HelpCircle, Gauge, Flag, Award } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface RoundTab {
+interface RoundMeta {
   id: OlympiaRoundType | "FINISHED";
+  step: number;
   label: string;
-  sublabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const ROUNDS: RoundTab[] = [
-  { id: "KHOI_DONG", label: "Khởi Động", sublabel: "10s", icon: Zap },
-  { id: "VUOT_CNV", label: "VCNV", sublabel: "Từ khóa", icon: HelpCircle },
-  { id: "TANG_TOC", label: "Tăng Tốc", sublabel: "30s", icon: Gauge },
-  { id: "VE_DICH", label: "Về Đích", sublabel: "Gói câu hỏi", icon: Flag },
-  { id: "FINISHED", label: "Vinh Quang", sublabel: "Bục vinh danh", icon: Award },
+const ROUNDS: RoundMeta[] = [
+  { id: "KHOI_DONG", step: 1, label: "Vòng 1: Khởi Động", icon: Zap },
+  { id: "VUOT_CNV", step: 2, label: "Vòng 2: Vượt Chướng Ngại Vật", icon: HelpCircle },
+  { id: "TANG_TOC", step: 3, label: "Vòng 3: Tăng Tốc", icon: Gauge },
+  { id: "VE_DICH", step: 4, label: "Vòng 4: Về Đích", icon: Flag },
+  { id: "FINISHED", step: 5, label: "Vinh Quang — Tổng Kết", icon: Award },
 ];
 
 export const RoundTabBar: React.FC = () => {
   const currentRound = useGameStore((s) => s.currentRound);
-  const setRound = useGameStore((s) => s.setRound);
+  const active = ROUNDS.find((r) => r.id === currentRound) || ROUNDS[0];
+  const Icon = active.icon;
 
   return (
-    <div className="w-full bg-[#FFFDF9] rounded-2xl border-2 border-black p-2 shadow-[2px_3px_0px_#000]">
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        {ROUNDS.map((r, idx) => {
-          const isActive = currentRound === r.id;
-          return (
-            <button
-              key={r.id}
-              onClick={() => setRound(r.id)}
-              className={cn(
-                "flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-left transition-all duration-150 shrink-0 border-2 border-black",
-                isActive
-                  ? "bg-[#FFB74D] text-black shadow-[2px_2px_0px_#000] scale-[1.02]"
-                  : "bg-white text-slate-700 hover:bg-slate-100"
-              )}
-            >
-              <div
-                className={cn(
-                  "w-5 h-5 rounded-lg flex items-center justify-center font-black text-[11px] border border-black",
-                  isActive ? "bg-white text-black" : "bg-slate-100 text-slate-800"
-                )}
-              >
-                {idx + 1}
-              </div>
-              <div>
-                <div className="text-xs font-black leading-tight">{r.label}</div>
-                <div className="text-[10px] text-slate-500 leading-tight font-medium">
-                  {r.sublabel}
-                </div>
-              </div>
-            </button>
-          );
-        })}
+    <div className="w-full bg-[#FFFDF9] rounded-2xl border-2 border-black px-3.5 py-1.5 shadow-[2px_2px_0px_#000] flex items-center justify-between gap-2 select-none">
+      <div className="flex items-center gap-2">
+        <span className="px-2.5 py-0.5 rounded-lg bg-[#FFB74D] text-black font-black text-[11px] border border-black flex items-center gap-1.5">
+          <Icon className="w-3.5 h-3.5" />
+          <span>{active.label}</span>
+        </span>
+      </div>
+
+      {/* Non-clickable progress dots */}
+      <div className="flex items-center gap-1.5">
+        {ROUNDS.map((r) => (
+          <span
+            key={r.id}
+            title={r.label}
+            className={cn(
+              "h-2 rounded-full transition-all border border-black",
+              r.id === currentRound
+                ? "w-6 bg-[#C7F284]"
+                : r.step < active.step
+                ? "w-2 bg-black"
+                : "w-2 bg-slate-200"
+            )}
+          />
+        ))}
       </div>
     </div>
   );

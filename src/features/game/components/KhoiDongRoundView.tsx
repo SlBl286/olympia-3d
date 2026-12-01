@@ -8,7 +8,21 @@ import { cn } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
 import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
-export const KhoiDongRoundView: React.FC = () => {
+interface KhoiDongRoundViewProps {
+  isHost?: boolean;
+  currentPlayerId?: string;
+  gameState?: any;
+  serverOffset?: number;
+  onOlympiaAction?: (subAction: string, extra?: Record<string, any>) => Promise<any>;
+}
+
+export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
+  isHost = false,
+  currentPlayerId,
+  gameState,
+  serverOffset = 0,
+  onOlympiaAction,
+}) => {
   const currentRound = useGameStore((s) => s.currentRound);
   const questions = useGameStore((s) => s.questions);
   const currentQuestionIndex = useGameStore((s) => s.currentQuestionIndex);
@@ -22,33 +36,125 @@ export const KhoiDongRoundView: React.FC = () => {
   const nextQuestion = useGameStore((s) => s.nextQuestion);
   const updatePlayerScore = useGameStore((s) => s.updatePlayerScore);
 
+  const isMultiplayer = Boolean(onOlympiaAction && gameState?.olympia);
+  const oly = gameState?.olympia;
+  const isPaused = Boolean(gameState?.isPaused || oly?.isPaused);
+
   const roundQuestions = questions.filter((q) => q.round === currentRound);
-  const currentQ = roundQuestions[currentQuestionIndex];
+  const effectiveQIndex = isMultiplayer ? (oly?.questionIndex ?? 0) : currentQuestionIndex;
+  const currentQ = roundQuestions[effectiveQIndex];
 
-  // Buzzer & Attempt Tracking per Question
-  const [answeringPlayerId, setAnsweringPlayerId] = useState<string | null>(null);
-  const [attemptedPlayerIds, setAttemptedPlayerIds] = useState<string[]>([]);
-  const [winnerPlayerId, setWinnerPlayerId] = useState<string | null>(null);
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [isQuestionFinished, setIsQuestionFinished] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [answerTimeRemaining, setAnswerTimeRemaining] = useState<number>(5);
+  // Local fallback state (used only in solo/offline mode)
+  const [localAnsweringPlayerId, setLocalAnsweringPlayerId] = useState<string | null>(null);
+  const [localAttemptedPlayerIds, setLocalAttemptedPlayerIds] = useState<string[]>([]);
+  const [localWinnerPlayerId, setLocalWinnerPlayerId] = useState<string | null>(null);
+  const [localSelectedOption, setLocalSelectedOption] = useState<string | null>(null);
+  const [localIsQuestionFinished, setLocalIsQuestionFinished] = useState(false);
+  const [localIsAnnouncingNext, setLocalIsAnnouncingNext] = useState(true);
+  const [localStatusMessage, setLocalStatusMessage] = useState<string | null>(null);
+  const [localAnswerTimeRemaining, setLocalAnswerTimeRemaining] = useState<number>(5);
 
-  // Reset state when moving to next question
+  // Synced multiplayer countdown state
+  const [syncedTimerSec, setSyncedTimerSec] = useState<number>(20);
+  const advanceLockRef = React.useRef<boolean>(false);
+
+  const KHOI_DONG_TIME = 20;
+
+  // Derived unified state (multiplayer server-authoritative vs local solo)
+  const answeringPlayerId = isMultiplayer ? (oly?.answeringPlayerId ?? null) : localAnsweringPlayerId;
+  const attemptedPlayerIds: string[] = isMultiplayer ? (oly?.attemptedPlayerIds || []) : localAttemptedPlayerIds;
+  const winnerPlayerId = isMultiplayer ? (oly?.winnerPlayerId ?? null) : localWinnerPlayerId;
+  const selectedOption = isMultiplayer ? (oly?.selectedOption ?? null) : localSelectedOption;
+  const isAnnouncingNext = isMultiplayer ? oly?.subPhase === "ANNOUNCE" : localIsAnnouncingNext;
+  const isQuestionFinished = isMultiplayer ? oly?.subPhase === "REVEAL" : localIsQuestionFinished;
+  const displayMainTime = isMultiplayer
+    ? oly?.subPhase === "BUZZED"
+      ? (oly?.mainRemainingOnBuzz ?? 20)
+      : oly?.subPhase === "ANNOUNCE"
+      ? 20
+      : oly?.subPhase === "REVEAL"
+      ? 0
+      : syncedTimerSec
+    : timeRemaining;
+  const displayAnswerTime = isMultiplayer
+    ? oly?.subPhase === "BUZZED"
+      ? syncedTimerSec
+      : 5
+    : localAnswerTimeRemaining;
+  const statusMessage = isMultiplayer
+    ? oly?.subPhase === "ANNOUNCE"
+      ? `📢 Câu hỏi tiếp theo: Câu ${effectiveQIndex + 1}/${roundQuestions.length} (${currentQ?.category || "Tổng hợp"}) — Chuẩn bị bấm chuông!`
+      : oly?.statusMessage || null
+    : localStatusMessage;
+
+  // Multiplayer realtime synchronized clock & host auto-advance
   useEffect(() => {
-    setAnsweringPlayerId(null);
-    setAttemptedPlayerIds([]);
-    setWinnerPlayerId(null);
-    setSelectedOption(null);
-    setIsQuestionFinished(false);
-    setStatusMessage(null);
-    setAnswerTimeRemaining(5);
-  }, [currentQuestionIndex]);
+    if (!isMultiplayer || !oly) return;
 
-  // General Timer interval hook
+    const updateSyncedClock = () => {
+      if (isPaused) {
+        if (typeof oly.pausedRemaining === "number") {
+          setSyncedTimerSec(Math.max(0, Math.ceil(oly.pausedRemaining)));
+        }
+        return;
+      }
+
+      const nowSynced = Date.now() + (serverOffset || 0);
+      const elapsed = (nowSynced - (oly.phaseStartTime || nowSynced)) / 1000;
+      const rem = Math.max(0, Math.ceil((oly.phaseDuration || 20) - elapsed));
+      setSyncedTimerSec(rem);
+
+      if (elapsed >= (oly.phaseDuration || 0) && isHost && onOlympiaAction && !advanceLockRef.current) {
+        advanceLockRef.current = true;
+        onOlympiaAction("ADVANCE").finally(() => {
+          setTimeout(() => {
+            advanceLockRef.current = false;
+          }, 700);
+        });
+      }
+    };
+
+    updateSyncedClock();
+    const interval = setInterval(updateSyncedClock, 200);
+    return () => clearInterval(interval);
+  }, [isMultiplayer, oly, isPaused, serverOffset, isHost, onOlympiaAction]);
+
+  // Solo mode: Reset state, announce question, and automatically start 20s timer
   useEffect(() => {
+    if (isMultiplayer) return;
+    setLocalAnsweringPlayerId(null);
+    setLocalAttemptedPlayerIds([]);
+    setLocalWinnerPlayerId(null);
+    setLocalSelectedOption(null);
+    setLocalIsQuestionFinished(false);
+    setLocalAnswerTimeRemaining(5);
+
+    if (!currentQ) {
+      setLocalIsAnnouncingNext(false);
+      return;
+    }
+
+    setLocalIsAnnouncingNext(true);
+    setLocalStatusMessage(
+      `📢 Câu hỏi tiếp theo: Câu ${currentQuestionIndex + 1}/${roundQuestions.length} (${currentQ.category || "Tổng hợp"}) — Chuẩn bị bấm chuông!`
+    );
+    pauseTimer();
+
+    const announceTimer = setTimeout(() => {
+      setLocalIsAnnouncingNext(false);
+      setLocalStatusMessage("⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!");
+      startTimer(KHOI_DONG_TIME);
+    }, 1400);
+
+    return () => clearTimeout(announceTimer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMultiplayer, currentQuestionIndex, currentQ?.id]);
+
+  // Solo mode: General Timer interval hook
+  useEffect(() => {
+    if (isMultiplayer || isPaused) return;
     let interval: NodeJS.Timeout | null = null;
-    if (isTimerRunning && !isQuestionFinished) {
+    if (isTimerRunning && !localIsQuestionFinished && !localAnsweringPlayerId && !localIsAnnouncingNext) {
       interval = setInterval(() => {
         tickTimer();
       }, 1000);
@@ -56,17 +162,53 @@ export const KhoiDongRoundView: React.FC = () => {
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [isTimerRunning, isQuestionFinished, tickTimer]);
+  }, [isMultiplayer, isPaused, isTimerRunning, localIsQuestionFinished, localAnsweringPlayerId, localIsAnnouncingNext, tickTimer]);
 
-  // Answering player countdown (5s to answer once buzzed)
+  // Solo mode: Auto-close question when 20s main timer expires
   useEffect(() => {
+    if (isMultiplayer) return;
+    if (
+      currentQ &&
+      !localIsAnnouncingNext &&
+      !localIsQuestionFinished &&
+      !localAnsweringPlayerId &&
+      !isTimerRunning &&
+      timeRemaining === 0
+    ) {
+      setLocalIsQuestionFinished(true);
+      setLocalStatusMessage(`⏰ Hết 20 giây! Đáp án đúng là: ${currentQ.correctAnswer}`);
+    }
+  }, [isMultiplayer, currentQ, localIsAnnouncingNext, localIsQuestionFinished, localAnsweringPlayerId, isTimerRunning, timeRemaining]);
+
+  // Solo mode: Auto-advance to next question after 2.5s
+  useEffect(() => {
+    if (isMultiplayer || !localIsQuestionFinished) return;
+    const autoNext = setTimeout(() => {
+      nextQuestion();
+    }, 2500);
+    return () => clearTimeout(autoNext);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMultiplayer, localIsQuestionFinished]);
+
+  // Solo mode: Auto-advance to Round 2 when Round 1 finishes
+  useEffect(() => {
+    if (isMultiplayer || currentQ) return;
+    const autoRound = setTimeout(() => {
+      nextQuestion();
+    }, 3000);
+    return () => clearTimeout(autoRound);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMultiplayer, currentQ]);
+
+  // Solo mode: Answering player countdown (5s)
+  useEffect(() => {
+    if (isMultiplayer || isPaused) return;
     let timer: NodeJS.Timeout | null = null;
-    if (answeringPlayerId && !isQuestionFinished && answerTimeRemaining > 0) {
+    if (localAnsweringPlayerId && !localIsQuestionFinished && localAnswerTimeRemaining > 0) {
       timer = setInterval(() => {
-        setAnswerTimeRemaining((prev) => {
+        setLocalAnswerTimeRemaining((prev) => {
           if (prev <= 1) {
-            // Player timed out!
-            handleWrongAnswer(answeringPlayerId, "Hết thời gian trả lời!");
+            handleWrongAnswer(localAnsweringPlayerId, "Hết 5 giây trả lời!");
             return 0;
           }
           return prev - 1;
@@ -76,38 +218,49 @@ export const KhoiDongRoundView: React.FC = () => {
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [answeringPlayerId, isQuestionFinished, answerTimeRemaining]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMultiplayer, isPaused, localAnsweringPlayerId, localIsQuestionFinished, localAnswerTimeRemaining]);
 
   // Handle a contestant buzzing in
   const handleContestantBuzzer = (playerId: string) => {
-    if (isQuestionFinished) return;
+    if (isPaused || isQuestionFinished || isAnnouncingNext) return;
     if (attemptedPlayerIds.includes(playerId)) return;
     if (answeringPlayerId) return;
 
+    // In multiplayer, prevent buzzing on behalf of another player
+    if (isMultiplayer && currentPlayerId && playerId !== currentPlayerId) return;
+
     sound.playBuzzer();
-    setAnsweringPlayerId(playerId);
-    setAnswerTimeRemaining(5);
+    if (isMultiplayer && onOlympiaAction) {
+      onOlympiaAction("BUZZ");
+      return;
+    }
+
+    pauseTimer();
+    setLocalAnsweringPlayerId(playerId);
+    setLocalAnswerTimeRemaining(5);
     const p = players.find((x) => x.id === playerId);
-    setStatusMessage(`🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có 5 giây để chọn đáp án)`);
+    setLocalStatusMessage(`🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có 5 giây để chọn đáp án)`);
   };
 
-  // Handle wrong answer submission or timeout
+  // Handle wrong answer submission or timeout (solo mode)
   const handleWrongAnswer = (playerId: string, reason?: string) => {
     sound.playWrong();
-    const newAttempted = [...attemptedPlayerIds, playerId];
-    setAttemptedPlayerIds(newAttempted);
+    const newAttempted = [...localAttemptedPlayerIds, playerId];
+    setLocalAttemptedPlayerIds(newAttempted);
     const failedPlayer = players.find((p) => p.id === playerId);
 
-    if (newAttempted.length >= players.length) {
-      // All contestants have attempted and failed
-      setIsQuestionFinished(true);
-      setAnsweringPlayerId(null);
-      setStatusMessage(`❌ Cả 4 thí sinh đều chưa đưa ra đáp án chính xác. Hết quyền trả lời câu hỏi này!`);
+    if (newAttempted.length >= players.length || timeRemaining <= 0) {
+      setLocalIsQuestionFinished(true);
+      setLocalAnsweringPlayerId(null);
+      setLocalStatusMessage(
+        `❌ ${failedPlayer?.name || "Thí sinh"} chưa chính xác. Đáp án đúng là: ${currentQ?.correctAnswer}`
+      );
     } else {
-      // Re-open buzzer for remaining contestants
-      setAnsweringPlayerId(null);
-      setAnswerTimeRemaining(5);
-      setStatusMessage(
+      setLocalAnsweringPlayerId(null);
+      setLocalAnswerTimeRemaining(5);
+      startTimer(timeRemaining);
+      setLocalStatusMessage(
         `❌ ${failedPlayer?.name || "Thí sinh"} trả lời sai${reason ? ` (${reason})` : ""} và mất quyền ở câu này. Chuông mở lại cho các thí sinh còn lại!`
       );
     }
@@ -115,20 +268,31 @@ export const KhoiDongRoundView: React.FC = () => {
 
   // Handle answer option selection
   const handleSelectOption = (option: string) => {
-    if (!answeringPlayerId || isQuestionFinished) return;
-    sound.playClick();
-    setSelectedOption(option);
+    if (isPaused || !answeringPlayerId || isQuestionFinished) return;
+    if (isMultiplayer && currentPlayerId && answeringPlayerId !== currentPlayerId) return;
 
+    sound.playClick();
+
+    if (isMultiplayer && onOlympiaAction) {
+      const isCorrect = option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+      if (isCorrect) sound.playCorrect();
+      else sound.playWrong();
+      onOlympiaAction("ANSWER", { option });
+      return;
+    }
+
+    setLocalSelectedOption(option);
     const isCorrect = option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
 
     if (isCorrect) {
       sound.playCorrect();
+      pauseTimer();
       const pts = currentQ.points || 10;
       updatePlayerScore(answeringPlayerId, pts);
-      setWinnerPlayerId(answeringPlayerId);
-      setIsQuestionFinished(true);
+      setLocalWinnerPlayerId(answeringPlayerId);
+      setLocalIsQuestionFinished(true);
       const winner = players.find((p) => p.id === answeringPlayerId);
-      setStatusMessage(`🎉 CHÍNH XÁC! ${winner?.name} giành được +${pts} điểm!`);
+      setLocalStatusMessage(`🎉 CHÍNH XÁC! ${winner?.name} giành được +${pts} điểm! Tự động chuyển câu tiếp theo...`);
     } else {
       handleWrongAnswer(answeringPlayerId);
     }
@@ -136,10 +300,16 @@ export const KhoiDongRoundView: React.FC = () => {
 
   // Host manual skip
   const handleSkipQuestion = () => {
+    if (isMultiplayer && onOlympiaAction) {
+      if (!isHost) return;
+      sound.playWrong();
+      onOlympiaAction("SKIP");
+      return;
+    }
     sound.playWrong();
-    setIsQuestionFinished(true);
-    setAnsweringPlayerId(null);
-    setStatusMessage(`Đã đóng câu hỏi. Đáp án đúng là: ${currentQ.correctAnswer}`);
+    setLocalIsQuestionFinished(true);
+    setLocalAnsweringPlayerId(null);
+    setLocalStatusMessage(`Đã đóng câu hỏi. Đáp án đúng là: ${currentQ.correctAnswer}`);
   };
 
   if (!currentQ) {
@@ -163,179 +333,143 @@ export const KhoiDongRoundView: React.FC = () => {
   const activeContestant = players.find((p) => p.id === answeringPlayerId);
 
   return (
-    <div className="w-full bg-white rounded-3xl p-6 border-2 border-black shadow-[4px_5px_0px_#000] flex flex-col gap-6">
-      {/* Round Header & Rules Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-black pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-xl bg-black text-[#C7F284] font-black text-xs uppercase tracking-wider">
-              Vòng 1: Khởi Động
-            </span>
-            <span className="text-xs font-black text-slate-600">
-              Câu {currentQuestionIndex + 1}/{roundQuestions.length} • Lĩnh vực: <strong className="text-sky-700">{currentQ.category}</strong>
-            </span>
-          </div>
-          <p className="text-[11px] font-bold text-slate-500 mt-1">
-            ⚡ Thể thức bấm chuông: Ai bấm trước giành quyền trả lời. Mỗi người chỉ được trả lời 1 lần/câu. Trả lời sai bị loại khỏi câu đó, chuông mở lại cho các bạn còn lại!
-          </p>
+    <div className="w-full bg-white rounded-3xl p-4 sm:p-5 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3.5">
+      {/* Compact Round Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-black pb-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-2.5 py-0.5 rounded-xl bg-black text-[#C7F284] font-black text-[11px] uppercase tracking-wider">
+            Vòng 1: Khởi Động
+          </span>
+          <span className="text-xs font-black text-slate-700">
+            Câu {effectiveQIndex + 1}/{roundQuestions.length} •{" "}
+            <strong className="text-sky-700">{currentQ.category}</strong> • {currentQ.points || 10}đ
+          </span>
         </div>
 
         {/* Action Controls */}
         <div className="flex items-center gap-2">
-          {/* Main Round Timer */}
           <div
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-xs border-2 border-black shadow-[1px_1px_0px_#000]",
-              timeRemaining <= 3 ? "bg-red-400 text-white animate-pulse" : "bg-white text-slate-800"
+              "flex items-center gap-1 px-2.5 py-1 rounded-xl font-black text-xs border-2 border-black shadow-[1px_1px_0px_#000]",
+              isPaused
+                ? "bg-[#FFE58F] text-amber-950"
+                : displayMainTime <= 3
+                ? "bg-red-400 text-white animate-pulse"
+                : "bg-white text-slate-800"
             )}
           >
             <Clock className="w-3.5 h-3.5" />
-            <span>{timeRemaining}s</span>
+            <span>{isPaused ? `⏸ ${displayMainTime}s` : `${displayMainTime}s`}</span>
           </div>
 
-          {!isTimerRunning && !isQuestionFinished && (
-            <button
-              onClick={() => {
-                sound.playClick();
-                startTimer(currentQ.timeLimit || 15);
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#C7F284] hover:bg-[#b6e56e] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] transition-all"
-            >
-              <Play className="w-3.5 h-3.5" /> Bắt đầu tính giờ
-            </button>
-          )}
-
-          {!isQuestionFinished && (
+          {!isQuestionFinished && !isAnnouncingNext && (!isMultiplayer || isHost) && (
             <button
               onClick={handleSkipQuestion}
-              className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 transition-all"
+              className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] border border-slate-300 transition-all"
             >
-              Hết giờ / Bỏ qua
+              Bỏ qua
             </button>
           )}
 
-          {isQuestionFinished && (
+          {isQuestionFinished && (!isMultiplayer || isHost) && (
             <button
-              onClick={nextQuestion}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-black hover:bg-slate-800 text-[#C7F284] font-black text-xs shadow-[2px_2px_0px_#000] transition-all"
+              onClick={() => {
+                if (isMultiplayer && onOlympiaAction) {
+                  onOlympiaAction("ADVANCE");
+                } else {
+                  nextQuestion();
+                }
+              }}
+              className="flex items-center gap-1 px-3.5 py-1 rounded-xl bg-black hover:bg-slate-800 text-[#C7F284] font-black text-xs transition-all"
             >
-              Câu tiếp theo <ArrowRight className="w-4 h-4" />
+              Câu tiếp <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* 4 Contestant Buzzer Deck */}
-      <div className="flex flex-col gap-2">
-        <span className="text-[11px] font-black uppercase text-slate-500 tracking-wider flex items-center justify-between">
-          <span>Chuông giành quyền trả lời (Bấm chuông của thí sinh):</span>
-          {answeringPlayerId && (
-            <span className="text-red-600 font-bold animate-pulse flex items-center gap-1">
-              <Clock className="w-3 h-3" /> Thời gian trả lời: {answerTimeRemaining}s
-            </span>
-          )}
-        </span>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {players.map((p, idx) => {
-            const hasAttempted = attemptedPlayerIds.includes(p.id);
-            const isAnswering = answeringPlayerId === p.id;
-            const isWinner = winnerPlayerId === p.id;
+      {/* 2-Column Compact Arena (Fits on 1 screen without scrolling!) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN (6 cols): Big Buzzer + Status + 4 Options */}
+        <div className="lg:col-span-6 flex flex-col gap-3">
+          {(() => {
+            const selfId = currentPlayerId || players[0]?.id || "";
+            const iAmAttempted = attemptedPlayerIds.includes(selfId);
+            const iAmAnswering = answeringPlayerId === selfId;
+            const iAmWinner = winnerPlayerId === selfId;
+            const canBuzz =
+              Boolean(selfId) &&
+              !isPaused &&
+              !isAnnouncingNext &&
+              !isQuestionFinished &&
+              !iAmAttempted &&
+              answeringPlayerId === null;
 
             return (
               <button
-                key={p.id}
                 type="button"
-                disabled={hasAttempted || isQuestionFinished || (answeringPlayerId !== null && !isAnswering)}
-                onClick={() => handleContestantBuzzer(p.id)}
+                disabled={!canBuzz}
+                onClick={() => selfId && handleContestantBuzzer(selfId)}
                 className={cn(
-                  "p-3 rounded-2xl border-2 border-black flex flex-col items-center justify-center gap-1.5 transition-all text-center relative select-none",
-                  isWinner
-                    ? "bg-[#C7F284] text-black ring-4 ring-black shadow-[3px_3px_0px_#000] scale-105"
-                    : isAnswering
-                    ? "bg-amber-300 text-black ring-4 ring-red-500 shadow-[3px_3px_0px_#000] scale-105 animate-pulse"
-                    : hasAttempted
-                    ? "bg-slate-100 text-slate-400 opacity-50 cursor-not-allowed border-dashed"
-                    : "bg-white hover:bg-slate-50 text-slate-900 shadow-[2px_2px_0px_#000] hover:scale-102 active:translate-y-0.5 cursor-pointer"
+                  "w-full py-3.5 px-5 rounded-2xl border-[2.5px] border-black font-black text-sm sm:text-base uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all shadow-[3px_4px_0px_#000]",
+                  canBuzz
+                    ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-x-[1px] active:translate-y-[1px] active:shadow-none animate-pulse"
+                    : iAmAnswering
+                    ? "bg-amber-300 text-black cursor-default"
+                    : iAmWinner
+                    ? "bg-[#C7F284] text-black cursor-default"
+                    : "bg-slate-200 text-slate-500 border-slate-400 shadow-none cursor-not-allowed"
                 )}
               >
-                <div className="flex items-center justify-between w-full px-1">
-                  <span className="text-[10px] font-black text-slate-500">#{idx + 1}</span>
-                  <span className="text-xs font-black">{p.score}đ</span>
-                </div>
-
-                <AvatarDisplay avatar={p.avatar} size="sm" />
-                <div className="text-xs font-black truncate max-w-full">{p.name}</div>
-
-                <div
-                  className={cn(
-                    "w-full py-1 rounded-xl text-[10px] font-black uppercase flex items-center justify-center gap-1 mt-1 border",
-                    isWinner
-                      ? "bg-black text-[#C7F284] border-black"
-                      : isAnswering
-                      ? "bg-red-600 text-white border-red-700 animate-bounce"
-                      : hasAttempted
-                      ? "bg-slate-200 text-slate-500 border-slate-300"
-                      : "bg-red-50 hover:bg-red-500 hover:text-white text-red-700 border-red-300"
-                  )}
-                >
-                  <Bell className="w-3 h-3" />
-                  {isWinner ? "Trả lời Đúng" : isAnswering ? "Đang trả lời" : hasAttempted ? "Đã mất quyền" : "BẤM CHUÔNG"}
-                </div>
+                <Bell className={cn("w-5 h-5", canBuzz && "animate-bounce")} />
+                <span>
+                  {isPaused
+                    ? "⏸ Trận đấu đang tạm dừng"
+                    : isAnnouncingNext
+                    ? "📢 Đang chuẩn bị câu hỏi..."
+                    : iAmWinner
+                    ? "🎉 Bạn đã trả lời chính xác!"
+                    : iAmAnswering
+                    ? `⚡ LƯỢT CỦA BẠN — CHỌN ĐÁP ÁN (${displayAnswerTime}s)`
+                    : iAmAttempted
+                    ? "🔒 Bạn đã mất quyền câu này"
+                    : answeringPlayerId
+                    ? `⏳ ${activeContestant?.name || "Thí sinh khác"} đang trả lời (${displayAnswerTime}s)`
+                    : isQuestionFinished
+                    ? "Đã kết thúc câu hỏi"
+                    : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
+                </span>
               </button>
             );
-          })}
-        </div>
-      </div>
+          })()}
 
-      {/* Main Question Display */}
-      <div className="bg-slate-50 p-6 rounded-2xl border-2 border-black flex flex-col gap-3 shadow-inner">
-        <div className="flex items-center justify-between text-xs font-black uppercase text-slate-500">
-          <span>Câu hỏi:</span>
-          <span>{currentQ.points || 10} Điểm</span>
-        </div>
-        <QuizMediaDisplay question={currentQ} />
-        <h3 className="text-base sm:text-lg md:text-xl font-black text-slate-900 leading-snug">
-          {currentQ.prompt}
-        </h3>
-      </div>
-
-      {/* Status & Feedback Banner */}
-      {statusMessage && (
-        <div
-          className={cn(
-            "p-3.5 rounded-2xl border-2 border-black text-xs font-black flex items-center gap-2 shadow-[2px_2px_0px_#000]",
-            winnerPlayerId
-              ? "bg-[#C7F284] text-black"
-              : answeringPlayerId
-              ? "bg-amber-100 text-amber-950"
-              : isQuestionFinished
-              ? "bg-slate-100 text-slate-800"
-              : "bg-rose-100 text-rose-950"
+          {/* Compact Status Banner */}
+          {statusMessage && (
+            <div
+              className={cn(
+                "px-3 py-2 rounded-xl border-2 border-black text-[11px] font-black flex items-center gap-2",
+                winnerPlayerId
+                  ? "bg-[#C7F284] text-black"
+                  : answeringPlayerId
+                  ? "bg-amber-100 text-amber-950"
+                  : isQuestionFinished
+                  ? "bg-slate-100 text-slate-800"
+                  : "bg-rose-100 text-rose-950"
+              )}
+            >
+              {winnerPlayerId ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-800" />
+              ) : isQuestionFinished ? (
+                <AlertCircle className="w-4 h-4 shrink-0 text-slate-700" />
+              ) : (
+                <Bell className="w-4 h-4 shrink-0 text-red-600" />
+              )}
+              <span>{statusMessage}</span>
+            </div>
           )}
-        >
-          {winnerPlayerId ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-800" />
-          ) : isQuestionFinished ? (
-            <AlertCircle className="w-4 h-4 shrink-0 text-slate-700" />
-          ) : (
-            <Bell className="w-4 h-4 shrink-0 text-red-600 animate-bounce" />
-          )}
-          <span>{statusMessage}</span>
-        </div>
-      )}
 
-      {/* Answer Options Grid */}
-      <div className="flex flex-col gap-2">
-        <span className="text-[11px] font-black uppercase text-slate-500 tracking-wider">
-          {answeringPlayerId
-            ? `Thí sinh ${activeContestant?.name} chọn đáp án:`
-            : isQuestionFinished
-            ? "Đáp án câu hỏi:"
-            : "Chờ thí sinh bấm chuông để mở quyền chọn đáp án:"}
-        </span>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Answer Options Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {currentQ.options?.map((option, idx) => {
             const letter = String.fromCharCode(65 + idx);
             const isSelected = selectedOption === option;
@@ -356,11 +490,17 @@ export const KhoiDongRoundView: React.FC = () => {
               btnStyle = "opacity-50 bg-slate-50 border-slate-300 cursor-not-allowed";
             }
 
+            const canClickOption =
+              !isPaused &&
+              Boolean(answeringPlayerId) &&
+              (!isMultiplayer || !currentPlayerId || answeringPlayerId === currentPlayerId) &&
+              !isQuestionFinished;
+
             return (
               <button
                 key={idx}
                 type="button"
-                disabled={!answeringPlayerId || isQuestionFinished}
+                disabled={!canClickOption}
                 onClick={() => handleSelectOption(option)}
                 className={cn(
                   "flex items-center gap-3 p-3.5 rounded-2xl border-2 transition-all font-bold text-xs sm:text-sm text-left shadow-[2px_2px_0px_#000] active:translate-y-0.5",
@@ -377,19 +517,29 @@ export const KhoiDongRoundView: React.FC = () => {
               </button>
             );
           })}
-        </div>
-      </div>
-
-      {/* Explanation Banner */}
-      {isQuestionFinished && (
-        <div className="p-4 rounded-2xl bg-slate-100 border-2 border-black flex items-start gap-2.5 text-xs text-slate-800">
-          <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-black text-black">Giải thích đáp án:</span>{" "}
-            {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
           </div>
         </div>
-      )}
+
+        {/* RIGHT COLUMN (6 cols): Question + Media + Explanation */}
+        <div className="lg:col-span-6 flex flex-col gap-3">
+          <div className="bg-slate-50 p-4 rounded-2xl border-2 border-black flex flex-col gap-2.5 shadow-inner">
+            <QuizMediaDisplay question={currentQ} />
+            <h3 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
+              {currentQ.prompt}
+            </h3>
+          </div>
+
+          {isQuestionFinished && (
+            <div className="p-3 rounded-2xl bg-[#FFF9E6] border-2 border-black flex items-start gap-2 text-xs text-slate-800">
+              <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-black text-black">Giải thích:</span>{" "}
+                {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

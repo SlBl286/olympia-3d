@@ -22,7 +22,8 @@ export interface Question {
   rangeMin?: number;
   rangeMax?: number;
   rangeCorrect?: number;
-  rangeTolerance?: number; // e.g. ±1 or ±0
+  rangeTolerance?: number; // e.g. ±1 or ±0 (max tolerance)
+  rangeTiers?: { tolerance: number; ratio: number }[]; // Tiered scoring: e.g. ±1 -> 0.8 (800đ), ±2 -> 0.6 (600đ)
 
   timeLimit: number; // in seconds
   points: number;
@@ -38,6 +39,7 @@ export interface Question {
   youtubeStart?: number; // start seconds (default 0)
   youtubeEnd?: number; // end seconds (max 30s duration)
   youtubeAutoplay?: boolean; // default true
+  youtubeSpoilerMask?: boolean; // true if video/title may reveal answer: starts dark and gradually reveals
   musicQuery?: string; // Search query for music video retrieval
 
   // Explanation Media (Hiển thị sau khi công bố đáp án / Điền tiếp lời bài hát)

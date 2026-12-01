@@ -2,14 +2,37 @@ import { extractYouTubeId } from "./media";
 
 export interface YouTubeSearchResult {
   videoId: string;
+  title?: string;
+  hasSpoilerTitle?: boolean;
   url: string;
   embedUrl: string;
 }
 
+const SPOILER_OR_LYRIC_PATTERN =
+  /\b(lyric|lyrics|karaoke|vietsub|engsub|thuyết minh|reaction|cover|remix|speed\s*up|nightcore|parody|nhạc chế|mashup|1\s*hour|1\s*giờ|full\s*album|lời bài hát)\b/i;
+
+const PREFERRED_AUDIO_PATTERN =
+  /\b(official\s*audio|audio|official\s*m\/?v|official\s*music\s*video|topic)\b/i;
+
+function checkSpoilerTitle(title: string, answerHint?: string): boolean {
+  if (!title) return false;
+  if (SPOILER_OR_LYRIC_PATTERN.test(title)) return true;
+  if (answerHint && answerHint.trim().length >= 3) {
+    const normTitle = title.toLowerCase();
+    const normAns = answerHint.trim().toLowerCase();
+    if (normTitle.includes(normAns)) return true;
+  }
+  return false;
+}
+
 /**
- * Search YouTube for a video ID matching a song title, artist, or query
+ * Search YouTube for a clean video ID matching a song title, artist, or query.
+ * Filters out lyric/karaoke/cover/reaction videos when possible to avoid spoiling answers.
  */
-export async function searchYouTubeVideo(query: string): Promise<YouTubeSearchResult | null> {
+export async function searchYouTubeVideo(
+  query: string,
+  answerHint?: string
+): Promise<YouTubeSearchResult | null> {
   if (!query || !query.trim()) return null;
   const trimmed = query.trim();
 
@@ -36,9 +59,42 @@ export async function searchYouTubeVideo(query: string): Promise<YouTubeSearchRe
     if (!res.ok) return null;
 
     const html = await res.text();
-    // YouTube stores video IDs in JSON inside the HTML payload
-    const matches = [...html.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)];
-    const ids = [...new Set(matches.map((m) => m[1]))];
+
+    // Extract videoRenderer blocks containing both videoId and title
+    const candidates: { videoId: string; title: string; score: number }[] = [];
+    const seen = new Set<string>();
+
+    const rendererRegex = /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]*?"title":\{"runs":\[\{"text":"([^"]+)"/g;
+    let match: RegExpExecArray | null;
+    while ((match = rendererRegex.exec(html)) !== null && candidates.length < 15) {
+      const videoId = match[1];
+      const title = match[2] || "";
+      if (seen.has(videoId)) continue;
+      seen.add(videoId);
+
+      let score = 0;
+      if (PREFERRED_AUDIO_PATTERN.test(title)) score += 10;
+      if (/\bofficial\s*audio\b/i.test(title)) score += 8;
+      if (SPOILER_OR_LYRIC_PATTERN.test(title)) score -= 25;
+
+      candidates.push({ videoId, title, score });
+    }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.score - a.score);
+      const best = candidates[0];
+      return {
+        videoId: best.videoId,
+        title: best.title,
+        hasSpoilerTitle: checkSpoilerTitle(best.title, answerHint),
+        url: `https://www.youtube.com/watch?v=${best.videoId}`,
+        embedUrl: `https://www.youtube.com/embed/${best.videoId}`,
+      };
+    }
+
+    // Fallback: plain videoId regex if YouTube payload structure differs
+    const fallbackMatches = [...html.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)];
+    const ids = [...new Set(fallbackMatches.map((m) => m[1]))];
 
     if (ids.length > 0) {
       const videoId = ids[0];

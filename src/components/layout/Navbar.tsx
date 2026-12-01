@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 import { sound } from "@/lib/sound";
 import { Search, LogIn, LogOut, Bot, Trophy } from "lucide-react";
 
@@ -136,9 +137,13 @@ export const Navbar: React.FC = () => {
               <div className="relative">
                 <button
                   onClick={() => setShowUserMenu(!showUserMenu)}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+                  className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
                 >
-                  <span className="text-sm">{user.avatar}</span>
+                  <AvatarDisplay
+                    avatar={user.avatar}
+                    size="sm"
+                    className="w-6 h-6 text-xs border-[1.5px] shadow-none"
+                  />
                   <span className="max-w-[100px] truncate">{user.username}</span>
                 </button>
 

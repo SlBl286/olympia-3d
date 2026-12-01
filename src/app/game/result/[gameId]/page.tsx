@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import Link from "next/link";
 import { useGameStore } from "@/features/game/stores/useGameStore";
+import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 import { DynamicPodiumScene } from "@/components/scenes/DynamicPodiumScene";
 import { sound } from "@/lib/sound";
 import { playConfetti } from "@/lib/utils";
@@ -70,33 +71,14 @@ export default function GameResultPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 w-full pt-6 flex flex-col gap-8">
-        {/* --- 3D PODIUM SCENE CONTAINER --- */}
-        <div className="relative w-full h-[460px] sm:h-[540px] lg:h-[620px] rounded-3xl overflow-hidden bg-gradient-to-b from-amber-50/60 via-slate-100/50 to-sky-50/80 border border-amber-200 shadow-2xl">
+        {/* --- 2D PODIUM SCENE CONTAINER --- */}
+        <div className="relative w-full rounded-3xl overflow-hidden bg-gradient-to-b from-amber-50/60 via-slate-100/50 to-sky-50/80 border-2 border-black shadow-[4px_5px_0px_#000]">
           {/* Header Tag */}
-          <div className="absolute top-4 left-4 z-20 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 backdrop-blur border border-amber-300 text-amber-950 text-xs font-black shadow-md pointer-events-none">
+          <div className="px-5 pt-4 flex items-center gap-2 text-amber-950 text-xs font-black">
             <Trophy className="w-4 h-4 text-amber-500 fill-amber-400" />
-            <span>Bục Vinh Danh 3D • Kéo để xoay 360 độ</span>
+            <span>Bục Vinh Danh Chung Cuộc</span>
           </div>
 
-          {/* Champion Floating Overlay */}
-          <div className="absolute bottom-4 left-4 right-4 sm:right-auto z-20 p-4 rounded-2xl bg-white/90 backdrop-blur border border-amber-200/90 shadow-xl flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-200 flex items-center justify-center text-3xl shadow-inner border border-amber-300">
-              👑
-            </div>
-            <div>
-              <div className="text-[11px] font-black uppercase tracking-wider text-amber-600">
-                Quán quân Đường lên đỉnh Olympia
-              </div>
-              <h2 className="text-base font-black text-slate-900">{champion?.name}</h2>
-              <p className="text-xs text-slate-500 font-medium">{champion?.school}</p>
-            </div>
-            <div className="ml-auto pl-4 border-l border-slate-200 text-right">
-              <div className="text-2xl font-black text-amber-600">{champion?.score}</div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Tổng điểm</div>
-            </div>
-          </div>
-
-          {/* The Real 3D Canvas */}
           <DynamicPodiumScene />
         </div>
 
@@ -151,7 +133,7 @@ export default function GameResultPage() {
                     </div>
 
                     <div className="flex items-center gap-3 mb-2">
-                      <div className="text-3xl">{player.avatar}</div>
+                      <AvatarDisplay avatar={player.avatar} size="sm" />
                       <div>
                         <h4 className="text-sm font-bold text-slate-900">{player.name}</h4>
                         <p className="text-[11px] text-slate-500 truncate max-w-[170px]">

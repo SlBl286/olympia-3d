@@ -75,7 +75,7 @@ export const PodiumScene: React.FC = () => {
                 anchorY="middle"
                 fontWeight="bold"
               >
-                {champion.name}
+                {champion?.name || "Quán quân"}
               </Text>
               <Text
                 position={[0, 0.1, 1.45]}
@@ -85,7 +85,7 @@ export const PodiumScene: React.FC = () => {
                 anchorY="middle"
                 fontWeight="bold"
               >
-                {champion.score} ĐIỂM
+                {champion?.score ?? 0} ĐIỂM
               </Text>
 
               {/* 3D Golden Trophy Cup on Champion's Platform */}
@@ -125,7 +125,7 @@ export const PodiumScene: React.FC = () => {
                 anchorY="middle"
                 fontWeight="bold"
               >
-                {runnerUp.name}
+                {runnerUp?.name || "—"}
               </Text>
               <Text
                 position={[0, 0.05, 1.2]}
@@ -135,7 +135,7 @@ export const PodiumScene: React.FC = () => {
                 anchorY="middle"
                 fontWeight="bold"
               >
-                {runnerUp.score} ĐIỂM
+                {runnerUp ? `${runnerUp.score} ĐIỂM` : ""}
               </Text>
             </group>
 
@@ -169,7 +169,7 @@ export const PodiumScene: React.FC = () => {
                 anchorY="middle"
                 fontWeight="bold"
               >
-                {thirdPlace.name}
+                {thirdPlace?.name || "—"}
               </Text>
               <Text
                 position={[0, -0.02, 1.15]}
@@ -179,7 +179,7 @@ export const PodiumScene: React.FC = () => {
                 anchorY="middle"
                 fontWeight="bold"
               >
-                {thirdPlace.score} ĐIỂM
+                {thirdPlace ? `${thirdPlace.score} ĐIỂM` : ""}
               </Text>
             </group>
 

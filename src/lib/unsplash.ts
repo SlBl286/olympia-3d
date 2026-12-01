@@ -121,3 +121,44 @@ export function getUnsplashImageForQuestion(category?: string, prompt?: string, 
   const defaultList = CATEGORY_IMAGES["Đời sống"] || DEFAULT_POOL;
   return defaultList[index % defaultList.length];
 }
+
+/**
+ * Search Wikipedia (vi + en) for a real high-resolution image matching the exact CNV keyword/subject.
+ * Falls back to curated Unsplash pool if no image is found.
+ */
+export async function searchImageForKeyword(
+  query: string,
+  fallbackCategory?: string
+): Promise<string> {
+  const cleanQuery = (query || "").trim();
+  if (!cleanQuery) {
+    return getUnsplashImageForQuestion(fallbackCategory, query, 0);
+  }
+
+  const endpoints = [
+    `https://vi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1000&format=json&origin=*`,
+    `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1000&format=json&origin=*`,
+  ];
+
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": "OlympiaQuizApp/1.0" },
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+      const sorted = (pages as any[]).sort((a, b) => (a.index || 99) - (b.index || 99));
+      for (const page of sorted) {
+        const src: string | undefined = page?.thumbnail?.source;
+        if (src && !/\.svg(\?|$)/i.test(src)) {
+          return src;
+        }
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+
+  return getUnsplashImageForQuestion(fallbackCategory, cleanQuery, 0);
+}

@@ -72,6 +72,27 @@ const SAMPLE_PROMPTS = [
   },
 ];
 
+const OLYMPIA_PRESETS = [
+  {
+    id: "COMPACT" as const,
+    label: "Chuẩn gọn",
+    desc: "6 KĐ • 4 CNV • 4 TT • 4 VĐ",
+    counts: { khoiDong: 6, cnvRows: 4, tangToc: 4, veDich: 4 },
+  },
+  {
+    id: "STANDARD" as const,
+    label: "Đầy đủ",
+    desc: "10 KĐ • 4 CNV • 4 TT • 6 VĐ",
+    counts: { khoiDong: 10, cnvRows: 4, tangToc: 4, veDich: 6 },
+  },
+  {
+    id: "FULL" as const,
+    label: "Chuyên sâu",
+    desc: "12 KĐ • 5 CNV • 4 TT • 8 VĐ",
+    counts: { khoiDong: 12, cnvRows: 5, tangToc: 4, veDich: 8 },
+  },
+];
+
 export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   isOpen,
   onClose,
@@ -88,8 +109,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
   // Single prompt state: Người dùng chỉ cần nhập 1 câu prompt duy nhất!
   const [promptText, setPromptText] = useState(
-    "Tạo 10 câu đố vui âm nhạc V-Pop điền tiếp lời bài hát các ca khúc hot hit gần đây có video YouTube phát tiếp"
+    "Biên soạn bộ đề thi Đường Lên Đỉnh Olympia 4 vòng thi: Khởi động, Vượt chướng ngại vật, Tăng tốc và Về đích"
   );
+  const [selectedFormat, setSelectedFormat] = useState<"AUTO" | "OLYMPIA" | "STANDARD">("AUTO");
+  const [olympiaPreset, setOlympiaPreset] = useState<"COMPACT" | "STANDARD" | "FULL">("STANDARD");
 
   // Advanced settings (Tùy chọn thu gọn)
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -134,11 +157,18 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     setGeneratedQuestions(null);
 
     try {
+      const activePreset = OLYMPIA_PRESETS.find((p) => p.id === olympiaPreset) || OLYMPIA_PRESETS[1];
       const res = await fetch("/api/ai/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: promptText.trim(),
+          format: selectedFormat === "AUTO" ? undefined : selectedFormat,
+          olympiaCounts:
+            selectedFormat === "OLYMPIA" ||
+            (selectedFormat === "AUTO" && /\bolympia\b|4 vòng|chướng ngại vật|vcnv/i.test(promptText))
+              ? activePreset.counts
+              : undefined,
           provider: aiProvider,
           apiKey: apiKeyInput.trim() || undefined,
         }),
@@ -186,51 +216,63 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     const finalTopic = generatedTopic || promptText.trim();
 
     try {
-      // 1. Save quiz in PostgreSQL quizzes table
-      const quizRes = await fetch("/api/quizzes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: finalTitle,
-          topic: finalTopic,
-          format: generatedFormat,
-          difficulty: generatedDifficulty,
-          timePerQuestion: generatedFormat === "STANDARD" ? 20 : 15,
-          isPublic,
-          questions: generatedQuestions,
-          cnvData: generatedCnv,
-          userId: user.id,
-        }),
-      });
+      // 1. Save quiz in PostgreSQL quizzes table (best-effort if DB is online)
+      let quizId = `quiz-${Date.now()}`;
+      let dbRoomId: string | null = null;
+      let dbSaved = false;
 
-      const quizData = await quizRes.json();
-      if (!quizData.success) {
-        if (quizData.code === "AUTH_REQUIRED") {
-          openAuthModal("LOGIN");
-          return;
+      try {
+        const quizRes = await fetch("/api/quizzes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: finalTitle,
+            topic: finalTopic,
+            format: generatedFormat,
+            difficulty: generatedDifficulty,
+            timePerQuestion: generatedFormat === "STANDARD" ? 20 : 15,
+            isPublic,
+            questions: generatedQuestions,
+            cnvData: generatedCnv,
+            userId: user.id,
+          }),
+        });
+
+        const quizData = await quizRes.json();
+        if (!quizData.success) {
+          if (quizData.code === "AUTH_REQUIRED") {
+            openAuthModal("LOGIN");
+            return;
+          }
+          console.warn("Quiz DB save failed, falling back to local room:", quizData.message);
+        } else {
+          dbSaved = true;
+          quizId = quizData.quizId || quizId;
+
+          // 2. Create Live Room lobby with PIN in PostgreSQL live_rooms
+          const roomRes = await fetch("/api/rooms", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              quizId,
+              hostId: user.id,
+              hostName: user.username || guestName || "Chủ phòng",
+              title: finalTitle,
+              topic: finalTopic,
+              format: generatedFormat,
+              isPublic,
+              questions: generatedQuestions,
+              cnvData: generatedCnv,
+            }),
+          });
+          const roomData = await roomRes.json();
+          if (roomData.success && roomData.data?.id) {
+            dbRoomId = roomData.data.id;
+          }
         }
-        throw new Error(quizData.message || "Lỗi lưu bộ câu hỏi");
+      } catch (dbErr) {
+        console.warn("DB unavailable, creating local room fallback:", dbErr);
       }
-
-      const quizId = quizData.quizId || `quiz-${Date.now()}`;
-
-      // 2. Create Live Room lobby with PIN in PostgreSQL live_rooms
-      const roomRes = await fetch("/api/rooms", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quizId,
-          hostId: user.id,
-          hostName: user.username || guestName || "Chủ phòng",
-          title: finalTitle,
-          topic: finalTopic,
-          format: generatedFormat,
-          isPublic,
-          questions: generatedQuestions,
-          cnvData: generatedCnv,
-        }),
-      });
-      const roomData = await roomRes.json();
 
       // Sync local Zustand
       const localRoom = createRoomLocal({
@@ -243,10 +285,16 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         isAiGenerated: true,
       });
 
+      if (!dbSaved) {
+        setStatusMessage(
+          "Không kết nối được PostgreSQL (port 5432), đã tạo phòng chơi tạm trên trình duyệt!"
+        );
+      }
+
       sound.playCorrect();
       onClose();
 
-      const finalRoomId = roomData.success && roomData.data?.id ? roomData.data.id : localRoom.id;
+      const finalRoomId = dbRoomId || localRoom.id;
       if (onRoomCreated) {
         onRoomCreated(finalRoomId);
       } else {
@@ -339,6 +387,65 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
             </div>
           </div>
 
+          {/* Format Selector + Olympia Preset */}
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: "AUTO" as const, label: "🤖 Tự động" },
+                { id: "OLYMPIA" as const, label: "🏆 Bộ đề Olympia" },
+                { id: "STANDARD" as const, label: "⚡ Quiz Chuẩn" },
+              ].map((fmt) => (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setSelectedFormat(fmt.id);
+                  }}
+                  className={cn(
+                    "py-1.5 px-2 rounded-xl border-2 border-black text-[11px] font-black transition-all",
+                    selectedFormat === fmt.id
+                      ? "bg-[#C7F284] text-black shadow-[2px_2px_0px_#000]"
+                      : "bg-white text-slate-700 hover:bg-slate-50"
+                  )}
+                >
+                  {fmt.label}
+                </button>
+              ))}
+            </div>
+
+            {(selectedFormat === "OLYMPIA" ||
+              (selectedFormat === "AUTO" && /\bolympia\b|4 vòng|chướng ngại vật|vcnv/i.test(promptText))) && (
+              <div className="p-2.5 rounded-2xl bg-amber-50 border-2 border-black flex flex-col gap-1.5 animate-fadeIn">
+                <div className="flex items-center justify-between text-[11px] font-black text-amber-950">
+                  <span>🏆 Quy mô trọn bộ 4 vòng Olympia:</span>
+                  <span className="text-[10px] font-bold text-amber-700">Khởi động • VCNV • Tăng tốc • Về đích</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {OLYMPIA_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        setOlympiaPreset(preset.id);
+                      }}
+                      className={cn(
+                        "p-1.5 rounded-xl border-2 border-black text-left transition-all",
+                        olympiaPreset === preset.id
+                          ? "bg-[#FFE58F] shadow-[2px_2px_0px_#000]"
+                          : "bg-white hover:bg-amber-100/50"
+                      )}
+                    >
+                      <div className="text-[11px] font-black text-slate-900">{preset.label}</div>
+                      <div className="text-[9px] font-bold text-slate-600">{preset.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Quick Prompt Chips (1-Click Suggestions) */}
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-black uppercase text-slate-500">
@@ -352,6 +459,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   onClick={() => {
                     sound.playClick();
                     setPromptText(sample.prompt);
+                    if (/olympia/i.test(sample.prompt)) {
+                      setSelectedFormat("OLYMPIA");
+                    }
                   }}
                   className="p-2 rounded-xl bg-white hover:bg-[#FFE58F] text-slate-800 text-[11px] font-bold border-2 border-black hover:border-black transition-all shadow-[1.5px_2px_0px_#000] text-left flex items-start gap-1.5 active:scale-95 leading-snug"
                 >
@@ -489,18 +599,35 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 </span>
               </div>
 
-              {/* Standard Badges */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
-                  🎯 Chuẩn 5 dạng: Chọn 1, Chọn nhiều, Kéo thả, Điền từ, Đoán số
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
-                  🖼️ Kèm Video YouTube & Ảnh Unsplash
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
-                  💡 Kèm lời giải thích chi tiết
-                </span>
-              </div>
+              {/* Format-specific Badges */}
+              {generatedFormat === "OLYMPIA" ? (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                    🔥 Khởi động: {generatedQuestions.filter((q) => q.round === "KHOI_DONG").length} câu
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-bold">
+                    🧩 Vượt CNV: {generatedCnv?.mainKeyword || "Từ khóa"} ({generatedCnv?.rows?.length || 0} hàng ngang)
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                    ⚡ Tăng tốc: {generatedQuestions.filter((q) => q.round === "TANG_TOC").length} câu
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                    🏁 Về đích: {generatedQuestions.filter((q) => q.round === "VE_DICH").length} câu
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                    🎯 Chuẩn 5 dạng: Chọn 1, Chọn nhiều, Kéo thả, Điền từ, Đoán số
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                    🖼️ Kèm Video YouTube & Ảnh Unsplash
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
+                    💡 Kèm lời giải thích chi tiết
+                  </span>
+                </div>
+              )}
 
               {/* Optional detail toggle */}
               <div className="pt-1 flex justify-end">
@@ -514,7 +641,20 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               </div>
 
               {showDetails && (
-                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1 mt-1 border-t border-slate-300 pt-2">
+                <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 mt-1 border-t border-slate-300 pt-2">
+                  {generatedFormat === "OLYMPIA" && generatedCnv && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs flex flex-col gap-1">
+                      <div className="font-black text-amber-950">
+                        🧩 Vượt Chướng Ngại Vật — Từ khóa: {generatedCnv.mainKeyword}
+                      </div>
+                      {generatedCnv.rows.map((row) => (
+                        <div key={row.rowNumber} className="text-[11px] text-slate-700 flex justify-between gap-2">
+                          <span className="line-clamp-1">Hàng {row.rowNumber}: {row.question}</span>
+                          <span className="font-black text-amber-800 shrink-0">{row.answer}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {generatedQuestions.map((q, idx) => (
                     <div
                       key={idx}
@@ -525,18 +665,34 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-500 flex items-center justify-between">
                         <span>
-                          Loại:{" "}
-                          <strong className="text-black">
-                            {q.type === "REORDER"
-                              ? "Sắp xếp"
-                              : q.type === "RANGE"
-                              ? "Đoán số"
-                              : q.type === "MULTIPLE"
-                              ? "Nhiều đáp án"
-                              : q.type === "TYPE_ANSWER"
-                              ? "Điền từ"
-                              : "Chọn 1"}
-                          </strong>
+                          {generatedFormat === "OLYMPIA" ? (
+                            <>
+                              Vòng:{" "}
+                              <strong className="text-indigo-700">
+                                {q.round === "KHOI_DONG"
+                                  ? "Khởi động"
+                                  : q.round === "TANG_TOC"
+                                  ? "Tăng tốc"
+                                  : "Về đích"}
+                              </strong>{" "}
+                              ({q.points}đ)
+                            </>
+                          ) : (
+                            <>
+                              Loại:{" "}
+                              <strong className="text-black">
+                                {q.type === "REORDER"
+                                  ? "Sắp xếp"
+                                  : q.type === "RANGE"
+                                  ? "Đoán số"
+                                  : q.type === "MULTIPLE"
+                                  ? "Nhiều đáp án"
+                                  : q.type === "TYPE_ANSWER"
+                                  ? "Điền từ"
+                                  : "Chọn 1"}
+                              </strong>
+                            </>
+                          )}
                           {q.mediaType === "YOUTUBE" && " 🎵 (YouTube)"}
                         </span>
                         <span className="text-emerald-700 font-bold truncate max-w-[150px]">

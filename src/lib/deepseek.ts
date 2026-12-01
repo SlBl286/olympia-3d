@@ -1,10 +1,17 @@
 import { Question, CNVData, OlympiaRoundType } from "@/features/questions/types";
 import { searchYouTubeVideo } from "./youtube";
 import { extractYouTubeId, isValidImageUrl } from "./media";
-import { getUnsplashImageForQuestion } from "./unsplash";
+import { getUnsplashImageForQuestion, searchImageForKeyword } from "./unsplash";
 import { getVerifiedMusicQuizQuestions } from "./vpop-music-database";
 
 export type AIProvider = "DEEPSEEK" | "GEMINI";
+
+export interface OlympiaRoundCounts {
+  khoiDong?: number;
+  cnvRows?: number;
+  tangToc?: number;
+  veDich?: number;
+}
 
 export interface AIGenerateRequest {
   prompt?: string;
@@ -12,6 +19,7 @@ export interface AIGenerateRequest {
   topic?: string;
   format?: "STANDARD" | "OLYMPIA";
   questionCount?: number;
+  olympiaCounts?: OlympiaRoundCounts;
   difficulty?: "Dễ" | "Trung bình" | "Khó" | "Chuyên sâu";
   provider?: AIProvider;
   apiKey?: string;
@@ -87,7 +95,7 @@ async function callDeepSeekAPI(
         { role: "system", content: systemPrompt },
         { role: "user", content: prompt },
       ],
-      temperature: 0.85,
+      temperature: 0.45,
       max_tokens: 8192,
       response_format: { type: "json_object" },
     }),
@@ -151,7 +159,7 @@ async function callGeminiAPI(
         },
       ],
       generationConfig: {
-        temperature: 0.85,
+        temperature: 0.45,
         maxOutputTokens: 8192,
         responseMimeType: "application/json",
       },
@@ -177,6 +185,13 @@ async function callGeminiAPI(
   return text;
 }
 
+function isLyricsFillPrompt(prompt?: string, explanationYoutubeStart?: number): boolean {
+  return (
+    explanationYoutubeStart !== undefined ||
+    /(lời bài hát|điền lời|điền tiếp|hát tiếp|chỗ trống|\[\s*\?\s*\])/i.test(prompt || "")
+  );
+}
+
 /**
  * Automatically fetch and attach real YouTube video links for music questions
  */
@@ -191,24 +206,29 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
 
   await Promise.all(
     musicQuestions.map(async (q: any) => {
+      const isLyricsFill = isLyricsFillPrompt(q.prompt, q.explanationYoutubeStart);
+
       // If already has a valid youtubeUrl with 11-char ID, keep it
       if (q.youtubeUrl && extractYouTubeId(q.youtubeUrl)) {
         q.mediaType = "YOUTUBE";
         q.youtubeAutoplay = true;
         q.youtubeStart = q.youtubeStart ?? 20;
-        q.youtubeEnd = q.youtubeEnd ?? (q.youtubeStart + 18);
-        if (
-          q.explanationMediaType === "YOUTUBE" ||
-          q.explanationYoutubeStart !== undefined ||
-          /(lời bài hát|điền tiếp|hát tiếp)/i.test(q.prompt)
-        ) {
+
+        if (isLyricsFill) {
+          q.youtubeEnd = q.youtubeEnd ?? q.youtubeStart + 18;
           q.explanationMediaType = "YOUTUBE";
           q.explanationYoutubeUrl = q.youtubeUrl;
           if (q.explanationYoutubeStart === undefined) {
-            // Chiếu lại từ trước điểm cắt 4 giây để có đà hát tiếp câu bị khuyết
             q.explanationYoutubeStart = Math.max(0, q.youtubeEnd - 4);
             q.explanationYoutubeEnd = q.youtubeEnd + 14;
           }
+        } else {
+          // Regular music/video question: do NOT force a pause/cut point
+          q.youtubeEnd = undefined;
+          q.explanationMediaType = undefined;
+          q.explanationYoutubeUrl = undefined;
+          q.explanationYoutubeStart = undefined;
+          q.explanationYoutubeEnd = undefined;
         }
         return;
       }
@@ -222,34 +242,37 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
         .replace(/[?":\[\]]/g, " ")
         .trim();
 
-      // TUYỆT ĐỐI KHÔNG TÌM LYRIC VIDEO (tránh lộ lời trên màn hình)!
-      // Ưu tiên bản "official audio" để người chơi chỉ nghe nhạc, không chép chữ
+      // Ưu tiên bản "official audio" để tránh lộ chữ lyrics trên video
       if (!/audio/i.test(query)) {
         query = `${query} official audio`;
       }
 
       try {
-        const yt = await searchYouTubeVideo(query);
+        const yt = await searchYouTubeVideo(query, q.correctAnswer);
         if (yt && yt.url) {
           q.mediaType = "YOUTUBE";
           q.youtubeUrl = yt.url;
           q.youtubeStart = q.youtubeStart ?? 20;
-          q.youtubeEnd = q.youtubeEnd ?? (q.youtubeStart + 18);
           q.youtubeAutoplay = true;
+          if (yt.hasSpoilerTitle) {
+            q.youtubeSpoilerMask = true;
+          }
 
-          // Connect explanation continuation video for lyrics guessing
-          if (
-            q.explanationMediaType === "YOUTUBE" ||
-            q.explanationYoutubeStart !== undefined ||
-            /(lời bài hát|điền tiếp|hát tiếp)/i.test(q.prompt)
-          ) {
+          if (isLyricsFill) {
+            q.youtubeEnd = q.youtubeEnd ?? q.youtubeStart + 18;
             q.explanationMediaType = "YOUTUBE";
             q.explanationYoutubeUrl = yt.url;
             if (q.explanationYoutubeStart === undefined) {
-              // Chiếu lại từ trước điểm cắt 4 giây để có trớn nhạc và đối chiếu đáp án
               q.explanationYoutubeStart = Math.max(0, q.youtubeEnd - 4);
               q.explanationYoutubeEnd = q.youtubeEnd + 14;
             }
+          } else {
+            // Câu hỏi âm nhạc thông thường không cần điểm dừng giữa chừng
+            q.youtubeEnd = undefined;
+            q.explanationMediaType = undefined;
+            q.explanationYoutubeUrl = undefined;
+            q.explanationYoutubeStart = undefined;
+            q.explanationYoutubeEnd = undefined;
           }
         }
       } catch (err) {
@@ -257,6 +280,35 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
       }
     })
   );
+}
+
+function deduplicateQuestions(questions: Question[]): Question[] {
+  const seenPrompts = new Set<string>();
+  const seenAnswers = new Set<string>();
+  const result: Question[] = [];
+
+  for (const q of questions) {
+    const normPrompt = (q.prompt || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+    const normAnswerKey = `${(q.category || "").toLowerCase().trim()}::${(q.correctAnswer || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()}`;
+
+    if (!normPrompt || seenPrompts.has(normPrompt)) continue;
+    // Avoid asking two questions in the same category with the exact same answer
+    if (q.correctAnswer && q.correctAnswer.trim().length > 2 && seenAnswers.has(normAnswerKey)) {
+      continue;
+    }
+
+    seenPrompts.add(normPrompt);
+    seenAnswers.add(normAnswerKey);
+    result.push(q);
+  }
+
+  return result;
 }
 
 /**
@@ -323,11 +375,19 @@ export async function generateQuizQuestionsWithAI(
 ): Promise<AIGenerateResponse> {
   const rawPrompt = req.prompt?.trim() || req.userPrompt?.trim() || req.topic?.trim() || "Kiến thức tổng hợp";
 
-  // Auto-detect format from prompt if not explicitly specified
-  const isOlympiaRequested =
-    req.format === "OLYMPIA" ||
-    /(đường lên đỉnh olympia|vòng thi olympia|4 vòng thi|chướng ngại vật|vượt chướng ngại vật|vcnv|khởi động.*về đích)/i.test(rawPrompt);
-  const format: "STANDARD" | "OLYMPIA" = isOlympiaRequested ? "OLYMPIA" : (req.format || "STANDARD");
+  // Detect format: respect explicit req.format when provided, otherwise auto-detect from prompt
+  const isOlympiaPrompt =
+    /\bolympia\b|vòng thi olympia|4 vòng thi|chướng ngại vật|vượt chướng ngại vật|\bvcnv\b|khởi động.*về đích|tăng tốc.*về đích/i.test(
+      rawPrompt
+    );
+  const format: "STANDARD" | "OLYMPIA" =
+    req.format === "OLYMPIA"
+      ? "OLYMPIA"
+      : req.format === "STANDARD"
+      ? "STANDARD"
+      : isOlympiaPrompt
+      ? "OLYMPIA"
+      : "STANDARD";
 
   // Auto-detect question count from prompt: e.g. "10 câu", "15 câu", "5 câu"
   let questionCount = req.questionCount;
@@ -353,23 +413,7 @@ export async function generateQuizQuestionsWithAI(
   const topic = req.topic?.trim() || rawPrompt;
   const { provider = "DEEPSEEK", apiKey, model } = req;
 
-  // Check if prompt specifically asks for "Điền tiếp lời bài hát" / "Đoán lời bài hát"
-  const isLyricsQuiz = /(lời bài hát|điền lời|điền tiếp.*bài hát|đoán.*lời|đoán.*bài hát|v-pop.*lời|vpop.*lời|nhạc.*điền|hát tiếp)/i.test(rawPrompt);
-  if (isLyricsQuiz && format === "STANDARD") {
-    const verifiedQuestions = getVerifiedMusicQuizQuestions(questionCount);
-    return {
-      success: true,
-      format: "STANDARD",
-      title: "Đố Vui Âm Nhạc V-Pop: Điền Tiếp Lời Bài Hát",
-      topic: "Âm nhạc V-Pop",
-      difficulty,
-      questions: verifiedQuestions,
-      source: "SMART_FALLBACK",
-      message: "Đã tạo bộ câu hỏi điền lời bài hát từ kho dữ liệu chuẩn xác 100% lời gốc & bản Official Audio không lộ lyrics",
-    };
-  }
-
-  // Try calling real DeepSeek or Gemini API
+  // Try calling real DeepSeek or Gemini API first (never short-circuit before calling AI)
   try {
     if (format === "STANDARD") {
       const systemPrompt = `Bạn là chuyên gia biên soạn đề thi đố vui và game show trực tiếp số 1 Việt Nam (chuẩn Quiz.com / Kahoot / Ai Là Triệu Phú / Olympia).
@@ -385,25 +429,30 @@ Trang web có 5 dạng câu hỏi đặc sắc sau, BẮT BUỘC phân bổ đan
 - "MULTIPLE": Chọn nhiều đáp án đúng (4 options, cung cấp mảng "correctAnswers" gồm 2-3 đáp án đúng, "correctAnswer" là chuỗi nối bằng dấu phẩy)
 - "TYPE_ANSWER": Điền từ / gõ đáp án ngắn (cung cấp "correctAnswer" và mảng "acceptedAnswers" gồm các biến thể không dấu, viết hoa/thường)
 - "REORDER": Sắp xếp theo thứ tự chính xác (thời gian, diễn biến, độ lớn...). Cung cấp "options" (mảng xáo trộn) và "correctOrder" (mảng thứ tự đúng từ trước đến sau)
-- "RANGE": Ước lượng con số / mốc năm / thanh trượt. Cung cấp "rangeMin", "rangeMax", "rangeCorrect", "rangeTolerance" (sai số cho phép ±1 hoặc ±2)
+- "RANGE": Ước lượng con số / mốc năm / thanh trượt. Cung cấp "rangeMin", "rangeMax", "rangeCorrect", "rangeTolerance" (sai số tối đa) và "rangeTiers" (1 đến 3 mức điểm tùy độ khó, VD: [{"tolerance": 1, "ratio": 0.8}, {"tolerance": 2, "ratio": 0.6}, {"tolerance": 3, "ratio": 0.4}]; đúng chuẩn được 100% điểm).
 
-4. QUY TẮC ĐẶC BIỆT KHI CÂU HỎI LÀ ÂM NHẠC HOẶC ĐIỀN TIẾP LỜI BÀI HÁT:
-Nếu prompt hoặc câu hỏi liên quan đến Âm nhạc, đoán bài hát, điền tiếp lời bài hát:
-- "prompt": BẮT BUỘC trích dẫn CHÍNH XÁC 100% từng từ câu hát gốc dẫn dắt và chỗ trống [ ? ] (TUYỆT ĐỐI KHÔNG TỰ BỊA LỜI BÀI HÁT HOẶC TRÍCH LỆCH LỜI):
-  Ví dụ: "Lắng nghe đoạn nhạc và chọn câu hát tiếp theo vào chỗ trống [ ? ] trong bài 'Nơi Này Có Anh' của Sơn Tùng M-TP:\n\"Cầm tay anh, dựa vai anh, kề bên anh nơi này có anh / Gió mang câu tình ca, ngàn ánh sao vụt qua / Nhẹ ôm lấy em... [ ? ]\""
-- "type": "SINGLE" hoặc "TYPE_ANSWER"
-- "category": "Âm nhạc"
-- "mediaType": "YOUTUBE"
-- "musicQuery": "[Tên bài hát] [Tên ca sĩ] official audio" (BẮT BUỘC TÌM BẢN OFFICIAL AUDIO, TUYỆT ĐỐI KHÔNG DÙNG LYRIC VIDEO VÌ SẼ LỘ CHỮ TRÊN MÀN HÌNH!)
-- "youtubeStart": Giây bắt đầu câu hát dẫn dắt (thường 20 - 45s hoặc đoạn điệp khúc nổi tiếng)
-- "youtubeEnd": Giây CHÍNH XÁC ngắt tạm dừng bài hát ngay trước từ/câu cần đoán! (Thời lượng clip từ 12 - 20 giây để người chơi nghe vừa vặn)
-- "explanationMediaType": "YOUTUBE"
-- "explanationYoutubeStart": Giây phát lại đoạn giải thích (bắt đầu từ trước điểm ngắt 4 giây: youtubeEnd - 4 để có đà nhạc bắt tai)
-- "explanationYoutubeEnd": Giây kết thúc sau khi ca sĩ đã hát xong câu đáp án đúng (thường là youtubeEnd + 14)
-- "correctAnswer": Câu hát tiếp theo CHUẨN XÁC 100% theo bản gốc của ca sĩ, không được tự ý sửa chữ.
-- "explanation": "Lời bài hát chính xác tiếp theo: '...' - Trích ca khúc [Tên bài hát] sáng tác bởi [Nhạc sĩ]..."
+4. QUY TẮC CHẤT LƯỢNG NỘI DUNG, NGÔN NGỮ & CHỐNG TRÙNG LẶP:
+- CHỐNG TRÙNG LẶP: Mỗi câu hỏi phải khai thác một sự kiện, nhân vật, tác phẩm, khái niệm hoặc bài hát HOÀN TOÀN KHÁC NHAU. Tuyệt đối không lặp ý hoặc hỏi lại cùng một đáp án dưới dạng khác.
+- KIỂM CHỨNG ĐÁP ÁN 100%: Chỉ sử dụng kiến thức xác thực, có nguồn gốc rõ ràng (mốc năm, định luật, tác giả, lời bài hát). Tuyệt đối không tự bịa số liệu hoặc đặt câu hỏi mơ hồ gây tranh cãi.
+- Với "SINGLE": "correctAnswer" BẮT BUỘC là chuỗi trùng khớp 100% với 1 trong 4 phần tử trong "options" (KHÔNG chỉ ghi chữ cái "A"/"B").
+- Với "MULTIPLE": mọi phần tử trong "correctAnswers" BẮT BUỘC phải có mặt trong "options".
+- Với "REORDER": "options" (mảng đã xáo trộn) và "correctOrder" (mảng thứ tự đúng) phải chứa CÙNG MỘT TẬP phần tử.
+- Với "RANGE": bắt buộc rangeMin <= rangeCorrect <= rangeMax.
+- NGÔN NGỮ TỰ NHIÊN & GIỮ TÊN RIÊNG CHUẨN:
+  + Viết Tiếng Việt tự nhiên, súc tích, rõ nghĩa như MC game show.
+  + GIỮ NGUYÊN tên riêng tiếng Anh / quốc tế cho tên phim (VD: Inception, Interstellar, Parasite, Avengers: Endgame), tên bài hát quốc tế, tên ban nhạc, tên game, và thuật ngữ khoa học/CNTT phổ biến (VD: Machine Learning, Blockchain, HTML, CPU, DNA, Qubit...).
+  + TUYỆT ĐỐI KHÔNG dịch word-by-word / dịch thô tên riêng nước ngoài sang Tiếng Việt tối nghĩa.
 
-5. QUY TẮC GIẢI THÍCH CHI TIẾT ("explanation"):
+5. QUY TẮC ĐẶC BIỆT KHI CÂU HỎI LÀ ÂM NHẠC:
+- Nếu là câu hỏi ĐIỀN TIẾP LỜI BÀI HÁT ("prompt" có trích lời gốc và chỗ trống [ ? ]):
+  + "prompt": Trích dẫn chính xác 100% câu hát gốc dẫn dắt và chỗ trống [ ? ].
+  + "mediaType": "YOUTUBE", "musicQuery": "[Tên bài hát] [Tên ca sĩ] official audio".
+  + Đặt "youtubeStart" (giây bắt đầu đoạn dẫn), "youtubeEnd" (giây ngắt ngay trước câu cần đoán), và "explanationMediaType": "YOUTUBE", "explanationYoutubeStart": youtubeEnd - 4, "explanationYoutubeEnd": youtubeEnd + 14.
+- Nếu là câu hỏi Âm nhạc THÔNG THƯỜNG (đoán tên bài hát, đoán ca sĩ, nhạc sĩ, nhạc cụ, OST phim — KHÔNG phải điền tiếp lời):
+  + KHÔNG đặt "youtubeEnd" và KHÔNG đặt "explanationMediaType": "YOUTUBE" (để video/nhạc phát bình thường, không cần dừng giữa chừng).
+  + "musicQuery": "[Tên bài hát] [Tên ca sĩ] official audio" (tránh lyric video để không lộ đáp án).
+
+6. QUY TẮC GIẢI THÍCH CHI TIẾT ("explanation"):
 Mọi câu hỏi BẮT BUỘC có trường "explanation" giải thích cặn kẽ vì sao đáp án đúng, nguồn gốc bối cảnh hoặc kiến thức mở rộng thú vị.
 - Điểm số "points": 1000 - 1500đ.
 - Thời gian "timeLimit": 20 - 30 giây.
@@ -426,7 +475,8 @@ Mọi câu hỏi BẮT BUỘC có trường "explanation" giải thích cặn k�
       "rangeMin": 1900,
       "rangeMax": 2000,
       "rangeCorrect": 1954,
-      "rangeTolerance": 2,
+      "rangeTolerance": 3,
+      "rangeTiers": [{"tolerance": 1, "ratio": 0.8}, {"tolerance": 2, "ratio": 0.6}, {"tolerance": 3, "ratio": 0.4}],
       "mediaType": "NONE" hoặc "YOUTUBE",
       "musicQuery": "Tên bài hát - Nhạc sĩ/Ca sĩ (nếu là câu hỏi Âm nhạc)",
       "youtubeStart": 15,
@@ -462,7 +512,7 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
         const finalTopic = parsed.topic || topic;
         const finalDifficulty = parsed.difficulty || difficulty;
 
-        const questions: Question[] = parsed.questions.map((q, idx) => {
+        const rawQuestions: Question[] = parsed.questions.map((q, idx) => {
           const type =
             q.type === "MULTIPLE"
               ? "MULTIPLE"
@@ -474,56 +524,136 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
               ? "RANGE"
               : "SINGLE";
 
-          let correctAnswer = q.correctAnswer || "";
-          if (type === "REORDER") {
-            const order = Array.isArray(q.correctOrder) && q.correctOrder.length > 0 ? q.correctOrder : q.options || [];
+          let options: string[] | undefined =
+            type === "SINGLE" || type === "MULTIPLE" || type === "REORDER"
+              ? Array.isArray(q.options)
+                ? q.options.map((o: any) => String(o ?? "").trim()).filter(Boolean)
+                : ["A", "B", "C", "D"]
+              : undefined;
+
+          let correctAnswer = String(q.correctAnswer ?? "").trim();
+          let correctAnswers: string[] | undefined;
+          let correctOrder: string[] | undefined;
+          let rangeMin: number | undefined;
+          let rangeMax: number | undefined;
+          let rangeCorrect: number | undefined;
+          let rangeTolerance: number | undefined;
+          let rangeTiers: { tolerance: number; ratio: number }[] | undefined;
+
+          if (type === "SINGLE" && options && options.length > 0) {
+            const letterMatch = correctAnswer.match(/^([A-D])(?:\.|\))?$/i);
+            if (letterMatch) {
+              const lIdx = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+              if (options[lIdx]) correctAnswer = options[lIdx];
+            } else {
+              const matchIdx = options.findIndex(
+                (o) => o.toLowerCase() === correctAnswer.toLowerCase()
+              );
+              if (matchIdx !== -1) {
+                correctAnswer = options[matchIdx];
+              } else if (correctAnswer) {
+                options[0] = correctAnswer;
+              } else {
+                correctAnswer = options[0];
+              }
+            }
+          } else if (type === "MULTIPLE" && options && options.length > 0) {
+            const rawMulti = Array.isArray(q.correctAnswers)
+              ? q.correctAnswers.map((a: any) => String(a ?? "").trim()).filter(Boolean)
+              : [];
+            const matched = rawMulti.filter((a: string) =>
+              options!.some((o) => o.toLowerCase() === a.toLowerCase())
+            );
+            const resolvedMulti = matched.length > 0 ? matched : [options[0]];
+            correctAnswers = resolvedMulti;
+            correctAnswer = resolvedMulti.join(", ");
+          } else if (type === "REORDER") {
+            const order =
+              Array.isArray(q.correctOrder) && q.correctOrder.length > 0
+                ? q.correctOrder.map((o: any) => String(o ?? "").trim()).filter(Boolean)
+                : options || [];
+            correctOrder = order;
+            // Ensure options has the exact same set of items as correctOrder
+            options =
+              options &&
+              options.length === order.length &&
+              order.every((it: string) => options!.some((o) => o.toLowerCase() === it.toLowerCase()))
+                ? options
+                : [...order].sort(() => Math.random() - 0.5);
             correctAnswer = order.join(" ➔ ");
           } else if (type === "RANGE") {
-            correctAnswer = String(q.rangeCorrect ?? q.correctAnswer ?? 50);
-          } else if (!correctAnswer && q.options) {
-            correctAnswer = q.options[0];
+            const rawCorrect = Number(q.rangeCorrect ?? q.correctAnswer ?? 50);
+            rangeCorrect = Number.isFinite(rawCorrect) ? rawCorrect : 50;
+            const rawMin = Number(q.rangeMin ?? Math.floor(rangeCorrect * 0.5));
+            const rawMax = Number(q.rangeMax ?? Math.ceil(rangeCorrect * 1.5));
+            rangeMin = Math.min(rawMin, rangeCorrect);
+            rangeMax = Math.max(rawMax, rangeCorrect);
+            if (rangeMin === rangeMax) rangeMax = rangeMin + 10;
+
+            if (Array.isArray(q.rangeTiers) && q.rangeTiers.length > 0) {
+              const resolvedTiers = q.rangeTiers
+                .map((t: any) => ({
+                  tolerance: Math.max(1, Number(t.tolerance) || 1),
+                  ratio: Math.min(0.95, Math.max(0.1, Number(t.ratio) || 0.5)),
+                }))
+                .sort((a: any, b: any) => a.tolerance - b.tolerance);
+              rangeTiers = resolvedTiers;
+              rangeTolerance = Math.max(
+                Number(q.rangeTolerance ?? 0),
+                resolvedTiers[resolvedTiers.length - 1].tolerance
+              );
+            } else {
+              rangeTolerance = Math.max(0, Number(q.rangeTolerance ?? 2));
+            }
+            correctAnswer = String(rangeCorrect);
+          } else if (!correctAnswer && options?.length) {
+            correctAnswer = options[0];
           }
+
+          const isLyricsFill = isLyricsFillPrompt(q.prompt, q.explanationYoutubeStart);
 
           return {
             id: `ai-std-${Date.now()}-${idx}`,
             round: "STANDARD" as any,
             type,
-            prompt: q.prompt,
+            prompt: String(q.prompt || "").trim(),
             category: q.category || finalTopic,
-            options: (type === "SINGLE" || type === "MULTIPLE" || type === "REORDER")
-              ? (Array.isArray(q.options) ? q.options : ["A", "B", "C", "D"])
-              : undefined,
+            options,
             correctAnswer,
-            correctAnswers: type === "MULTIPLE"
-              ? (Array.isArray(q.correctAnswers) ? q.correctAnswers : [correctAnswer])
-              : undefined,
-            acceptedAnswers: type === "TYPE_ANSWER"
-              ? (Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers : [correctAnswer])
-              : undefined,
-            correctOrder: type === "REORDER"
-              ? (Array.isArray(q.correctOrder) ? q.correctOrder : q.options)
-              : undefined,
-            rangeMin: type === "RANGE" ? (q.rangeMin ?? 0) : undefined,
-            rangeMax: type === "RANGE" ? (q.rangeMax ?? 100) : undefined,
-            rangeCorrect: type === "RANGE" ? (q.rangeCorrect ?? Number(correctAnswer) ?? 50) : undefined,
-            rangeTolerance: type === "RANGE" ? (q.rangeTolerance ?? 1) : undefined,
+            correctAnswers,
+            acceptedAnswers:
+              type === "TYPE_ANSWER"
+                ? Array.isArray(q.acceptedAnswers)
+                  ? q.acceptedAnswers
+                  : [correctAnswer]
+                : undefined,
+            correctOrder,
+            rangeMin,
+            rangeMax,
+            rangeCorrect,
+            rangeTolerance: type === "RANGE" ? rangeTolerance : undefined,
+            rangeTiers: type === "RANGE" ? rangeTiers : undefined,
             mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
             musicQuery: q.musicQuery,
             imageUrl: q.imageUrl,
             youtubeUrl: q.youtubeUrl,
             youtubeStart: q.youtubeStart || 15,
-            youtubeEnd: q.youtubeEnd || 30,
+            youtubeEnd: isLyricsFill ? q.youtubeEnd || 30 : undefined,
             youtubeAutoplay: true,
-            explanationMediaType: q.explanationMediaType || (q.mediaType === "YOUTUBE" ? "YOUTUBE" : undefined),
+            explanationMediaType: isLyricsFill
+              ? q.explanationMediaType || (q.mediaType === "YOUTUBE" ? "YOUTUBE" : undefined)
+              : undefined,
             explanationImageUrl: q.explanationImageUrl,
-            explanationYoutubeUrl: q.explanationYoutubeUrl,
-            explanationYoutubeStart: q.explanationYoutubeStart,
-            explanationYoutubeEnd: q.explanationYoutubeEnd,
+            explanationYoutubeUrl: isLyricsFill ? q.explanationYoutubeUrl : undefined,
+            explanationYoutubeStart: isLyricsFill ? q.explanationYoutubeStart : undefined,
+            explanationYoutubeEnd: isLyricsFill ? q.explanationYoutubeEnd : undefined,
             timeLimit: q.timeLimit || 20,
             points: q.points || 1000,
             explanation: q.explanation || "",
           };
         });
+
+        const questions = deduplicateQuestions(rawQuestions);
 
         // 1. Automatically fetch and attach real YouTube links for music questions
         await enrichMusicQuestionsWithYouTube(questions);
@@ -545,85 +675,115 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
         };
       }
     } else {
-      // Format OLYMPIA
-      const systemPrompt = `Bạn là ban cố vấn của chương trình Đường Lên Đỉnh Olympia.
-Hãy biên soạn một gói thi Olympia hoàn chỉnh bằng Tiếng Việt theo chủ đề được yêu cầu.
-Đầu ra BẮT BUỘC là 1 đối tượng JSON có cấu trúc chính xác sau:
+      // Format OLYMPIA (Trọn bộ 4 vòng thi: Khởi động, Vượt chướng ngại vật, Tăng tốc, Về đích)
+      const kdCount = Math.max(4, Math.min(16, req.olympiaCounts?.khoiDong ?? Math.max(6, Math.round((Math.max(18, questionCount) - 4) * 0.45))));
+      const cnvRowCount = Math.max(4, Math.min(6, req.olympiaCounts?.cnvRows ?? 4));
+      const ttCount = Math.max(3, Math.min(8, req.olympiaCounts?.tangToc ?? Math.max(4, Math.round((Math.max(18, questionCount) - 4) * 0.25))));
+      const vdCount = Math.max(4, Math.min(12, req.olympiaCounts?.veDich ?? Math.max(4, Math.max(18, questionCount) - cnvRowCount - kdCount - ttCount)));
+
+      const systemPrompt = `Bạn là ban cố vấn sáng tạo của chương trình Đường Lên Đỉnh Olympia phiên bản giải trí & kiến thức đa dạng.
+Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Tiếng Việt theo đúng chủ đề/phong cách mà người dùng yêu cầu (có thể là kiến thức tổng hợp, HOẶC đố vui, đố mẹo, đoán tên bài hát, âm nhạc V-Pop/US-UK/K-Pop, phim ảnh, game, ẩm thực, văn hóa đại chúng — KHÔNG nhất thiết phải là kiến thức hàn lâm nếu prompt yêu cầu giải trí!).
+Đầu ra BẮT BUỘC là 1 đối tượng JSON hợp lệ có cấu trúc chính xác sau:
 {
+  "title": "Tên bộ đề Olympia hấp dẫn (VD: Olympia Giải Trí: Đoán Hit V-Pop, Đường Lên Đỉnh Olympia: Đố Mẹo Cười Xỉu)",
+  "topic": "Chủ đề chính ngắn gọn",
+  "difficulty": "${difficulty}",
   "khoiDong": [
     {
-      "prompt": "Câu hỏi Khởi động nhanh",
-      "category": "Lĩnh vực",
+      "prompt": "Câu hỏi Khởi động ngắn gọn, súc tích, đọc nhanh trong 10-20 giây",
+      "category": "Lĩnh vực (Âm nhạc / Đố mẹo / Phim ảnh / Game / Lịch sử / Khoa học / Đời sống...)",
       "mediaType": "NONE" hoặc "YOUTUBE",
-      "musicQuery": "Tên bài hát - Nghệ sĩ (nếu là câu hỏi Âm nhạc)",
-      "options": ["A", "B", "C", "D"],
-      "correctAnswer": "A",
-      "timeLimit": 10,
+      "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
+      "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
+      "correctAnswer": "Đáp án 1 (BẮT BUỘC trùng khớp 100% chuỗi với 1 trong 4 phần tử của options)",
+      "timeLimit": 20,
       "points": 10,
-      "explanation": "Giải thích"
+      "explanation": "Giải thích ngắn gọn, thú vị (1-2 câu)"
     }
   ],
   "cnv": {
-    "mainKeyword": "TỪ KHÓA CHƯỚNG NGẠI VẬT VIẾT HOA",
+    "mainKeyword": "TỪ KHÓA CHƯỚNG NGẠI VẬT VIẾT HOA (2-4 từ, không dấu câu)",
+    "imageQuery": "Từ khóa ngắn gọn (2-4 từ) để tìm đúng ảnh thật của Từ khóa CNV trên Wikipedia/Google",
     "rows": [
       {
         "rowNumber": 1,
-        "question": "Câu hỏi hàng ngang 1",
-        "answer": "TỪ ĐÁP ÁN 1",
+        "question": "Câu hỏi hàng ngang gợi ý GIÁN TIẾP, KHÔNG quá lộ, KHÔNG nhắc từ khóa chính",
+        "answer": "ĐÁP ÁN NGẮN VIẾT HOA (1-3 từ, KHÔNG chứa từ nào trùng với Từ khóa chính)",
         "isRevealed": false
       }
     ]
   },
   "tangToc": [
     {
-      "prompt": "Câu hỏi Tăng tốc quan sát tư duy",
+      "prompt": "Câu hỏi Tăng tốc (trắc nghiệm, chọn nhiều, sắp xếp thứ tự, ước lượng số, gõ đáp án, hoặc đoán nhạc)",
       "category": "Lĩnh vực",
+      "type": "SINGLE" hoặc "MULTIPLE" hoặc "REORDER" hoặc "RANGE" hoặc "TYPE_ANSWER",
       "mediaType": "NONE" hoặc "YOUTUBE",
-      "musicQuery": "Tên bài hát - Nghệ sĩ (nếu là câu hỏi Âm nhạc)",
-      "options": ["A", "B", "C", "D"],
-      "correctAnswer": "A",
+      "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
+      "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
+      "correctAnswer": "Đáp án 1 (hoặc chuỗi đáp án đúng)",
+      "correctAnswers": ["Đáp án 1", "Đáp án 2"],
+      "acceptedAnswers": ["từ đồng nghĩa"],
+      "correctOrder": ["Mục 1", "Mục 2", "Mục 3", "Mục 4"],
+      "rangeMin": 1900,
+      "rangeMax": 2000,
+      "rangeCorrect": 1954,
+      "rangeTolerance": 3,
       "timeLimit": 30,
       "points": 40,
-      "explanation": "Giải thích"
+      "explanation": "Giải thích thú vị, chính xác (1-2 câu)"
     }
   ],
   "veDich": [
     {
-      "prompt": "Câu hỏi Về đích sâu sắc",
+      "prompt": "Câu hỏi Về đích (cũng dùng chung 5 dạng câu hỏi: SINGLE, MULTIPLE, REORDER, RANGE, TYPE_ANSWER + có thể gắn nhạc YouTube)",
       "category": "Lĩnh vực",
+      "type": "SINGLE" hoặc "MULTIPLE" hoặc "REORDER" hoặc "RANGE" hoặc "TYPE_ANSWER",
       "mediaType": "NONE" hoặc "YOUTUBE",
-      "musicQuery": "Tên bài hát - Nghệ sĩ (nếu là câu hỏi Âm nhạc)",
-      "options": ["A", "B", "C", "D"],
-      "correctAnswer": "A",
+      "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
+      "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
+      "correctAnswer": "Đáp án 1 (hoặc chuỗi đáp án đúng)",
+      "correctAnswers": ["Đáp án 1", "Đáp án 2"],
+      "acceptedAnswers": ["từ đồng nghĩa"],
+      "correctOrder": ["Mục 1", "Mục 2", "Mục 3", "Mục 4"],
+      "rangeMin": 1900,
+      "rangeMax": 2000,
+      "rangeCorrect": 1954,
+      "rangeTolerance": 3,
       "timeLimit": 20,
-      "points": 20,
-      "explanation": "Giải thích"
+      "points": 20 hoặc 30,
+      "explanation": "Giải thích sâu sắc/thú vị (1-2 câu)"
     }
   ]
 }
-Chỉ trả về JSON thuần túy.`;
 
-      const totalCount = Math.max(15, questionCount);
-      const kdCount = Math.max(6, Math.round((totalCount - 4) * 0.45));
-      const ttCount = Math.max(4, Math.round((totalCount - 4) * 0.28));
-      const vdCount = Math.max(4, totalCount - 4 - kdCount - ttCount);
+QUY TẮC BẮT BUỘC:
+1. TẤT CẢ 4 vòng đều phải bám sát phong cách & chủ đề trong yêu cầu của người dùng (nếu là đố vui / đố mẹo / đoán tên bài hát / game / phim ảnh thì làm thật vui, dí dỏm, bắt trend, KHÔNG ép sang kiến thức sách giáo khoa!).
+2. Vòng Vượt Chướng Ngại Vật ("cnv") — QUY TẮC ĐỘC LẬP & SUY LUẬN ĐA TẦNG:
+   - Mỗi câu hỏi hàng ngang PHẢI LÀ 1 CÂU HỎI ĐỘC LẬP để tìm ra đáp án của riêng hàng ngang đó — TUYỆT ĐỐI KHÔNG nhắc tới bối cảnh của "mainKeyword" (như "ở vùng biển này", "gắn với nhân vật này", "liên quan đến từ khóa...") bên trong câu hỏi hàng ngang!
+   - Ví dụ TỐT: mainKeyword = "VỊNH HẠ LONG", hàng ngang đáp án = "CÁ VOI". Câu hỏi hàng ngang phải hỏi độc lập về Cá voi (VD: "Loài động vật có vú lớn nhất sống dưới đại dương là gì?"), KHÔNG được viết "Loài sinh vật thường xuất hiện ở vùng biển này...". Người chơi chỉ có thể ghép 4 đáp án hàng ngang + nhìn bức tranh để suy ra "VỊNH HẠ LONG".
+   - TUYỆT ĐỐI CẤM đáp án hàng ngang chứa bất kỳ từ cốt lõi nào của "mainKeyword" (VD: mainKeyword = "CÀ PHÊ" thì CẤM đáp án "CÀ PHÊ SỮA", "HẠT CÀ PHÊ"; thay vào đó dùng: "BUÔN MA THUỘT", "ROBUSTA", "PHIN", "TÂY NGUYÊN").
+   - Bắt buộc cung cấp "imageQuery" chính xác (tên đối tượng/địa danh/sự vật của "mainKeyword") để bức tranh nền CNV hiển thị đúng hình ảnh thật của đáp án!
+3. Vòng Tăng Tốc ("tangToc") và Về Đích ("veDich"): ĐA DẠNG HÓA 5 dạng câu hỏi ("SINGLE", "MULTIPLE", "REORDER", "RANGE", "TYPE_ANSWER"), đảm bảo "options" / "correctOrder" / "correctAnswers" / "rangeCorrect" khớp chuẩn xác.
+4. Vòng Về Đích ("veDich"): xen kẽ câu 20 điểm (timeLimit: 20) và câu 30 điểm (timeLimit: 30).
+5. CHỐNG TRÙNG LẶP & KIỂM CHỨNG: Mỗi câu hỏi ở cả 4 vòng phải khai thác ý khác nhau hoàn toàn, đáp án chính xác 100%.
+6. NGÔN NGỮ TỰ NHIÊN & TÊN RIÊNG CHUẨN: Giữ nguyên tên gốc tiếng Anh/quốc tế cho tên phim, bài hát quốc tế, thuật ngữ quen thuộc; KHÔNG dịch word-by-word tối nghĩa.
+7. Chỉ trả về JSON thuần túy, không kèm markdown hay bình luận.`;
 
       const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
-      const userPrompt = `Hãy tạo gói thi Đường Lên Đỉnh Olympia hoàn chỉnh cho chủ đề: "${topic}".
-Tổng cộng khoảng ${totalCount} câu hỏi. Độ khó: ${difficulty}. Mã phiên tạo đề mới: [Session #${sessionNonce}].
+      const userPrompt = `Hãy tạo trọn bộ đề thi Đường Lên Đỉnh Olympia 4 vòng hoàn chỉnh cho chủ đề/yêu cầu: "${topic}".
+Độ khó: ${difficulty}. Mã phiên tạo đề mới: [Session #${sessionNonce}].
 
-YÊU CẦU ĐỘC ĐÁO & TRÁNH TRÙNG LẶP:
-- Đây là một gói đề hoàn toàn mới. TUYỆT ĐỐI KHÔNG lặp lại các câu hỏi hoặc từ khóa chướng ngại vật phổ biến đã từng tạo trước đây.
-- Khai thác các câu hỏi mới mẻ, mở rộng kiến thức thú vị, kịch tính, chuẩn format Olympia.
+SỐ LƯỢNG CHÍNH XÁC CHO TỪNG VÒNG:
+- Vòng 1 (khoiDong): ĐÚNG ${kdCount} câu hỏi phản xạ nhanh (10 giây/câu, 10 điểm/câu).
+- Vòng 2 (cnv): 1 từ khóa chính (mainKeyword) và ĐÚNG ${cnvRowCount} hàng ngang gợi ý (rows).
+- Vòng 3 (tangToc): ĐÚNG ${ttCount} câu hỏi tư duy, sắp xếp, logic hoặc suy luận (30 giây/câu, 40 điểm/câu).
+- Vòng 4 (veDich): ĐÚNG ${vdCount} câu hỏi chuyên sâu (xen kẽ gói 20 điểm/20 giây và 30 điểm/30 giây).
 
-Bao gồm:
-- ${kdCount} câu Khởi Động
-- 1 Chướng Ngại Vật với 4 hàng ngang và 1 từ khóa chính
-- ${ttCount} câu Tăng Tốc
-- ${vdCount} câu Về Đích (gồm các câu 20 điểm và 30 điểm).
-LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
-- Phân bổ đa dạng các lĩnh vực: Âm nhạc (bài hát, ca sĩ, nhạc cụ), Phim ảnh & Điện ảnh (phim kinh điển, diễn viên, Oscar), Lịch sử, Khoa học & Vũ trụ, Địa lý, Thể thao và Văn hóa đời sống!
-- Đối với các câu hỏi Âm nhạc, BẮT BUỘC đặt "mediaType": "YOUTUBE" và cung cấp trường "musicQuery" chứa tên bài hát để hệ thống tự động gắn video YouTube!`;
+YÊU CẦU NỘI DUNG:
+- Đây là gói đề hoàn toàn mới, tránh trùng lặp các câu hỏi sáo rỗng.
+- Phân bổ đa dạng các lĩnh vực xoay quanh chủ đề (nếu chủ đề là kiến thức tổng hợp thì trải đều Lịch sử, Khoa học, Vũ trụ, Địa lý, Văn học, Âm nhạc, Điện ảnh, Thể thao, Công nghệ).
+- Nếu có câu hỏi Âm nhạc, đặt "mediaType": "YOUTUBE" và cung cấp "musicQuery" dạng "[Tên bài hát] [Ca sĩ] official audio".`;
 
       const { raw: aiRaw, usedProvider } = await callAIProvider(
         userPrompt,
@@ -635,76 +795,182 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
       const parsed = cleanAndParseJSON<any>(aiRaw);
 
       if (parsed) {
-        const questions: Question[] = [];
+        const normalizeOlympiaQuestion = (
+          q: any,
+          round: OlympiaRoundType,
+          idPrefix: string,
+          idx: number,
+          defaultTime: number,
+          defaultPoints: number
+        ): Question => {
+          const qType =
+            (round === "TANG_TOC" || round === "VE_DICH") &&
+            (q.type === "MULTIPLE" ||
+              q.type === "TYPE_ANSWER" ||
+              q.type === "REORDER" ||
+              q.type === "RANGE")
+              ? q.type
+              : "SINGLE";
 
-        // Add Khoi Dong
-        if (Array.isArray(parsed.khoiDong)) {
-          parsed.khoiDong.forEach((q: any, i: number) => {
-            questions.push({
-              id: `ai-kd-${Date.now()}-${i}`,
-              round: "KHOI_DONG",
-              prompt: q.prompt,
-              category: q.category || topic,
-              options: Array.isArray(q.options) ? q.options : ["A", "B", "C", "D"],
-              correctAnswer: q.correctAnswer || (q.options ? q.options[0] : ""),
-              mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
-              musicQuery: q.musicQuery,
-              youtubeUrl: q.youtubeUrl,
-              youtubeStart: q.youtubeStart || 0,
-              youtubeEnd: q.youtubeEnd || 30,
-              youtubeAutoplay: true,
-              timeLimit: 10,
-              points: 10,
-              explanation: q.explanation || "",
-            });
-          });
+          const rawOptions: string[] = Array.isArray(q.options)
+            ? q.options.map((o: any) => String(o ?? "").trim()).filter(Boolean)
+            : [];
+          let options: string[] | undefined =
+            qType === "SINGLE" || qType === "MULTIPLE" || qType === "REORDER"
+              ? rawOptions.slice(0, 4)
+              : undefined;
+
+          if (options && (qType === "SINGLE" || qType === "MULTIPLE")) {
+            while (options.length < 4) {
+              options.push(`Phương án ${options.length + 1}`);
+            }
+          }
+
+          let correctAnswer = String(q.correctAnswer ?? "").trim();
+          let correctAnswers: string[] | undefined;
+          let correctOrder: string[] | undefined;
+          let rangeMin: number | undefined;
+          let rangeMax: number | undefined;
+          let rangeCorrect: number | undefined;
+          let rangeTolerance: number | undefined;
+
+          if (qType === "SINGLE" && options) {
+            const letterMatch = correctAnswer.match(/^([A-D])(?:\.|\))?$/i);
+            if (letterMatch) {
+              const letterIdx = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+              if (options[letterIdx]) {
+                correctAnswer = options[letterIdx];
+              }
+            } else {
+              const exactIdx = options.findIndex(
+                (opt) => opt.toLowerCase() === correctAnswer.toLowerCase()
+              );
+              if (exactIdx !== -1) {
+                correctAnswer = options[exactIdx];
+              } else if (correctAnswer) {
+                options[0] = correctAnswer;
+              } else {
+                correctAnswer = options[0];
+              }
+            }
+          } else if (qType === "MULTIPLE" && options) {
+            const rawMulti = Array.isArray(q.correctAnswers)
+              ? q.correctAnswers.map((a: any) => String(a ?? "").trim()).filter(Boolean)
+              : [];
+            const matched = rawMulti.filter((a: string) =>
+              options!.some((o) => o.toLowerCase() === a.toLowerCase())
+            );
+            const resolvedMulti = matched.length > 0 ? matched : [options[0]];
+            correctAnswers = resolvedMulti;
+            correctAnswer = resolvedMulti.join(", ");
+          } else if (qType === "REORDER") {
+            const order =
+              Array.isArray(q.correctOrder) && q.correctOrder.length > 0
+                ? q.correctOrder.map((o: any) => String(o ?? "").trim()).filter(Boolean)
+                : rawOptions;
+            correctOrder = order;
+            options =
+              rawOptions.length === order.length &&
+              order.every((it: string) => rawOptions.some((o) => o.toLowerCase() === it.toLowerCase()))
+                ? rawOptions
+                : [...order].sort(() => Math.random() - 0.5);
+            correctAnswer = order.join(" ➔ ");
+          } else if (qType === "RANGE") {
+            const rawCorrect = Number(q.rangeCorrect ?? q.correctAnswer ?? 50);
+            rangeCorrect = Number.isFinite(rawCorrect) ? rawCorrect : 50;
+            const rawMin = Number(q.rangeMin ?? Math.floor(rangeCorrect * 0.5));
+            const rawMax = Number(q.rangeMax ?? Math.ceil(rangeCorrect * 1.5));
+            rangeMin = Math.min(rawMin, rangeCorrect);
+            rangeMax = Math.max(rawMax, rangeCorrect);
+            if (rangeMin === rangeMax) rangeMax = rangeMin + 10;
+            rangeTolerance = Math.max(0, Number(q.rangeTolerance ?? 2));
+            correctAnswer = String(rangeCorrect);
+          }
+
+          const points =
+            round === "VE_DICH"
+              ? Number(q.points) === 30
+                ? 30
+                : Number(q.points) === 20
+                ? 20
+                : defaultPoints
+              : defaultPoints;
+          const timeLimit =
+            round === "VE_DICH"
+              ? points === 30
+                ? 30
+                : 20
+              : defaultTime;
+
+          return {
+            id: `${idPrefix}-${Date.now()}-${idx}`,
+            round,
+            type: qType,
+            prompt: String(q.prompt || `Câu hỏi ${round} #${idx + 1}`).trim(),
+            category: String(q.category || topic).trim(),
+            options,
+            correctAnswer,
+            correctAnswers,
+            acceptedAnswers:
+              qType === "TYPE_ANSWER"
+                ? Array.isArray(q.acceptedAnswers)
+                  ? q.acceptedAnswers
+                  : [correctAnswer]
+                : undefined,
+            correctOrder,
+            rangeMin,
+            rangeMax,
+            rangeCorrect,
+            rangeTolerance,
+            mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
+            musicQuery: q.musicQuery,
+            youtubeUrl: q.youtubeUrl,
+            youtubeStart: q.youtubeStart || 0,
+            youtubeEnd: q.youtubeEnd || 30,
+            youtubeAutoplay: true,
+            timeLimit,
+            points,
+            explanation: String(q.explanation || "").trim(),
+          };
+        };
+
+        const kdQuestions: Question[] = Array.isArray(parsed.khoiDong)
+          ? parsed.khoiDong.map((q: any, i: number) =>
+              normalizeOlympiaQuestion(q, "KHOI_DONG", "ai-kd", i, 10, 10)
+            )
+          : [];
+
+        const ttQuestions: Question[] = Array.isArray(parsed.tangToc)
+          ? parsed.tangToc.map((q: any, i: number) =>
+              normalizeOlympiaQuestion(q, "TANG_TOC", "ai-tt", i, 30, 40)
+            )
+          : [];
+
+        const vdQuestions: Question[] = Array.isArray(parsed.veDich)
+          ? parsed.veDich.map((q: any, i: number) =>
+              normalizeOlympiaQuestion(q, "VE_DICH", "ai-vd", i, i % 2 === 0 ? 20 : 30, i % 2 === 0 ? 20 : 30)
+            )
+          : [];
+
+        // Backfill any missing round from Smart Fallback so all 4 Olympia rounds are always complete
+        if (kdQuestions.length === 0 || ttQuestions.length === 0 || vdQuestions.length === 0) {
+          const fallback = generateSmartFallback(topic, "OLYMPIA", kdCount + cnvRowCount + ttCount + vdCount, difficulty);
+          if (kdQuestions.length === 0) {
+            kdQuestions.push(...fallback.questions.filter((q) => q.round === "KHOI_DONG"));
+          }
+          if (ttQuestions.length === 0) {
+            ttQuestions.push(...fallback.questions.filter((q) => q.round === "TANG_TOC"));
+          }
+          if (vdQuestions.length === 0) {
+            vdQuestions.push(...fallback.questions.filter((q) => q.round === "VE_DICH"));
+          }
         }
 
-        // Add Tang Toc
-        if (Array.isArray(parsed.tangToc)) {
-          parsed.tangToc.forEach((q: any, i: number) => {
-            questions.push({
-              id: `ai-tt-${Date.now()}-${i}`,
-              round: "TANG_TOC",
-              prompt: q.prompt,
-              category: q.category || topic,
-              options: Array.isArray(q.options) ? q.options : ["A", "B", "C", "D"],
-              correctAnswer: q.correctAnswer || (q.options ? q.options[0] : ""),
-              mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
-              musicQuery: q.musicQuery,
-              youtubeUrl: q.youtubeUrl,
-              youtubeStart: q.youtubeStart || 0,
-              youtubeEnd: q.youtubeEnd || 30,
-              youtubeAutoplay: true,
-              timeLimit: 30,
-              points: 40,
-              explanation: q.explanation || "",
-            });
-          });
-        }
-
-        // Add Ve Dich
-        if (Array.isArray(parsed.veDich)) {
-          parsed.veDich.forEach((q: any, i: number) => {
-            questions.push({
-              id: `ai-vd-${Date.now()}-${i}`,
-              round: "VE_DICH",
-              prompt: q.prompt,
-              category: q.category || topic,
-              options: Array.isArray(q.options) ? q.options : ["A", "B", "C", "D"],
-              correctAnswer: q.correctAnswer || (q.options ? q.options[0] : ""),
-              mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
-              musicQuery: q.musicQuery,
-              youtubeUrl: q.youtubeUrl,
-              youtubeStart: q.youtubeStart || 0,
-              youtubeEnd: q.youtubeEnd || 30,
-              youtubeAutoplay: true,
-              timeLimit: q.timeLimit || 20,
-              points: q.points || (i % 2 === 0 ? 20 : 30),
-              explanation: q.explanation || "",
-            });
-          });
-        }
+        const questions: Question[] = deduplicateQuestions([
+          ...kdQuestions,
+          ...ttQuestions,
+          ...vdQuestions,
+        ]);
 
         // Automatically fetch and attach real YouTube links for music questions in Olympia rounds
         await enrichMusicQuestionsWithYouTube(questions);
@@ -712,33 +978,48 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
         // Automatically attach high-quality Unsplash images for all non-video questions in Olympia
         enrichQuestionsWithImages(questions);
 
+        const finalTitle = String(parsed.title || `Olympia: ${topic}`).trim();
+        const finalTopic = String(parsed.topic || topic).trim();
+        const finalDifficulty = String(parsed.difficulty || difficulty).trim();
+        const mainKeyword = String(parsed.cnv?.mainKeyword || finalTopic)
+          .trim()
+          .toUpperCase();
+
+        const rawCnvRows = Array.isArray(parsed.cnv?.rows) ? parsed.cnv.rows : [];
+        const cnvRows =
+          rawCnvRows.length > 0
+            ? rawCnvRows.map((r: any, idx: number) => ({
+                rowNumber: idx + 1,
+                question: String(r.question || `Gợi ý hàng ngang số ${idx + 1}`).trim(),
+                answer: String(r.answer || `GỢI Ý ${idx + 1}`)
+                  .trim()
+                  .toUpperCase(),
+                isRevealed: false,
+              }))
+            : generateSmartFallback(topic, "OLYMPIA", 18, difficulty).cnvData!.rows;
+
+        const piecesCount = Math.min(10, Math.max(5, cnvRows.length + 1));
+        const cnvImageQuery = String(parsed.cnv?.imageQuery || mainKeyword).trim();
+        const cnvImageUrl =
+          parsed.cnv?.imageUrl && isValidImageUrl(parsed.cnv.imageUrl)
+            ? parsed.cnv.imageUrl
+            : await searchImageForKeyword(cnvImageQuery, finalTopic);
+
         const cnvData: CNVData = {
-          mainKeyword: parsed.cnv?.mainKeyword || topic.toUpperCase(),
-          imageUrl:
-            parsed.cnv?.imageUrl ||
-            "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80",
-          piecesCount: parsed.cnv?.piecesCount || 5,
+          mainKeyword,
+          imageUrl: cnvImageUrl,
+          piecesCount,
           imagePieces: [
-            "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80",
-            "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=600&auto=format&fit=crop&q=80",
-            "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=600&auto=format&fit=crop&q=80",
-            "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&auto=format&fit=crop&q=80",
+            cnvImageUrl,
+            getUnsplashImageForQuestion(finalTopic, mainKeyword, 1),
+            getUnsplashImageForQuestion(finalTopic, mainKeyword, 2),
+            getUnsplashImageForQuestion(finalTopic, mainKeyword, 3),
           ],
-          revealedPieces: [false, false, false, false, false],
-          rows:
-            parsed.cnv?.rows?.map((r: any, idx: number) => ({
-              rowNumber: idx + 1,
-              question: r.question || `Gợi ý số ${idx + 1}`,
-              answer: r.answer || `GỢI Ý ${idx + 1}`,
-              isRevealed: false,
-            })) || [],
+          revealedPieces: Array(piecesCount).fill(false),
+          rows: cnvRows,
         };
 
         const providerName = usedProvider === "GEMINI_AI" ? "Google Gemini AI" : "DeepSeek AI";
-
-        const finalTitle = parsed.title || topic;
-        const finalTopic = parsed.topic || topic;
-        const finalDifficulty = parsed.difficulty || difficulty;
 
         return {
           success: true,
@@ -749,7 +1030,7 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
           questions,
           cnvData,
           source: usedProvider,
-          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia cho chủ đề "${finalTopic}".`,
+          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia (${kdQuestions.length} Khởi động, ${cnvRows.length} hàng ngang CNV "${mainKeyword}", ${ttQuestions.length} Tăng tốc, ${vdQuestions.length} Về đích).`,
         };
       }
     }
@@ -757,7 +1038,22 @@ LƯU Ý VỀ KIẾN THỨC HỖN HỢP:
     console.warn("AI API call failed or no API key, using smart fallback:", err?.message);
   }
 
-  // Smart Fallback Generator
+  // Smart Fallback Generator (only used when AI API fails or no API key is configured)
+  const isLyricsQuiz = /(lời bài hát|điền lời|điền tiếp.*bài hát|đoán.*lời|đoán.*bài hát|v-pop.*lời|vpop.*lời|nhạc.*điền|hát tiếp)/i.test(rawPrompt);
+  if (isLyricsQuiz && format === "STANDARD") {
+    const verifiedQuestions = getVerifiedMusicQuizQuestions(questionCount);
+    return {
+      success: true,
+      format: "STANDARD",
+      title: "Đố Vui Âm Nhạc V-Pop: Điền Tiếp Lời Bài Hát",
+      topic: "Âm nhạc V-Pop",
+      difficulty,
+      questions: verifiedQuestions,
+      source: "SMART_FALLBACK",
+      message: "AI tạm thời không phản hồi, đã dùng bộ câu hỏi điền lời bài hát dự phòng chuẩn xác.",
+    };
+  }
+
   return generateSmartFallback(topic, format, questionCount, difficulty);
 }
 

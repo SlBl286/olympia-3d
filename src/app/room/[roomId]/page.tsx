@@ -175,6 +175,39 @@ export default function ActiveRoomPage() {
     [room?.id, currentPlayerId, currentPlayerName]
   );
 
+  // Olympia realtime action handler (Buzzer, Answer, Advance, Pause, Score)
+  const handleOlympiaAction = useCallback(
+    async (subAction: string, extra?: Record<string, any>) => {
+      if (!room?.id) return null;
+      try {
+        const res = await fetch("/api/rooms", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "OLYMPIA_ACTION",
+            subAction,
+            roomId: room.id,
+            playerId: currentPlayerId,
+            ...extra,
+          }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (typeof data.serverTime === "number") {
+            serverOffsetRef.current = data.serverTime - Date.now();
+          }
+          if (data.gameState) setGameState(data.gameState);
+          if (data.players) setPlayersList(data.players);
+        }
+        return data;
+      } catch (err) {
+        console.warn("handleOlympiaAction failed:", err);
+        return null;
+      }
+    },
+    [room?.id, currentPlayerId]
+  );
+
   // Poll room data for lockstep multiplayer synchronization
   // Uses fast 350ms adaptive polling during active matches (STARTING/PLAYING) and 1000ms during lobby/finished
   useEffect(() => {
@@ -330,19 +363,46 @@ export default function ActiveRoomPage() {
     return () => clearInterval(timer);
   }, [roomStatus, gameState?.phase, gameState?.phaseStartTime, gameState?.phaseDuration, isHost, handleNextPhase]);
 
-  // Sync to Olympia store if format is Olympia
+  // Sync to Olympia store if format is Olympia (authoritative server state + scores)
+  const olympiaInitializedRef = useRef<string | null>(null);
   useEffect(() => {
     if (room && room.format === "OLYMPIA") {
-      useGameStore.setState({
-        gameId: room.id,
-        gameTitle: room.title,
-        questions: room.questions,
-        cnv: room.cnvData || useGameStore.getState().cnv,
-        players: playersList.length > 0 ? playersList : useGameStore.getState().players,
-        currentRound: "KHOI_DONG",
-      });
+      const store = useGameStore.getState();
+      const isNewRoom = olympiaInitializedRef.current !== room.id;
+      const oly = gameState?.olympia;
+
+      if (isNewRoom) {
+        olympiaInitializedRef.current = room.id;
+        useGameStore.setState({
+          gameId: room.id,
+          gameTitle: room.title,
+          questions: room.questions,
+          cnv: room.cnvData || store.cnv,
+          players: playersList.length > 0 ? playersList : store.players,
+          currentRound: oly?.round || "KHOI_DONG",
+          currentQuestionIndex: oly?.questionIndex ?? 0,
+        });
+      } else {
+        const patch: any = {};
+        if (playersList.length > 0) {
+          const scoreById = new Map(store.players.map((p) => [p.id, p.score]));
+          patch.players = playersList.map((p: any) => ({
+            ...p,
+            score: oly ? (p.score || 0) : Math.max(p.score || 0, scoreById.get(p.id) || 0),
+          }));
+        }
+        if (oly?.round && oly.round !== store.currentRound) {
+          patch.currentRound = oly.round;
+        }
+        if (typeof oly?.questionIndex === "number" && oly.questionIndex !== store.currentQuestionIndex) {
+          patch.currentQuestionIndex = oly.questionIndex;
+        }
+        if (Object.keys(patch).length > 0) {
+          useGameStore.setState(patch);
+        }
+      }
     }
-  }, [room, playersList]);
+  }, [room, playersList, gameState?.olympia]);
 
   // Auto-cleanup on window / tab close or navigation away (must be called unconditionally before early returns)
   useEffect(() => {
@@ -512,8 +572,8 @@ export default function ActiveRoomPage() {
 
   // 2. ACTIVE GAME STATE
   return (
-    <div className="flex-1 bg-[#FDFBF7] py-4 px-2 sm:px-4 min-h-screen">
-      <div className="max-w-7xl mx-auto flex flex-col gap-3">
+    <div className="flex-1 bg-[#FDFBF7] py-2 px-2 sm:px-4 min-h-screen">
+      <div className="max-w-7xl mx-auto flex flex-col gap-2">
         {room.format === "STANDARD" ? (
           /* ACTIVE QUIZ (Format Trắc Nghiệm PvP với Header tích hợp) */
           <StandardQuiz2DView
@@ -554,7 +614,16 @@ export default function ActiveRoomPage() {
                 </span>
               </div>
             </div>
-            <Olympia2DArenaView roomTitle={room.title} onExit={handleLeaveRoom} />
+            <Olympia2DArenaView
+              roomTitle={room.title}
+              onExit={handleLeaveRoom}
+              isHost={isHost}
+              currentPlayerId={currentPlayerId}
+              gameState={gameState}
+              serverOffset={serverOffsetRef.current}
+              onTogglePause={handleTogglePause}
+              onOlympiaAction={handleOlympiaAction}
+            />
           </>
         )}
       </div>

@@ -156,7 +156,7 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
           </button>
         </div>
       ) : hasImage ? (
-        <div className="relative w-full max-h-72 aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black flex items-center justify-center">
+        <div className="relative w-full max-h-48 sm:max-h-52 aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black flex items-center justify-center">
           <img
             src={question.imageUrl}
             alt="Minh họa câu hỏi"

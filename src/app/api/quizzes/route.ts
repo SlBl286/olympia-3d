@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { DEFAULT_ROOMS } from "@/data/defaultRooms";
+import { SAMPLE_ROOM_IDS } from "@/data/defaultRooms";
 
 export async function GET(request: Request) {
   try {
@@ -58,49 +58,10 @@ export async function GET(request: Request) {
 
     const res = await query(sql, params);
 
-    // If database is empty, return default seeded quizzes as public
-    let quizzes = res.rows.map((row) => ({
-      id: row.id,
-      userId: row.user_id,
-      title: row.title,
-      topic: row.topic,
-      format: row.format,
-      difficulty: row.difficulty,
-      timePerQuestion: row.time_per_question,
-      isPublic: row.is_public,
-      questions: typeof row.questions === "string" ? JSON.parse(row.questions) : row.questions,
-      cnvData: row.cnv_data
-        ? typeof row.cnv_data === "string"
-          ? JSON.parse(row.cnv_data)
-          : row.cnv_data
-        : undefined,
-      createdAt: row.created_at,
-    }));
-
-    if (quizzes.length === 0 && (!filter || filter !== "my")) {
-      // Seed default rooms into database so they persist
-      for (const dr of DEFAULT_ROOMS) {
-        await query(
-          `INSERT INTO quizzes (id, title, topic, format, difficulty, time_per_question, is_public, questions, cnv_data)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-           ON CONFLICT (id) DO NOTHING`,
-          [
-            dr.id,
-            dr.title,
-            dr.topic,
-            dr.format,
-            dr.difficulty || "Trung bình",
-            dr.timePerQuestion || 20,
-            true,
-            JSON.stringify(dr.questions),
-            dr.cnvData ? JSON.stringify(dr.cnvData) : null,
-          ]
-        );
-      }
-
-      // Re-fetch
-      const seeded = await query(sql, params);
-      quizzes = seeded.rows.map((row) => ({
+    // Exclude legacy sample quizzes if they were previously seeded
+    const quizzes = res.rows
+      .filter((row) => !SAMPLE_ROOM_IDS.includes(row.id))
+      .map((row) => ({
         id: row.id,
         userId: row.user_id,
         title: row.title,
@@ -117,7 +78,6 @@ export async function GET(request: Request) {
           : undefined,
         createdAt: row.created_at,
       }));
-    }
 
     return NextResponse.json({ success: true, data: quizzes });
   } catch (error: any) {

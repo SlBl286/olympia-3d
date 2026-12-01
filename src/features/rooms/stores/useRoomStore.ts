@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { QuizRoom, QuizFormat } from "../types";
-import { DEFAULT_ROOMS } from "@/data/defaultRooms";
+import { DEFAULT_ROOMS, SAMPLE_ROOM_IDS } from "@/data/defaultRooms";
 import { Question, CNVData } from "@/features/questions/types";
 import { DEFAULT_PLAYERS } from "@/features/players/types";
 
@@ -36,7 +36,7 @@ export const useRoomStore = create<RoomStoreState>()(
   persist(
     (set, get) => ({
       rooms: DEFAULT_ROOMS,
-      activeRoomId: "room-olympia-final",
+      activeRoomId: null,
       deepseekApiKey: "",
       deepseekBaseUrl: "https://api.deepseek.com",
       deepseekModel: "deepseek-chat",
@@ -104,6 +104,14 @@ export const useRoomStore = create<RoomStoreState>()(
         deepseekBaseUrl: state.deepseekBaseUrl,
         deepseekModel: state.deepseekModel,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state && Array.isArray(state.rooms)) {
+          state.rooms = state.rooms.filter((r) => !SAMPLE_ROOM_IDS.includes(r.id));
+          if (state.activeRoomId && SAMPLE_ROOM_IDS.includes(state.activeRoomId)) {
+            state.activeRoomId = null;
+          }
+        }
+      },
     }
   )
 );

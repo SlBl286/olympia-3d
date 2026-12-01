@@ -504,66 +504,71 @@ export default function RoomsPage() {
                     </div>
                   </div>
 
-                  {/* Action Buttons: Host Lobby vs Play Solo */}
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
-                    {/* Delete if owned by user */}
-                    {quiz.userId === user?.id && (
-                      <button
-                        onClick={() => handleDeleteQuiz(quiz.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                        title="Xóa bộ câu hỏi khỏi tài khoản"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-
-                    <div className="flex items-center gap-2 ml-auto">
-                      {/* Edit button */}
-                      <button
-                        onClick={() => handleEditQuiz(quiz)}
-                        className="px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1"
-                        title={quiz.userId === user?.id ? "Chỉnh sửa bộ câu hỏi này" : "Nhân bản để sửa bộ câu hỏi"}
-                      >
-                        <Pencil className="w-3 h-3 text-amber-700" />
-                        <span>Sửa</span>
-                      </button>
-
-                      {/* Clone / Duplicate button */}
-                      <button
-                        onClick={() => handleCloneQuiz(quiz)}
-                        className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-100 text-slate-800 font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1"
-                        title={user ? "Nhân bản để tạo bộ câu hỏi mới" : "Cần đăng nhập để nhân bản bộ đề"}
-                      >
-                        <Copy className="w-3 h-3 text-slate-700" />
-                        <span>Clone</span>
-                      </button>
-
-                      {/* Host Lobby Button (Quiz.com style: Mở phòng chờ để mời mọi người rồi ấn bắt đầu!) */}
+                  {/* Action Buttons: Primary 2-column CTAs + Clean Secondary Utility Row */}
+                  <div className="pt-3 border-t-2 border-slate-100 flex flex-col gap-2">
+                    {/* Primary Actions: Equal-width 2-column grid */}
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         onClick={() => handleHostLobby(quiz)}
                         disabled={isHostingThis}
-                        className="px-3.5 py-1.5 rounded-full bg-[#183A37] text-white font-black text-xs border-2 border-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1 disabled:opacity-60"
+                        className="w-full py-2 px-3 rounded-xl bg-[#183A37] hover:bg-[#1f4b47] text-white font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60"
                         title="Tạo phòng chờ để chia sẻ PIN và mời người chơi"
                       >
                         {isHostingThis ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-[#FFB74D]" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFB74D] shrink-0" />
                         ) : (
-                          <Users className="w-3 h-3 text-[#FFB74D]" />
+                          <Users className="w-3.5 h-3.5 text-[#FFB74D] shrink-0" />
                         )}
                         <span>Mở phòng</span>
                       </button>
 
-                      {/* Solo / Direct Play */}
                       <Link
                         href={`/room/${quiz.id}`}
                         onClick={() => sound.playClick()}
                         className={cn(
-                          "px-3.5 py-1.5 rounded-full font-black text-xs border-2 border-black text-black shadow-[1px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-1",
-                          isStandard ? "bg-[#C7F284]" : "bg-[#FFB74D]"
+                          "w-full py-2 px-3 rounded-xl font-black text-xs border-2 border-black text-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
+                          isStandard
+                            ? "bg-[#C7F284] hover:bg-[#b8eb6a]"
+                            : "bg-[#FFB74D] hover:bg-[#ffa726]"
                         )}
                       >
-                        <Play className="w-3 h-3" /> Chơi
+                        <Play className="w-3.5 h-3.5 fill-black shrink-0" />
+                        <span>Chơi ngay</span>
                       </Link>
+                    </div>
+
+                    {/* Secondary Utility Bar: Edit, Clone, Delete */}
+                    <div className="flex items-center justify-between pt-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleEditQuiz(quiz)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-950 font-bold text-[11px] border border-slate-300 hover:border-black transition-all flex items-center gap-1 whitespace-nowrap"
+                          title={quiz.userId === user?.id ? "Chỉnh sửa bộ câu hỏi này" : "Nhân bản để sửa bộ câu hỏi"}
+                        >
+                          <Pencil className="w-3 h-3 shrink-0" />
+                          <span>Sửa</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleCloneQuiz(quiz)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-black font-bold text-[11px] border border-slate-300 hover:border-black transition-all flex items-center gap-1 whitespace-nowrap"
+                          title={user ? "Nhân bản để tạo bộ câu hỏi mới" : "Cần đăng nhập để nhân bản bộ đề"}
+                        >
+                          <Copy className="w-3 h-3 shrink-0" />
+                          <span>Nhân bản</span>
+                        </button>
+                      </div>
+
+                      {quiz.userId === user?.id && (
+                        <button
+                          onClick={() => handleDeleteQuiz(quiz.id)}
+                          className="px-2 py-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 font-bold text-[11px] transition-colors flex items-center gap-1 shrink-0"
+                          title="Xóa bộ câu hỏi khỏi tài khoản"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Xóa</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
