@@ -26,8 +26,31 @@ function checkSpoilerTitle(title: string, answerHint?: string): boolean {
 }
 
 /**
- * Search YouTube for a clean video ID matching a song title, artist, or query.
- * Filters out lyric/karaoke/cover/reaction videos when possible to avoid spoiling answers.
+ * Verify that a YouTube video exists, is public, and allows embedding via oEmbed.
+ * YouTube oEmbed returns 401/403 when embedding is disabled and 404 when unavailable.
+ */
+export async function verifyYouTubeEmbeddable(videoId: string): Promise<boolean> {
+  if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return false;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`
+    )}&format=json`;
+    const res = await fetch(oembedUrl, {
+      signal: controller.signal,
+      headers: { "User-Agent": "OlympiaQuizApp/1.0" },
+    });
+    clearTimeout(timeout);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Search YouTube for a clean, embeddable video ID matching a song title, artist, or query.
+ * Filters out lyric/karaoke/cover/reaction videos and unavailable/non-embeddable videos.
  */
 export async function searchYouTubeVideo(
   query: string,
@@ -36,9 +59,11 @@ export async function searchYouTubeVideo(
   if (!query || !query.trim()) return null;
   const trimmed = query.trim();
 
-  // If already an 11-char ID or YouTube URL
+  // If already an 11-char ID or YouTube URL, verify it is embeddable
   const directId = extractYouTubeId(trimmed);
   if (directId) {
+    const ok = await verifyYouTubeEmbeddable(directId);
+    if (!ok) return null;
     return {
       videoId: directId,
       url: `https://www.youtube.com/watch?v=${directId}`,
@@ -82,27 +107,34 @@ export async function searchYouTubeVideo(
 
     if (candidates.length > 0) {
       candidates.sort((a, b) => b.score - a.score);
-      const best = candidates[0];
-      return {
-        videoId: best.videoId,
-        title: best.title,
-        hasSpoilerTitle: checkSpoilerTitle(best.title, answerHint),
-        url: `https://www.youtube.com/watch?v=${best.videoId}`,
-        embedUrl: `https://www.youtube.com/embed/${best.videoId}`,
-      };
+      // Verify top 6 candidates via oEmbed so we never pick an unavailable/unembeddable video
+      const topCandidates = candidates.slice(0, 6);
+      const checks = await Promise.all(
+        topCandidates.map(async (c) => ({ c, ok: await verifyYouTubeEmbeddable(c.videoId) }))
+      );
+      const best = checks.find((x) => x.ok)?.c;
+      if (best) {
+        return {
+          videoId: best.videoId,
+          title: best.title,
+          hasSpoilerTitle: checkSpoilerTitle(best.title, answerHint),
+          url: `https://www.youtube.com/watch?v=${best.videoId}`,
+          embedUrl: `https://www.youtube.com/embed/${best.videoId}`,
+        };
+      }
     }
 
     // Fallback: plain videoId regex if YouTube payload structure differs
     const fallbackMatches = [...html.matchAll(/"videoId":"([a-zA-Z0-9_-]{11})"/g)];
-    const ids = [...new Set(fallbackMatches.map((m) => m[1]))];
-
-    if (ids.length > 0) {
-      const videoId = ids[0];
-      return {
-        videoId,
-        url: `https://www.youtube.com/watch?v=${videoId}`,
-        embedUrl: `https://www.youtube.com/embed/${videoId}`,
-      };
+    const ids = [...new Set(fallbackMatches.map((m) => m[1]))].slice(0, 5);
+    for (const videoId of ids) {
+      if (await verifyYouTubeEmbeddable(videoId)) {
+        return {
+          videoId,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+          embedUrl: `https://www.youtube.com/embed/${videoId}`,
+        };
+      }
     }
 
     return null;

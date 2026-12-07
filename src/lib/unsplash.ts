@@ -64,6 +64,27 @@ const CATEGORY_IMAGES: Record<string, string[]> = {
     "https://images.unsplash.com/photo-1513151233558-d860c5398176?w=800&auto=format&fit=crop&q=80", // Celebration
     "https://images.unsplash.com/photo-1586281380349-632531db7ed4?w=800&auto=format&fit=crop&q=80", // Lightbulb thinking
   ],
+  "Văn học": [
+    "https://images.unsplash.com/photo-1457369804613-52c61a468e7d?w=800&auto=format&fit=crop&q=80", // Open book
+    "https://images.unsplash.com/photo-1455390582262-044cdead277a?w=800&auto=format&fit=crop&q=80", // Fountain pen & writing
+    "https://images.unsplash.com/photo-1512820790803-83ca734da794?w=800&auto=format&fit=crop&q=80", // Classic books
+  ],
+  "Toán học": [
+    "https://images.unsplash.com/photo-1509228468518-180dd4864904?w=800&auto=format&fit=crop&q=80", // Math chalkboard / geometry
+    "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?w=800&auto=format&fit=crop&q=80", // Math formulas
+  ],
+  "Sinh học": [
+    "https://images.unsplash.com/photo-1530026405186-ed1f139313f8?w=800&auto=format&fit=crop&q=80", // DNA / Biology
+    "https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?w=800&auto=format&fit=crop&q=80", // Nature / Botany
+  ],
+  "Ẩm thực": [
+    "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&auto=format&fit=crop&q=80", // Culinary dish
+    "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800&auto=format&fit=crop&q=80", // Food
+  ],
+  "Game": [
+    "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=800&auto=format&fit=crop&q=80", // Esports / Gaming
+    "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=800&auto=format&fit=crop&q=80", // Gaming setup
+  ],
 };
 
 const DEFAULT_POOL = [
@@ -83,8 +104,33 @@ export function getUnsplashImageForQuestion(category?: string, prompt?: string, 
   const normPrompt = (prompt || "").toLowerCase();
 
   // Keyword check
-  if (normCategory.includes("lịch sử") || normPrompt.includes("triều đại") || normPrompt.includes("chiến thắng") || normPrompt.includes("vua ")) {
+  if (normCategory.includes("lịch sử") || normPrompt.includes("triều đại") || normPrompt.includes("chiến thắng") || normPrompt.includes("kháng chiến") || normPrompt.includes("vua ")) {
     const list = CATEGORY_IMAGES["Lịch sử"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("văn học") || normPrompt.includes("tác phẩm") || normPrompt.includes("nhà thơ") || normPrompt.includes("nhà văn") || normPrompt.includes("bài thơ") || normPrompt.includes("truyện")) {
+    const list = CATEGORY_IMAGES["Văn học"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("toán") || normPrompt.includes("hình học") || normPrompt.includes("phương trình") || normPrompt.includes("số nguyên tố") || normPrompt.includes("tam giác")) {
+    const list = CATEGORY_IMAGES["Toán học"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("sinh học") || normCategory.includes("y học") || normPrompt.includes("tế bào") || normPrompt.includes("động vật") || normPrompt.includes("thực vật") || normPrompt.includes("cơ thể")) {
+    const list = CATEGORY_IMAGES["Sinh học"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("ẩm thực") || normPrompt.includes("món ăn") || normPrompt.includes("đặc sản") || normPrompt.includes("nấu")) {
+    const list = CATEGORY_IMAGES["Ẩm thực"];
+    return list[index % list.length];
+  }
+
+  if (normCategory.includes("game") || normCategory.includes("esport") || normPrompt.includes("trò chơi") || normPrompt.includes("tướng")) {
+    const list = CATEGORY_IMAGES["Game"];
     return list[index % list.length];
   }
 
@@ -93,17 +139,17 @@ export function getUnsplashImageForQuestion(category?: string, prompt?: string, 
     return list[index % list.length];
   }
 
-  if (normCategory.includes("vũ trụ") || normCategory.includes("khoa học") || normPrompt.includes("hành tinh") || normPrompt.includes("mặt trời") || normPrompt.includes("thuyết")) {
+  if (normCategory.includes("vũ trụ") || normCategory.includes("khoa học") || normCategory.includes("vật lý") || normCategory.includes("hóa học") || normPrompt.includes("hành tinh") || normPrompt.includes("mặt trời") || normPrompt.includes("thuyết") || normPrompt.includes("nguyên tố")) {
     const list = CATEGORY_IMAGES["Khoa học"];
     return list[index % list.length];
   }
 
-  if (normCategory.includes("công nghệ") || normPrompt.includes("ai") || normPrompt.includes("máy tính") || normPrompt.includes("internet")) {
+  if (normCategory.includes("công nghệ") || normCategory.includes("tin học") || normPrompt.includes("ai") || normPrompt.includes("máy tính") || normPrompt.includes("internet") || normPrompt.includes("lập trình")) {
     const list = CATEGORY_IMAGES["Công nghệ"];
     return list[index % list.length];
   }
 
-  if (normCategory.includes("địa lý") || normPrompt.includes("núi") || normPrompt.includes("sông") || normPrompt.includes("thủ đô") || normPrompt.includes("kỳ quan")) {
+  if (normCategory.includes("địa lý") || normPrompt.includes("núi") || normPrompt.includes("sông") || normPrompt.includes("thủ đô") || normPrompt.includes("kỳ quan") || normPrompt.includes("châu lục") || normPrompt.includes("tỉnh ")) {
     const list = CATEGORY_IMAGES["Địa lý"];
     return list[index % list.length];
   }
@@ -142,9 +188,13 @@ export async function searchImageForKeyword(
 
   for (const url of endpoints) {
     try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
       const res = await fetch(url, {
+        signal: controller.signal,
         headers: { "User-Agent": "OlympiaQuizApp/1.0" },
       });
+      clearTimeout(timeout);
       if (!res.ok) continue;
       const data = await res.json();
       const pages = data?.query?.pages ? Object.values(data.query.pages) : [];

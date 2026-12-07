@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { DEFAULT_ROOMS } from "@/data/defaultRooms";
+import { normalizeCnvAnswer, isVietnameseAnswerMatch } from "@/lib/utils";
 
 export async function GET(request: Request) {
   try {
@@ -428,7 +429,7 @@ export async function PUT(request: Request) {
           const isCorrect =
             !isTimeout &&
             currentQ &&
-            String(option || "").trim().toLowerCase() === String(currentQ.correctAnswer || "").trim().toLowerCase();
+            String(option || "").normalize("NFC").trim().toLowerCase() === String(currentQ.correctAnswer || "").normalize("NFC").trim().toLowerCase();
 
           if (isCorrect) {
             const pts = currentQ?.points || 10;
@@ -641,7 +642,7 @@ export async function PUT(request: Request) {
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = 3;
-              vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 5 giây cướp điểm và bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
+              vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 15 giây cướp điểm và bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
             } else if (vd.subPhase === "REVEAL") {
               const nextTurn = turnIdx + 1;
               if (nextTurn >= totalTurns || vdQuestions.length === 0) {
@@ -756,7 +757,7 @@ export async function PUT(request: Request) {
               ? body.isCorrect
               : Boolean(
                   currentQ &&
-                    String(opt).trim().toLowerCase() === String(currentQ.correctAnswer || "").trim().toLowerCase()
+                    isVietnameseAnswerMatch(String(opt), String(currentQ.correctAnswer || ""), currentQ.acceptedAnswers)
                 );
           vd.selectedOption = typeof opt === "string" ? opt : JSON.stringify(opt);
           const activePlayer = players.find((p: any) => p.id === vd.activePlayerId);
@@ -806,9 +807,9 @@ export async function PUT(request: Request) {
           vd.subPhase = "STEAL_ANSWER";
           oly.subPhase = "STEAL_ANSWER";
           oly.phaseStartTime = Date.now();
-          oly.phaseDuration = 5;
+          oly.phaseDuration = 15;
           const stealer = players.find((p: any) => p.id === actorId);
-          vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã bấm chuông cướp điểm! (Có 5 giây chọn đáp án)`;
+          vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã bấm chuông cướp điểm! (Có 15 giây chọn đáp án)`;
         }
       } else if (subAction === "VD_STEAL_ANSWER") {
         const vd = oly.veDich;
@@ -826,7 +827,7 @@ export async function PUT(request: Request) {
               ? body.isCorrect
               : Boolean(
                   currentQ &&
-                    String(opt).trim().toLowerCase() === String(currentQ.correctAnswer || "").trim().toLowerCase()
+                    isVietnameseAnswerMatch(String(opt), String(currentQ.correctAnswer || ""), currentQ.acceptedAnswers)
                 );
           vd.stealerOption = typeof opt === "string" ? opt : JSON.stringify(opt);
 
@@ -857,7 +858,14 @@ export async function PUT(request: Request) {
           if (!oly.tangToc.answers) oly.tangToc.answers = {};
 
           if (!oly.tangToc.answers[actorId]) {
-            const isCorrect = Boolean(body.isCorrect);
+            const isCorrect =
+              Boolean(body.isCorrect) ||
+              (currentQ?.type === "TYPE_ANSWER" &&
+                isVietnameseAnswerMatch(
+                  String(body.answer || ""),
+                  String(currentQ.correctAnswer || ""),
+                  currentQ.acceptedAnswers
+                ));
             const basePts = currentQ?.points || 40;
             const dur = oly.phaseDuration || 30;
             const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
@@ -953,12 +961,9 @@ export async function PUT(request: Request) {
           if (submittedCount >= Math.max(1, players.length)) {
             const correctIds: string[] = [];
             if (targetRow) {
-              const targetAns = String(targetRow.answer || "").trim().toUpperCase().replace(/\s+/g, "");
+              const targetAns = normalizeCnvAnswer(String(targetRow.answer || ""));
               players.forEach((p: any, pIdx: number) => {
-                const pAns = String(cnvState.submittedAnswers[p.id] || "")
-                  .trim()
-                  .toUpperCase()
-                  .replace(/\s+/g, "");
+                const pAns = normalizeCnvAnswer(String(cnvState.submittedAnswers[p.id] || ""));
                 if (targetAns.length > 0 && pAns === targetAns) {
                   correctIds.push(p.id);
                   players[pIdx].score = (players[pIdx].score || 0) + 10;
@@ -1015,12 +1020,9 @@ export async function PUT(request: Request) {
               const targetRow = cnvData?.rows?.[rowIdx];
               const correctIds: string[] = [];
               if (targetRow) {
-                const targetAns = String(targetRow.answer || "").trim().toUpperCase().replace(/\s+/g, "");
+                const targetAns = normalizeCnvAnswer(String(targetRow.answer || ""));
                 players.forEach((p: any, pIdx: number) => {
-                  const pAns = String(cnvState.submittedAnswers?.[p.id] || "")
-                    .trim()
-                    .toUpperCase()
-                    .replace(/\s+/g, "");
+                  const pAns = normalizeCnvAnswer(String(cnvState.submittedAnswers?.[p.id] || ""));
                   if (targetAns.length > 0 && pAns === targetAns) {
                     correctIds.push(p.id);
                     players[pIdx].score = (players[pIdx].score || 0) + 10;
@@ -1091,9 +1093,9 @@ export async function PUT(request: Request) {
 
         const correctIds: string[] = [];
         if (targetRow) {
-          const targetAns = String(targetRow.answer || "").trim().toUpperCase().replace(/\s+/g, "");
+          const targetAns = normalizeCnvAnswer(String(targetRow.answer || ""));
           players.forEach((p: any, pIdx: number) => {
-            const pAns = String(answersMap[p.id] || "").trim().toUpperCase().replace(/\s+/g, "");
+            const pAns = normalizeCnvAnswer(String(answersMap[p.id] || ""));
             if (targetAns.length > 0 && pAns === targetAns) {
               correctIds.push(p.id);
               players[pIdx].score = (players[pIdx].score || 0) + 10;
@@ -1114,17 +1116,8 @@ export async function PUT(request: Request) {
         }
       } else if (subAction === "CNV_SOLVE") {
         const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
-        const normCnv = (s: string) =>
-          s
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .replace(/đ/g, "d")
-            .replace(/Đ/g, "D")
-            .toUpperCase()
-            .replace(/[^A-Z0-9]/g, "");
-
-        const guess = normCnv(String(body.guess || ""));
-        const targetKeyword = normCnv(String(cnvData?.mainKeyword || body.fallbackKeyword || ""));
+        const guess = normalizeCnvAnswer(String(body.guess || ""));
+        const targetKeyword = normalizeCnvAnswer(String(cnvData?.mainKeyword || body.fallbackKeyword || ""));
         if (!oly.cnv) {
           oly.cnv = {
             subPhase: "PICKING",

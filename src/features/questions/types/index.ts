@@ -1,7 +1,7 @@
 export type OlympiaRoundType = "KHOI_DONG" | "VUOT_CNV" | "TANG_TOC" | "VE_DICH" | "STANDARD";
 
 export type QuestionType = "SINGLE" | "MULTIPLE" | "TYPE_ANSWER" | "REORDER" | "RANGE";
-export type MediaType = "NONE" | "IMAGE" | "YOUTUBE";
+export type MediaType = "NONE" | "IMAGE" | "YOUTUBE" | "CLUE_VIDEO";
 export type ImageEffectType = "NONE" | "BLUR" | "PIXEL";
 
 export interface Question {
@@ -33,6 +33,8 @@ export interface Question {
   mediaType?: MediaType;
   imageUrl?: string;
   imageEffect?: ImageEffectType; // "NONE" | "BLUR" | "PIXEL"
+  imageQuery?: string;
+  videoClues?: string[]; // 4-5 progressive clue frames for Tăng Tốc "Đây là gì?" CLUE_VIDEO
 
   // Question YouTube
   youtubeUrl?: string;

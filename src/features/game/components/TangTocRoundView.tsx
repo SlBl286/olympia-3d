@@ -277,7 +277,9 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
   const handleSelectSingle = (opt: string) => {
     if (isAnswered || isPaused || subPhase !== "OPEN") return;
     setSelectedOption(opt);
-    const correct = opt.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+    const correct =
+      opt.normalize("NFC").trim().toLowerCase() ===
+      currentQ.correctAnswer.normalize("NFC").trim().toLowerCase();
     submitMyAnswer(opt, correct);
   };
 
@@ -292,9 +294,9 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
   const handleConfirmMultiple = () => {
     if (isAnswered || isPaused || subPhase !== "OPEN" || selectedMultiple.length === 0) return;
     const expected = (currentQ.correctAnswers || [currentQ.correctAnswer]).map((s) =>
-      s.trim().toLowerCase()
+      s.normalize("NFC").trim().toLowerCase()
     );
-    const chosen = selectedMultiple.map((s) => s.trim().toLowerCase());
+    const chosen = selectedMultiple.map((s) => s.normalize("NFC").trim().toLowerCase());
     const correct =
       expected.length === chosen.length && expected.every((item) => chosen.includes(item));
     submitMyAnswer(selectedMultiple, correct);
@@ -318,7 +320,11 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
     const targetOrder = currentQ.correctOrder || currentQ.options || [];
     const correct =
       targetOrder.length === reorderItems.length &&
-      targetOrder.every((item, i) => item.trim().toLowerCase() === reorderItems[i].trim().toLowerCase());
+      targetOrder.every(
+        (item, i) =>
+          item.normalize("NFC").trim().toLowerCase() ===
+          reorderItems[i].normalize("NFC").trim().toLowerCase()
+      );
     submitMyAnswer(reorderItems, correct);
   };
 
@@ -451,7 +457,11 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
           </span>
           <span>Điểm tối đa: {basePts}đ</span>
         </div>
-        <QuizMediaDisplay question={currentQ} />
+        <QuizMediaDisplay
+          question={currentQ}
+          maxDuration={totalQTime}
+          isPaused={isPaused || subPhase !== "OPEN"}
+        />
         <h3 className="text-base sm:text-xl font-black text-slate-900 leading-snug">
           {currentQ.prompt}
         </h3>

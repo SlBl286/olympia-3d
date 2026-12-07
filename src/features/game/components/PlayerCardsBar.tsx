@@ -16,7 +16,7 @@ export const PlayerCardsBar: React.FC = () => {
 
   return (
     <div className="w-full">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+      <div className="flex flex-nowrap gap-1.5 sm:gap-2 w-full overflow-x-auto pb-1">
         {players.map((player, idx) => {
           const rank = sorted.findIndex((p) => p.id === player.id) + 1;
           const isActive = idx === activePlayerIndex;
@@ -25,16 +25,16 @@ export const PlayerCardsBar: React.FC = () => {
             <div
               key={player.id}
               className={cn(
-                "rounded-2xl px-3 py-2 transition-all border-2 flex items-center justify-between gap-2",
+                "flex-1 min-w-[115px] sm:min-w-[135px] rounded-2xl px-2 py-1.5 sm:px-3 sm:py-2 transition-all border-2 flex items-center justify-between gap-1 sm:gap-2",
                 isActive
                   ? "bg-white border-sky-500 shadow-[2px_2px_0px_#0284c7]"
                   : "bg-white/90 border-black shadow-[2px_2px_0px_#000]"
               )}
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                 <span
                   className={cn(
-                    "w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black border border-black shrink-0",
+                    "w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-[9px] sm:text-[10px] font-black border border-black shrink-0",
                     rank === 1
                       ? "bg-[#FFB74D] text-black"
                       : rank === 2
@@ -49,10 +49,10 @@ export const PlayerCardsBar: React.FC = () => {
                 <AvatarDisplay
                   avatar={player.avatar}
                   size="sm"
-                  className="w-7 h-7 text-xs border-[1.5px] shadow-none"
+                  className="w-6 h-6 sm:w-7 sm:h-7 text-[10px] sm:text-xs border-[1.5px] shadow-none shrink-0"
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-black text-slate-900 truncate flex items-center gap-1">
+                  <div className="text-[11px] sm:text-xs font-black text-slate-900 truncate flex items-center gap-1">
                     <span className="truncate">{player.name}</span>
                     {currentRound === "VE_DICH" && isActive && isStarOfHopeActive && (
                       <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
@@ -61,7 +61,7 @@ export const PlayerCardsBar: React.FC = () => {
                 </div>
               </div>
 
-              <span className="text-sm font-mono font-black text-amber-600 shrink-0">
+              <span className="text-xs sm:text-sm font-mono font-black text-amber-600 shrink-0">
                 {player.score}đ
               </span>
             </div>

@@ -5,6 +5,37 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback to execCommand below
+    }
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
@@ -26,6 +57,13 @@ export function normalizeQuizText(str: string): string {
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function normalizeCnvAnswer(str: string): string {
+  if (!str) return "";
+  return removeVietnameseTones(str)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
 }
 
 const VN_COMMON_PREFIXES = [
@@ -103,6 +141,14 @@ export function isVietnameseAnswerMatch(
   acceptedAnswers?: string[]
 ): boolean {
   if (!userInput || !correctAnswer) return false;
+
+  // 0. Exact NFC-normalized match (handles identical NFC/NFD Vietnamese & special chars)
+  const exactInput = userInput.normalize("NFC").trim().toLowerCase();
+  const exactCorrect = correctAnswer.normalize("NFC").trim().toLowerCase();
+  if (exactInput && exactInput === exactCorrect) return true;
+  if (acceptedAnswers?.some((a) => a && a.normalize("NFC").trim().toLowerCase() === exactInput)) {
+    return true;
+  }
 
   const normInput = normalizeQuizText(userInput);
   const normCorrect = normalizeQuizText(correctAnswer);

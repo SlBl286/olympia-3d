@@ -4,7 +4,7 @@ import { Player, DEFAULT_PLAYERS } from "@/features/players/types";
 import { Question, OlympiaRoundType, CNVData } from "@/features/questions/types";
 import { DEFAULT_QUESTIONS, DEFAULT_CNV } from "@/data/defaultQuestions";
 import { sound } from "@/lib/sound";
-import { playConfetti } from "@/lib/utils";
+import { playConfetti, normalizeCnvAnswer, isVietnameseAnswerMatch } from "@/lib/utils";
 
 export type CameraStageMode = "OVERVIEW" | "SCREEN_FOCUS" | "PODIUM_FOCUS" | "WINNER_DRAMA";
 
@@ -192,7 +192,7 @@ export const useGameStore = create<GameState>()(
           : state.players[state.activePlayerIndex];
 
         const isCorrect = currentQ
-          ? answer.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase()
+          ? isVietnameseAnswerMatch(answer, currentQ.correctAnswer, currentQ.acceptedAnswers)
           : false;
 
         let points = currentQ ? currentQ.points : 10;
@@ -313,7 +313,9 @@ export const useGameStore = create<GameState>()(
         const alreadyGuessed = state.cnvGuessedPlayerIds || [];
         if (alreadyGuessed.includes(playerId)) return;
 
-        const isMatch = guess.trim().toUpperCase() === state.cnv.mainKeyword.trim().toUpperCase();
+        const normGuess = normalizeCnvAnswer(guess);
+        const normTarget = normalizeCnvAnswer(state.cnv.mainKeyword);
+        const isMatch = normTarget.length > 0 && normGuess === normTarget;
 
         // Calculate decreasing points based on number of revealed pieces
         const piecesCount = state.cnv.piecesCount || 5;

@@ -76,20 +76,20 @@ const OLYMPIA_PRESETS = [
   {
     id: "COMPACT" as const,
     label: "Chuẩn gọn",
-    desc: "6 KĐ • 4 CNV • 4 TT • 4 VĐ",
-    counts: { khoiDong: 6, cnvRows: 4, tangToc: 4, veDich: 4 },
+    desc: "6 KĐ • 4 CNV • 4 TT • 1/người",
+    counts: { khoiDong: 6, cnvRows: 4, tangToc: 4, veDichPerPlayer: 1 },
   },
   {
     id: "STANDARD" as const,
     label: "Đầy đủ",
-    desc: "10 KĐ • 4 CNV • 4 TT • 6 VĐ",
-    counts: { khoiDong: 10, cnvRows: 4, tangToc: 4, veDich: 6 },
+    desc: "10 KĐ • 4 CNV • 4 TT • 2/người",
+    counts: { khoiDong: 10, cnvRows: 4, tangToc: 4, veDichPerPlayer: 2 },
   },
   {
     id: "FULL" as const,
     label: "Chuyên sâu",
-    desc: "12 KĐ • 5 CNV • 4 TT • 8 VĐ",
-    counts: { khoiDong: 12, cnvRows: 5, tangToc: 4, veDich: 8 },
+    desc: "12 KĐ • 5 CNV • 4 TT • 3/người",
+    counts: { khoiDong: 12, cnvRows: 5, tangToc: 4, veDichPerPlayer: 3 },
   },
 ];
 
@@ -107,12 +107,27 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const deepseekApiKey = useRoomStore((s) => s.deepseekApiKey);
   const setDeepseekApiKey = useRoomStore((s) => s.setDeepseekApiKey);
 
-  // Single prompt state: Người dùng chỉ cần nhập 1 câu prompt duy nhất!
+  // Structured & prompt state
+  const [mainTopic, setMainTopic] = useState("Kiến thức tổng hợp & Giải trí");
+  const [difficulty, setDifficulty] = useState<"Dễ" | "Trung bình" | "Khó" | "Chuyên sâu">("Trung bình");
   const [promptText, setPromptText] = useState(
     "Biên soạn bộ đề thi Đường Lên Đỉnh Olympia 4 vòng thi: Khởi động, Vượt chướng ngại vật, Tăng tốc và Về đích"
   );
-  const [selectedFormat, setSelectedFormat] = useState<"AUTO" | "OLYMPIA" | "STANDARD">("AUTO");
+  const [selectedFormat, setSelectedFormat] = useState<"AUTO" | "OLYMPIA" | "STANDARD">("OLYMPIA");
   const [olympiaPreset, setOlympiaPreset] = useState<"COMPACT" | "STANDARD" | "FULL">("STANDARD");
+  const [customCounts, setCustomCounts] = useState({
+    khoiDong: 10,
+    cnvRows: 4,
+    tangToc: 4,
+    veDichPerPlayer: 2,
+  });
+  const [showRoundTopics, setShowRoundTopics] = useState(false);
+  const [roundTopics, setRoundTopics] = useState({
+    khoiDong: "",
+    vcnv: "",
+    tangToc: "",
+    veDich: "",
+  });
 
   // Advanced settings (Tùy chọn thu gọn)
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -138,8 +153,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!promptText.trim()) {
-      alert("Vui lòng nhập câu prompt yêu cầu tạo đề!");
+    const effectiveTopic = mainTopic.trim();
+    const effectivePrompt = promptText.trim() || (effectiveTopic ? `Tạo bộ đề chủ đề: ${effectiveTopic}` : "");
+    if (!effectivePrompt && !effectiveTopic) {
+      alert("Vui lòng nhập Chủ đề chính hoặc yêu cầu tạo đề!");
       return;
     }
 
@@ -157,18 +174,27 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     setGeneratedQuestions(null);
 
     try {
-      const activePreset = OLYMPIA_PRESETS.find((p) => p.id === olympiaPreset) || OLYMPIA_PRESETS[1];
+      const isOlympiaReq =
+        selectedFormat === "OLYMPIA" ||
+        (selectedFormat === "AUTO" && /\bolympia\b|4 vòng|chướng ngại vật|vcnv/i.test(effectivePrompt));
+      const hasAnyRoundTopic = Object.values(roundTopics).some((v) => v.trim().length > 0);
       const res = await fetch("/api/ai/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: promptText.trim(),
+          prompt: effectivePrompt,
+          topic: effectiveTopic || effectivePrompt,
+          difficulty,
           format: selectedFormat === "AUTO" ? undefined : selectedFormat,
-          olympiaCounts:
-            selectedFormat === "OLYMPIA" ||
-            (selectedFormat === "AUTO" && /\bolympia\b|4 vòng|chướng ngại vật|vcnv/i.test(promptText))
-              ? activePreset.counts
-              : undefined,
+          olympiaCounts: isOlympiaReq
+            ? {
+                khoiDong: customCounts.khoiDong,
+                cnvRows: customCounts.cnvRows,
+                tangToc: customCounts.tangToc,
+                veDich: customCounts.veDichPerPlayer * 10,
+              }
+            : undefined,
+          roundTopics: isOlympiaReq && hasAnyRoundTopic ? roundTopics : undefined,
           provider: aiProvider,
           apiKey: apiKeyInput.trim() || undefined,
         }),
@@ -353,26 +379,58 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           </div>
         )}
 
-        {/* --- MAIN FORM: CHỈ 1 CÂU PROMPT DUY NHẤT --- */}
+        {/* --- MAIN FORM: CHỦ ĐỀ, CẤU HÌNH TỪNG VÒNG & PROMPT --- */}
         <form onSubmit={handleGenerate} className="flex flex-col gap-3.5">
+          {/* Chủ đề chính + Độ khó (Bắt buộc) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-2 flex flex-col gap-1">
+              <label className="text-[11px] font-black uppercase text-slate-800 flex items-center gap-1">
+                <span>🎯 Chủ đề chính</span>
+                <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={mainTopic}
+                onChange={(e) => setMainTopic(e.target.value)}
+                placeholder="VD: Kiến thức tổng hợp, Lịch sử VN, Âm nhạc V-Pop..."
+                className="w-full px-3 py-2 rounded-xl bg-white border-2 border-black shadow-[2px_2px_0px_#000] text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-black uppercase text-slate-800">
+                ⚡ Độ khó
+              </label>
+              <select
+                value={difficulty}
+                onChange={(e) => setDifficulty(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-xl bg-white border-2 border-black shadow-[2px_2px_0px_#000] text-xs sm:text-sm font-black text-slate-900 focus:outline-none"
+              >
+                <option value="Dễ">Dễ</option>
+                <option value="Trung bình">Trung bình</option>
+                <option value="Khó">Khó</option>
+                <option value="Chuyên sâu">Chuyên sâu</option>
+              </select>
+            </div>
+          </div>
+
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-black uppercase text-slate-800 flex items-center justify-between">
               <span className="flex items-center gap-1.5">
-                <Bot className="w-4 h-4 text-indigo-600" /> Nhập yêu cầu tạo đề:
+                <Bot className="w-4 h-4 text-indigo-600" /> Ghi chú / Phong cách đề (tuỳ chọn):
               </span>
               <span className="text-[10px] text-slate-500 font-bold">
-                (Tự hiểu chủ đề, thể thức, số lượng, nhạc/ảnh)
+                (Nhạc YouTube, đố mẹo, quy luật...)
               </span>
             </label>
 
             <div className="relative">
               <textarea
-                rows={3}
-                required
+                rows={2}
                 value={promptText}
                 onChange={(e) => setPromptText(e.target.value)}
-                placeholder="VD: Tạo 10 câu đố vui âm nhạc V-Pop điền tiếp lời bài hát các hit gần đây có video YouTube phát tiếp..."
-                className="w-full p-3.5 rounded-2xl bg-white border-2 border-black shadow-[2px_3px_0px_#000] text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-black leading-relaxed"
+                placeholder="VD: Thêm câu hỏi đoán nhạc V-Pop có video YouTube, câu hỏi Tăng Tốc đoán quy luật và video Đây là gì..."
+                className="w-full p-3 rounded-2xl bg-white border-2 border-black shadow-[2px_3px_0px_#000] text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-black leading-relaxed"
               />
               {promptText && (
                 <button
@@ -416,10 +474,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
             {(selectedFormat === "OLYMPIA" ||
               (selectedFormat === "AUTO" && /\bolympia\b|4 vòng|chướng ngại vật|vcnv/i.test(promptText))) && (
-              <div className="p-2.5 rounded-2xl bg-amber-50 border-2 border-black flex flex-col gap-1.5 animate-fadeIn">
+              <div className="p-3 rounded-2xl bg-amber-50 border-2 border-black flex flex-col gap-2.5 animate-fadeIn">
                 <div className="flex items-center justify-between text-[11px] font-black text-amber-950">
-                  <span>🏆 Quy mô trọn bộ 4 vòng Olympia:</span>
-                  <span className="text-[10px] font-bold text-amber-700">Khởi động • VCNV • Tăng tốc • Về đích</span>
+                  <span>🏆 Số câu từng vòng Olympia (bắt buộc):</span>
+                  <span className="text-[10px] font-bold text-amber-700">Chọn nhanh hoặc nhập tay</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {OLYMPIA_PRESETS.map((preset) => (
@@ -429,6 +487,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                       onClick={() => {
                         sound.playClick();
                         setOlympiaPreset(preset.id);
+                        setCustomCounts({ ...preset.counts });
                       }}
                       className={cn(
                         "p-1.5 rounded-xl border-2 border-black text-left transition-all",
@@ -442,6 +501,70 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                     </button>
                   ))}
                 </div>
+
+                {/* Custom per-round counts (No upper limit; Về đích = per-player × 10 reserve) */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { key: "khoiDong" as const, label: "Khởi động", min: 1 },
+                    { key: "cnvRows" as const, label: "Hàng ngang CNV", min: 1 },
+                    { key: "tangToc" as const, label: "Tăng tốc", min: 1 },
+                    { key: "veDichPerPlayer" as const, label: "Về đích (câu/người)", min: 1 },
+                  ].map((item) => (
+                    <div key={item.key} className="flex flex-col gap-0.5 bg-white p-1.5 rounded-xl border border-black/40">
+                      <label className="text-[10px] font-black text-slate-700">{item.label}</label>
+                      <input
+                        type="number"
+                        required
+                        min={item.min}
+                        value={customCounts[item.key]}
+                        onChange={(e) =>
+                          setCustomCounts((prev) => ({
+                            ...prev,
+                            [item.key]: Math.max(item.min, Number(e.target.value) || item.min),
+                          }))
+                        }
+                        className="w-full px-2 py-1 rounded-lg bg-slate-50 border border-black/30 text-xs font-black text-slate-900"
+                      />
+                      {item.key === "veDichPerPlayer" && (
+                        <span className="text-[9px] font-bold text-indigo-700">
+                          ×10 = {customCounts.veDichPerPlayer * 10} câu dự phòng
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Optional per-round topics */}
+                <button
+                  type="button"
+                  onClick={() => setShowRoundTopics((v) => !v)}
+                  className="text-[11px] font-black text-indigo-700 hover:text-indigo-900 flex items-center gap-1 self-start"
+                >
+                  <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", showRoundTopics && "rotate-180")} />
+                  <span>{showRoundTopics ? "Ẩn chủ đề riêng từng vòng" : "+ Đặt chủ đề riêng cho từng vòng (tuỳ chọn)"}</span>
+                </button>
+
+                {showRoundTopics && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {[
+                      { key: "khoiDong" as const, label: "Vòng 1: Khởi động", placeholder: "VD: Đố mẹo, văn hóa đại chúng..." },
+                      { key: "vcnv" as const, label: "Vòng 2: VCNV", placeholder: "VD: Địa danh hoặc nhân vật lịch sử..." },
+                      { key: "tangToc" as const, label: "Vòng 3: Tăng tốc", placeholder: "VD: Quy luật số, video Đây là gì..." },
+                      { key: "veDich" as const, label: "Vòng 4: Về đích", placeholder: "VD: Khoa học vũ trụ, lịch sử..." },
+                    ].map((rt) => (
+                      <div key={rt.key} className="flex flex-col gap-0.5">
+                        <label className="text-[10px] font-black text-slate-700">{rt.label}</label>
+                        <input
+                          type="text"
+                          value={roundTopics[rt.key]}
+                          onChange={(e) => setRoundTopics((prev) => ({ ...prev, [rt.key]: e.target.value }))}
+                          placeholder={rt.placeholder}
+                          className="px-2.5 py-1.5 rounded-xl bg-white border border-black/40 text-xs font-bold text-slate-900"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

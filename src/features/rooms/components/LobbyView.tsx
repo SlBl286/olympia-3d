@@ -25,7 +25,7 @@ import {
   Palette,
   Flame,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, copyTextToClipboard } from "@/lib/utils";
 import { AvatarDisplay } from "./AvatarDisplay";
 import { CharacterCustomizerModal } from "./CharacterCustomizerModal";
 
@@ -97,12 +97,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       ? `${window.location.origin}/room/${room.id}`
       : `http://localhost:3000/room/${room.id}`;
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     sound.playClick();
     if (typeof window !== "undefined") {
-      navigator.clipboard.writeText(joinUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      const ok = await copyTextToClipboard(joinUrl);
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
     }
   };
 

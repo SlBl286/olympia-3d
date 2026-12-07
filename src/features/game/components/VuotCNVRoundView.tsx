@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useGameStore } from "@/features/game/stores/useGameStore";
 import { HelpCircle, Key, Eye, CheckCircle, ArrowRight, Trophy, Bell, AlertCircle, Sparkles, Check, X, Clock } from "lucide-react";
 import { sound } from "@/lib/sound";
-import { cn } from "@/lib/utils";
+import { cn, normalizeCnvAnswer } from "@/lib/utils";
 import { FALLBACK_IMAGE_URL } from "@/lib/unsplash";
 import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
@@ -172,8 +172,8 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
           } else if (subPhase === "ANSWERING") {
             const rowIdx = localActiveRowIdx ?? 0;
             const rowObj = cnv.rows[rowIdx];
-            const targetAns = (rowObj?.answer || "").trim().toUpperCase().replace(/\s+/g, "");
-            const playerAns = myRowAnswer.trim().toUpperCase().replace(/\s+/g, "");
+            const targetAns = normalizeCnvAnswer(rowObj?.answer || "");
+            const playerAns = normalizeCnvAnswer(myRowAnswer);
             const isCorrect = targetAns.length > 0 && playerAns === targetAns;
             const correctIds: string[] = [];
             if (isCorrect && selfId) {
@@ -246,8 +246,8 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
     }
 
     const rowIdx = activeCnvRowIndex ?? 0;
-    const targetAnswer = currentRow.answer.trim().toUpperCase().replace(/\s+/g, "");
-    const playerAns = myRowAnswer.trim().toUpperCase().replace(/\s+/g, "");
+    const targetAnswer = normalizeCnvAnswer(currentRow.answer || "");
+    const playerAns = normalizeCnvAnswer(myRowAnswer);
     const isCorrect = playerAns === targetAnswer && targetAnswer.length > 0;
     const correctIds: string[] = [];
 

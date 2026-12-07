@@ -229,7 +229,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             if (localStealerId) updatePlayerScore(localStealerId, -stealPts);
             setLocalSubPhase("REVEAL");
             setLocalResultMsg(
-              `⏰ Hết 5 giây cướp điểm, bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
+              `⏰ Hết 15 giây cướp điểm, bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
             );
             return 3;
           } else if (localSubPhase === "REVEAL") {
@@ -396,8 +396,8 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
     if (!candidate) return;
     setLocalStealerId(candidate.id);
     setLocalSubPhase("STEAL_ANSWER");
-    setLocalTimeRem(5);
-    setLocalResultMsg(`🔔 ${candidate.name} bấm chuông cướp điểm! (5 giây chọn đáp án)`);
+    setLocalTimeRem(15);
+    setLocalResultMsg(`🔔 ${candidate.name} bấm chuông cướp điểm! (15 giây chọn đáp án)`);
   };
 
   const handleStealAnswer = (opt: string) => {

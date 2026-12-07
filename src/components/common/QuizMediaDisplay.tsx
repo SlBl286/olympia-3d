@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Question } from "@/features/questions/types";
 import { getYouTubeEmbedUrl, isValidImageUrl } from "@/lib/media";
 import { FALLBACK_IMAGE_URL } from "@/lib/unsplash";
-import { Volume2, VolumeX } from "lucide-react";
+import { Volume2, VolumeX, Film, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface QuizMediaDisplayProps {
@@ -105,8 +105,34 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
   }, [youtubeEmbed, question.youtubeUrl, question.youtubeStart, question.youtubeEnd, maxDuration, isPaused]);
 
   const hasImage = Boolean(question.imageUrl && isValidImageUrl(question.imageUrl));
+  const clues = Array.isArray(question.videoClues)
+    ? question.videoClues.filter((c) => typeof c === "string" && c.trim().length > 0)
+    : [];
+  const isClueVideo = question.mediaType === "CLUE_VIDEO" || clues.length > 0;
 
-  if (!youtubeEmbed && !hasImage) return null;
+  const [clueElapsed, setClueElapsed] = useState(0);
+
+  useEffect(() => {
+    setClueElapsed(0);
+  }, [question.id]);
+
+  useEffect(() => {
+    if (!isClueVideo || isPaused) return;
+    const iv = setInterval(() => {
+      setClueElapsed((prev) => (prev < maxDuration ? prev + 0.5 : maxDuration));
+    }, 500);
+    return () => clearInterval(iv);
+  }, [isClueVideo, isPaused, maxDuration, question.id]);
+
+  if (!youtubeEmbed && !hasImage && !isClueVideo) return null;
+
+  const totalStages = Math.max(1, clues.length);
+  const stageDuration = maxDuration / totalStages;
+  const activeStage = Math.min(totalStages - 1, Math.floor(clueElapsed / Math.max(1, stageDuration)));
+  const progressPct = Math.min(100, Math.round((clueElapsed / Math.max(1, maxDuration)) * 100));
+  const blurPx = Math.max(1, Math.round(18 - (activeStage / Math.max(1, totalStages - 1)) * 16));
+  const scaleVal = (1.5 - (activeStage / Math.max(1, totalStages - 1)) * 0.45).toFixed(2);
+  const brightnessVal = (0.4 + (activeStage / Math.max(1, totalStages - 1)) * 0.45).toFixed(2);
 
   return (
     <div className={cn("flex flex-col gap-1.5 w-full max-w-2xl mx-auto", className)}>
@@ -154,6 +180,84 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
               </>
             )}
           </button>
+        </div>
+      ) : isClueVideo ? (
+        <div className="relative w-full aspect-video min-h-[210px] sm:min-h-[240px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-slate-950 flex flex-col justify-between p-3.5 sm:p-4 select-none">
+          {/* Progressive unblur & zoom-out background */}
+          {hasImage && (
+            <img
+              src={question.imageUrl}
+              alt="Video gợi ý Olympia"
+              onError={(e) => {
+                const target = e.currentTarget;
+                if (target.src !== FALLBACK_IMAGE_URL) target.src = FALLBACK_IMAGE_URL;
+              }}
+              style={{
+                filter: `blur(${blurPx}px) brightness(${brightnessVal})`,
+                transform: `scale(${scaleVal})`,
+              }}
+              className="absolute inset-0 w-full h-full object-cover transition-all duration-1000 ease-out pointer-events-none"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/75 pointer-events-none" />
+
+          {/* Top Bar */}
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 border border-white/20 shadow">
+              <Film className="w-3.5 h-3.5 animate-pulse" />
+              <span>VIDEO GỢI Ý • ĐÂY LÀ GÌ?</span>
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-black/75 text-[#FFE58F] font-mono text-[11px] font-black border border-white/15">
+              Dữ kiện {activeStage + 1}/{totalStages} • {Math.floor(clueElapsed)}s/{maxDuration}s
+            </span>
+          </div>
+
+          {/* Center Revealed Clues */}
+          <div className="relative z-10 flex flex-col gap-1.5 my-auto py-2">
+            {clues.slice(0, activeStage + 1).map((clue, idx) => {
+              const isLatest = idx === activeStage;
+              return (
+                <div
+                  key={idx}
+                  className={cn(
+                    "px-3 py-2 rounded-xl border transition-all duration-500 flex items-start gap-2",
+                    isLatest
+                      ? "bg-white/95 text-slate-950 border-[#FFE58F] shadow-lg scale-[1.01]"
+                      : "bg-black/65 text-slate-200 border-white/15 text-[11px]"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0",
+                      isLatest ? "bg-indigo-600 text-white" : "bg-white/20 text-white"
+                    )}
+                  >
+                    #{idx + 1}
+                  </span>
+                  <span className={cn("font-bold leading-snug", isLatest ? "text-xs sm:text-sm font-black" : "text-[11px]")}>
+                    {clue}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Bottom Timeline Progress */}
+          <div className="relative z-10 flex flex-col gap-1">
+            <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-amber-400 via-[#C7F284] to-emerald-400 transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
+              <span className="flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-amber-400" />
+                {isPaused ? "Đã tạm dừng video" : "Dữ kiện mới tự mở theo thời gian..."}
+              </span>
+              <span>{progressPct}%</span>
+            </div>
+          </div>
         </div>
       ) : hasImage ? (
         <div className="relative w-full max-h-48 sm:max-h-52 aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black flex items-center justify-center">

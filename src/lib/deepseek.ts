@@ -1,5 +1,5 @@
 import { Question, CNVData, OlympiaRoundType } from "@/features/questions/types";
-import { searchYouTubeVideo } from "./youtube";
+import { searchYouTubeVideo, verifyYouTubeEmbeddable } from "./youtube";
 import { extractYouTubeId, isValidImageUrl } from "./media";
 import { getUnsplashImageForQuestion, searchImageForKeyword } from "./unsplash";
 import { getVerifiedMusicQuizQuestions } from "./vpop-music-database";
@@ -13,6 +13,13 @@ export interface OlympiaRoundCounts {
   veDich?: number;
 }
 
+export interface OlympiaRoundTopics {
+  khoiDong?: string;
+  vcnv?: string;
+  tangToc?: string;
+  veDich?: string;
+}
+
 export interface AIGenerateRequest {
   prompt?: string;
   userPrompt?: string;
@@ -20,6 +27,7 @@ export interface AIGenerateRequest {
   format?: "STANDARD" | "OLYMPIA";
   questionCount?: number;
   olympiaCounts?: OlympiaRoundCounts;
+  roundTopics?: OlympiaRoundTopics;
   difficulty?: "Dễ" | "Trung bình" | "Khó" | "Chuyên sâu";
   provider?: AIProvider;
   apiKey?: string;
@@ -208,8 +216,9 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
     musicQuestions.map(async (q: any) => {
       const isLyricsFill = isLyricsFillPrompt(q.prompt, q.explanationYoutubeStart);
 
-      // If already has a valid youtubeUrl with 11-char ID, keep it
-      if (q.youtubeUrl && extractYouTubeId(q.youtubeUrl)) {
+      // If already has a valid youtubeUrl with 11-char ID, verify it is actually embeddable
+      const existingId = q.youtubeUrl ? extractYouTubeId(q.youtubeUrl) : null;
+      if (existingId && (await verifyYouTubeEmbeddable(existingId))) {
         q.mediaType = "YOUTUBE";
         q.youtubeAutoplay = true;
         q.youtubeStart = q.youtubeStart ?? 20;
@@ -232,6 +241,9 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
         }
         return;
       }
+
+      // Clear any unverified/unavailable AI-hallucinated URL before searching
+      q.youtubeUrl = undefined;
 
       // Query from AI musicQuery or question prompt
       let query = q.musicQuery || q.prompt;
@@ -274,9 +286,15 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
             q.explanationYoutubeStart = undefined;
             q.explanationYoutubeEnd = undefined;
           }
+        } else {
+          // No embeddable video found: fall back to NONE instead of rendering an unavailable player
+          q.mediaType = "NONE";
+          q.youtubeUrl = undefined;
         }
       } catch (err) {
         console.warn("Could not enrich question with YouTube:", query, err);
+        q.mediaType = "NONE";
+        q.youtubeUrl = undefined;
       }
     })
   );
@@ -289,22 +307,26 @@ function deduplicateQuestions(questions: Question[]): Question[] {
 
   for (const q of questions) {
     const normPrompt = (q.prompt || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
-    const normAnswerKey = `${(q.category || "").toLowerCase().trim()}::${(q.correctAnswer || "")
+    const normAns = (q.correctAnswer || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim()}`;
+      .trim();
 
     if (!normPrompt || seenPrompts.has(normPrompt)) continue;
-    // Avoid asking two questions in the same category with the exact same answer
-    if (q.correctAnswer && q.correctAnswer.trim().length > 2 && seenAnswers.has(normAnswerKey)) {
+    // Avoid asking two questions with the exact same answer across the entire set
+    if (normAns.length > 2 && seenAnswers.has(normAns)) {
       continue;
     }
 
     seenPrompts.add(normPrompt);
-    seenAnswers.add(normAnswerKey);
+    if (normAns) seenAnswers.add(normAns);
     result.push(q);
   }
 
@@ -312,22 +334,28 @@ function deduplicateQuestions(questions: Question[]): Question[] {
 }
 
 /**
- * Automatically attach high-quality Unsplash images for any question that is not a video
+ * Automatically attach subject-matched images (Wikipedia for imageQuery, curated Unsplash by category)
  */
-function enrichQuestionsWithImages(questions: Question[]): void {
-  questions.forEach((q, idx) => {
-    // If it's already a YouTube video or has youtubeUrl, leave as YOUTUBE
-    if (q.mediaType === "YOUTUBE" || q.youtubeUrl) {
-      return;
-    }
+async function enrichQuestionsWithImages(questions: Question[]): Promise<void> {
+  await Promise.all(
+    questions.map(async (q: any, idx) => {
+      // If it's already a YouTube video or has youtubeUrl, leave as YOUTUBE
+      if (q.mediaType === "YOUTUBE" || q.youtubeUrl) {
+        return;
+      }
 
-    // If it doesn't have a valid image URL, attach an Unsplash image matching category & prompt
-    if (!q.imageUrl || !isValidImageUrl(q.imageUrl)) {
-      q.mediaType = "IMAGE";
-      q.imageUrl = getUnsplashImageForQuestion(q.category, q.prompt, idx);
-      q.imageEffect = "NONE";
-    }
-  });
+      if (!q.imageUrl || !isValidImageUrl(q.imageUrl)) {
+        if (q.mediaType !== "CLUE_VIDEO") {
+          q.mediaType = "IMAGE";
+        }
+        const query = typeof q.imageQuery === "string" ? q.imageQuery.trim() : "";
+        q.imageUrl = query
+          ? await searchImageForKeyword(query, q.category)
+          : getUnsplashImageForQuestion(q.category, q.prompt, idx);
+        q.imageEffect = "NONE";
+      }
+    })
+  );
 }
 
 /**
@@ -633,6 +661,7 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
             rangeCorrect,
             rangeTolerance: type === "RANGE" ? rangeTolerance : undefined,
             rangeTiers: type === "RANGE" ? rangeTiers : undefined,
+            ...(q.imageQuery ? { imageQuery: String(q.imageQuery).trim() } : {}),
             mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
             musicQuery: q.musicQuery,
             imageUrl: q.imageUrl,
@@ -658,8 +687,8 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
         // 1. Automatically fetch and attach real YouTube links for music questions
         await enrichMusicQuestionsWithYouTube(questions);
 
-        // 2. Automatically attach high-quality Unsplash images for all non-video questions
-        enrichQuestionsWithImages(questions);
+        // 2. Automatically attach subject-matched images for all non-video questions
+        await enrichQuestionsWithImages(questions);
 
         const providerName = usedProvider === "GEMINI_AI" ? "Google Gemini AI" : "DeepSeek AI";
 
@@ -676,10 +705,10 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
       }
     } else {
       // Format OLYMPIA (Trọn bộ 4 vòng thi: Khởi động, Vượt chướng ngại vật, Tăng tốc, Về đích)
-      const kdCount = Math.max(4, Math.min(16, req.olympiaCounts?.khoiDong ?? Math.max(6, Math.round((Math.max(18, questionCount) - 4) * 0.45))));
-      const cnvRowCount = Math.max(4, Math.min(6, req.olympiaCounts?.cnvRows ?? 4));
-      const ttCount = Math.max(3, Math.min(8, req.olympiaCounts?.tangToc ?? Math.max(4, Math.round((Math.max(18, questionCount) - 4) * 0.25))));
-      const vdCount = Math.max(4, Math.min(12, req.olympiaCounts?.veDich ?? Math.max(4, Math.max(18, questionCount) - cnvRowCount - kdCount - ttCount)));
+      const kdCount = Math.max(1, req.olympiaCounts?.khoiDong ?? Math.max(6, Math.round((Math.max(20, questionCount) - 4) * 0.4)));
+      const cnvRowCount = Math.max(1, req.olympiaCounts?.cnvRows ?? 4);
+      const ttCount = Math.max(1, req.olympiaCounts?.tangToc ?? Math.max(4, Math.round((Math.max(20, questionCount) - 4) * 0.2)));
+      const vdCount = Math.max(1, req.olympiaCounts?.veDich ?? 20);
 
       const systemPrompt = `Bạn là ban cố vấn sáng tạo của chương trình Đường Lên Đỉnh Olympia phiên bản giải trí & kiến thức đa dạng.
 Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Tiếng Việt theo đúng chủ đề/phong cách mà người dùng yêu cầu (có thể là kiến thức tổng hợp, HOẶC đố vui, đố mẹo, đoán tên bài hát, âm nhạc V-Pop/US-UK/K-Pop, phim ảnh, game, ẩm thực, văn hóa đại chúng — KHÔNG nhất thiết phải là kiến thức hàn lâm nếu prompt yêu cầu giải trí!).
@@ -694,6 +723,7 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
       "category": "Lĩnh vực (Âm nhạc / Đố mẹo / Phim ảnh / Game / Lịch sử / Khoa học / Đời sống...)",
       "mediaType": "NONE" hoặc "YOUTUBE",
       "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
+      "imageQuery": "Từ khóa ngắn (2-3 từ) để tìm ảnh minh họa đúng chủ đề câu hỏi (KHÔNG lộ đáp án)",
       "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
       "correctAnswer": "Đáp án 1 (BẮT BUỘC trùng khớp 100% chuỗi với 1 trong 4 phần tử của options)",
       "timeLimit": 20,
@@ -718,8 +748,10 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
       "prompt": "Câu hỏi Tăng tốc (trắc nghiệm, chọn nhiều, sắp xếp thứ tự, ước lượng số, gõ đáp án, hoặc đoán nhạc)",
       "category": "Lĩnh vực",
       "type": "SINGLE" hoặc "MULTIPLE" hoặc "REORDER" hoặc "RANGE" hoặc "TYPE_ANSWER",
-      "mediaType": "NONE" hoặc "YOUTUBE",
+      "mediaType": "NONE" hoặc "YOUTUBE" hoặc "CLUE_VIDEO",
+      "videoClues": ["Dữ kiện 1 (trừu tượng/khó)", "Dữ kiện 2", "Dữ kiện 3", "Dữ kiện 4 (gợi ý rõ hơn)"],
       "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
+      "imageQuery": "Từ khóa ngắn (2-3 từ) để tìm ảnh minh họa đúng chủ đề câu hỏi (KHÔNG lộ đáp án)",
       "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
       "correctAnswer": "Đáp án 1 (hoặc chuỗi đáp án đúng)",
       "correctAnswers": ["Đáp án 1", "Đáp án 2"],
@@ -739,8 +771,10 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
       "prompt": "Câu hỏi Về đích (cũng dùng chung 5 dạng câu hỏi: SINGLE, MULTIPLE, REORDER, RANGE, TYPE_ANSWER + có thể gắn nhạc YouTube)",
       "category": "Lĩnh vực",
       "type": "SINGLE" hoặc "MULTIPLE" hoặc "REORDER" hoặc "RANGE" hoặc "TYPE_ANSWER",
-      "mediaType": "NONE" hoặc "YOUTUBE",
+      "mediaType": "NONE" hoặc "YOUTUBE" hoặc "CLUE_VIDEO",
+      "videoClues": ["Dữ kiện 1 (trừu tượng/khó)", "Dữ kiện 2", "Dữ kiện 3", "Dữ kiện 4 (gợi ý rõ hơn)"],
       "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
+      "imageQuery": "Từ khóa ngắn (2-3 từ) để tìm ảnh minh họa đúng chủ đề câu hỏi (KHÔNG lộ đáp án)",
       "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
       "correctAnswer": "Đáp án 1 (hoặc chuỗi đáp án đúng)",
       "correctAnswers": ["Đáp án 1", "Đáp án 2"],
@@ -759,40 +793,80 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
 
 QUY TẮC BẮT BUỘC:
 1. TẤT CẢ 4 vòng đều phải bám sát phong cách & chủ đề trong yêu cầu của người dùng (nếu là đố vui / đố mẹo / đoán tên bài hát / game / phim ảnh thì làm thật vui, dí dỏm, bắt trend, KHÔNG ép sang kiến thức sách giáo khoa!).
-2. Vòng Vượt Chướng Ngại Vật ("cnv") — QUY TẮC ĐỘC LẬP & SUY LUẬN ĐA TẦNG:
+2. Vòng Vượt Chướng Ngại Vật ("cnv") — QUY TẮC ĐỘC LẬP & SUY LUẬN ĐA TẦNG (ĐỘ KHÓ OLYMPIA THẬT):
+   - TRÁNH các từ khóa quá hiển nhiên/sáo rỗng (như "HỒ CHÍ MINH", "HÀ NỘI", "VIỆT NAM", "TRÁI ĐẤT", "MẶT TRỜI", "CÀ PHÊ") trừ khi chủ đề người dùng ép buộc. Hãy chọn khái niệm/sự kiện/tác phẩm/nhân vật/hiện tượng có chiều sâu tương xứng với độ khó "${difficulty}".
    - Mỗi câu hỏi hàng ngang PHẢI LÀ 1 CÂU HỎI ĐỘC LẬP để tìm ra đáp án của riêng hàng ngang đó — TUYỆT ĐỐI KHÔNG nhắc tới bối cảnh của "mainKeyword" (như "ở vùng biển này", "gắn với nhân vật này", "liên quan đến từ khóa...") bên trong câu hỏi hàng ngang!
-   - Ví dụ TỐT: mainKeyword = "VỊNH HẠ LONG", hàng ngang đáp án = "CÁ VOI". Câu hỏi hàng ngang phải hỏi độc lập về Cá voi (VD: "Loài động vật có vú lớn nhất sống dưới đại dương là gì?"), KHÔNG được viết "Loài sinh vật thường xuất hiện ở vùng biển này...". Người chơi chỉ có thể ghép 4 đáp án hàng ngang + nhìn bức tranh để suy ra "VỊNH HẠ LONG".
+   - SUY LUẬN 2-3 TẦNG (KHÔNG LỘ SỚM): Hàng ngang 1 và 2 TUYỆT ĐỐI KHÔNG dùng dấu hiệu nổi tiếng nhất của "mainKeyword" (VD: mainKeyword = "NGUYỄN DU" thì CẤM cho hàng ngang 1 là "TRUYỆN KIỀU"; thay vào đó dùng các chi tiết vệ tinh đa lĩnh vực: "NGHI XUÂN", "LỤC BÁT", "THANH HIÊN", "1765"). Người chơi phải ghép từ 3-4 hàng ngang + mảnh ghép ảnh mới suy luận ra được "mainKeyword".
    - TUYỆT ĐỐI CẤM đáp án hàng ngang chứa bất kỳ từ cốt lõi nào của "mainKeyword" (VD: mainKeyword = "CÀ PHÊ" thì CẤM đáp án "CÀ PHÊ SỮA", "HẠT CÀ PHÊ"; thay vào đó dùng: "BUÔN MA THUỘT", "ROBUSTA", "PHIN", "TÂY NGUYÊN").
    - Bắt buộc cung cấp "imageQuery" chính xác (tên đối tượng/địa danh/sự vật của "mainKeyword") để bức tranh nền CNV hiển thị đúng hình ảnh thật của đáp án!
 3. Vòng Tăng Tốc ("tangToc") và Về Đích ("veDich"): ĐA DẠNG HÓA 5 dạng câu hỏi ("SINGLE", "MULTIPLE", "REORDER", "RANGE", "TYPE_ANSWER"), đảm bảo "options" / "correctOrder" / "correctAnswers" / "rangeCorrect" khớp chuẩn xác.
+   - ĐẶC BIỆT CHO TĂNG TỐC ("tangToc"):
+     + BẮT BUỘC có ít nhất 1 câu dạng "ĐÂY LÀ GÌ?" kiểu video gợi ý tuần tự: đặt "mediaType": "CLUE_VIDEO", "type": "TYPE_ANSWER", kèm mảng "videoClues" gồm 4-5 dữ kiện ngắn xếp từ khó/trừu tượng đến rõ dần (mỗi dữ kiện mở ra theo thời gian 30s) và "imageQuery" chính xác để làm ảnh nền mờ dần!
+     + BẮT BUỘC có ít nhất 1 câu HỎI ĐOÁN QUY LUẬT (tìm số tiếp theo của dãy số, quy luật chữ cái, quy luật logic/biến đổi, đặt "type": "TYPE_ANSWER" hoặc "SINGLE" kèm giải thích quy luật rõ ràng).
 4. Vòng Về Đích ("veDich"): xen kẽ câu 20 điểm (timeLimit: 20) và câu 30 điểm (timeLimit: 30).
 5. CHỐNG TRÙNG LẶP & KIỂM CHỨNG: Mỗi câu hỏi ở cả 4 vòng phải khai thác ý khác nhau hoàn toàn, đáp án chính xác 100%.
 6. NGÔN NGỮ TỰ NHIÊN & TÊN RIÊNG CHUẨN: Giữ nguyên tên gốc tiếng Anh/quốc tế cho tên phim, bài hát quốc tế, thuật ngữ quen thuộc; KHÔNG dịch word-by-word tối nghĩa.
 7. Chỉ trả về JSON thuần túy, không kèm markdown hay bình luận.`;
 
       const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+      const roundTopicsText = req.roundTopics
+        ? [
+            req.roundTopics.khoiDong ? `- Chủ đề/yêu cầu riêng Vòng 1 (Khởi động): ${req.roundTopics.khoiDong}` : "",
+            req.roundTopics.vcnv ? `- Chủ đề/yêu cầu riêng Vòng 2 (VCNV): ${req.roundTopics.vcnv}` : "",
+            req.roundTopics.tangToc ? `- Chủ đề/yêu cầu riêng Vòng 3 (Tăng tốc): ${req.roundTopics.tangToc}` : "",
+            req.roundTopics.veDich ? `- Chủ đề/yêu cầu riêng Vòng 4 (Về đích): ${req.roundTopics.veDich}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n")
+        : "";
+
+      const firstBatchVd = vdCount > 10 ? 6 : vdCount;
       const userPrompt = `Hãy tạo trọn bộ đề thi Đường Lên Đỉnh Olympia 4 vòng hoàn chỉnh cho chủ đề/yêu cầu: "${topic}".
 Độ khó: ${difficulty}. Mã phiên tạo đề mới: [Session #${sessionNonce}].
 
 SỐ LƯỢNG CHÍNH XÁC CHO TỪNG VÒNG:
 - Vòng 1 (khoiDong): ĐÚNG ${kdCount} câu hỏi phản xạ nhanh (10 giây/câu, 10 điểm/câu).
 - Vòng 2 (cnv): 1 từ khóa chính (mainKeyword) và ĐÚNG ${cnvRowCount} hàng ngang gợi ý (rows).
-- Vòng 3 (tangToc): ĐÚNG ${ttCount} câu hỏi tư duy, sắp xếp, logic hoặc suy luận (30 giây/câu, 40 điểm/câu).
-- Vòng 4 (veDich): ĐÚNG ${vdCount} câu hỏi chuyên sâu (xen kẽ gói 20 điểm/20 giây và 30 điểm/30 giây).
+- Vòng 3 (tangToc): ĐÚNG ${ttCount} câu hỏi tư duy, sắp xếp, logic, đoán quy luật hoặc video "Đây là gì?" (30 giây/câu, 40 điểm/câu).
+- Vòng 4 (veDich): ĐÚNG ${firstBatchVd} câu hỏi chuyên sâu (xen kẽ gói 20 điểm/20 giây và 30 điểm/30 giây).
+${roundTopicsText ? `\nCHỦ ĐỀ RIÊNG TỪNG VÒNG:\n${roundTopicsText}\n` : ""}
 
 YÊU CẦU NỘI DUNG:
 - Đây là gói đề hoàn toàn mới, tránh trùng lặp các câu hỏi sáo rỗng.
 - Phân bổ đa dạng các lĩnh vực xoay quanh chủ đề (nếu chủ đề là kiến thức tổng hợp thì trải đều Lịch sử, Khoa học, Vũ trụ, Địa lý, Văn học, Âm nhạc, Điện ảnh, Thể thao, Công nghệ).
 - Nếu có câu hỏi Âm nhạc, đặt "mediaType": "YOUTUBE" và cung cấp "musicQuery" dạng "[Tên bài hát] [Ca sĩ] official audio".`;
 
-      const { raw: aiRaw, usedProvider } = await callAIProvider(
-        userPrompt,
-        systemPrompt,
-        provider,
-        apiKey,
-        model
-      );
+      // If vdCount > 10, split remaining Về Đích into parallel batch calls (max 12 per call) so token limits never truncate!
+      const extraVdBatches: number[] = [];
+      let remVd = vdCount - firstBatchVd;
+      while (remVd > 0) {
+        const batchSize = Math.min(12, remVd);
+        extraVdBatches.push(batchSize);
+        remVd -= batchSize;
+      }
+
+      const mainPromise = callAIProvider(userPrompt, systemPrompt, provider, apiKey, model);
+      const extraVdPromises = extraVdBatches.map((batchSize, bIdx) => {
+        const vdTopic = req.roundTopics?.veDich || topic;
+        const vdSys = `Bạn là ban cố vấn Olympia. Hãy tạo ĐÚNG ${batchSize} câu hỏi Vòng 4 (Về Đích) hoàn toàn khác nhau, bằng Tiếng Việt, trả về JSON thuần túy dạng: { "veDich": [ ... ] } với cấu trúc mỗi phần tử giống hệt schema veDich (prompt, category, type: SINGLE/MULTIPLE/REORDER/RANGE/TYPE_ANSWER, mediaType, imageQuery, options, correctAnswer, correctAnswers, acceptedAnswers, correctOrder, rangeMin, rangeMax, rangeCorrect, rangeTolerance, timeLimit: 20 hoặc 30, points: 20 hoặc 30, explanation).`;
+        const vdPrompt = `Tạo ĐÚNG ${batchSize} câu hỏi Về Đích mới lạ (lô #${bIdx + 2}, Session #${sessionNonce}-${bIdx}) cho chủ đề: "${vdTopic}". Độ khó: ${difficulty}. Đa dạng lĩnh vực (Lịch sử, Địa lý, Khoa học, Văn học, Nghệ thuật, Công nghệ, Thể thao, Đời sống) và đa dạng dạng câu hỏi.`;
+        return callAIProvider(vdPrompt, vdSys, provider, apiKey, model).catch(() => null);
+      });
+
+      const [{ raw: aiRaw, usedProvider }, ...extraVdResults] = await Promise.all([
+        mainPromise,
+        ...extraVdPromises,
+      ]);
       const parsed = cleanAndParseJSON<any>(aiRaw);
+      const extraVdItems: any[] = [];
+      for (const res of extraVdResults) {
+        if (!res?.raw) continue;
+        try {
+          const p = cleanAndParseJSON<any>(res.raw);
+          if (Array.isArray(p?.veDich)) extraVdItems.push(...p.veDich);
+          else if (Array.isArray(p?.questions)) extraVdItems.push(...p.questions);
+        } catch {}
+      }
 
       if (parsed) {
         const normalizeOlympiaQuestion = (
@@ -902,6 +976,16 @@ YÊU CẦU NỘI DUNG:
                 : 20
               : defaultTime;
 
+          const cleanClues = Array.isArray(q.videoClues)
+            ? q.videoClues.map((c: any) => String(c ?? "").trim()).filter(Boolean)
+            : undefined;
+          const resolvedMediaType =
+            q.mediaType === "YOUTUBE"
+              ? "YOUTUBE"
+              : q.mediaType === "CLUE_VIDEO" || (cleanClues && cleanClues.length > 0)
+              ? "CLUE_VIDEO"
+              : "NONE";
+
           return {
             id: `${idPrefix}-${Date.now()}-${idx}`,
             round,
@@ -922,7 +1006,9 @@ YÊU CẦU NỘI DUNG:
             rangeMax,
             rangeCorrect,
             rangeTolerance,
-            mediaType: q.mediaType === "YOUTUBE" ? "YOUTUBE" : "NONE",
+            ...(q.imageQuery ? { imageQuery: String(q.imageQuery).trim() } : {}),
+            ...(cleanClues && cleanClues.length > 0 ? { videoClues: cleanClues } : {}),
+            mediaType: resolvedMediaType,
             musicQuery: q.musicQuery,
             youtubeUrl: q.youtubeUrl,
             youtubeStart: q.youtubeStart || 0,
@@ -946,37 +1032,83 @@ YÊU CẦU NỘI DUNG:
             )
           : [];
 
-        const vdQuestions: Question[] = Array.isArray(parsed.veDich)
-          ? parsed.veDich.map((q: any, i: number) =>
-              normalizeOlympiaQuestion(q, "VE_DICH", "ai-vd", i, i % 2 === 0 ? 20 : 30, i % 2 === 0 ? 20 : 30)
-            )
-          : [];
+        const rawVdList = [
+          ...(Array.isArray(parsed.veDich) ? parsed.veDich : []),
+          ...extraVdItems,
+        ];
+        const vdQuestions: Question[] = rawVdList.map((q: any, i: number) =>
+          normalizeOlympiaQuestion(q, "VE_DICH", "ai-vd", i, i % 2 === 0 ? 20 : 30, i % 2 === 0 ? 20 : 30)
+        );
 
-        // Backfill any missing round from Smart Fallback so all 4 Olympia rounds are always complete
-        if (kdQuestions.length === 0 || ttQuestions.length === 0 || vdQuestions.length === 0) {
-          const fallback = generateSmartFallback(topic, "OLYMPIA", kdCount + cnvRowCount + ttCount + vdCount, difficulty);
-          if (kdQuestions.length === 0) {
-            kdQuestions.push(...fallback.questions.filter((q) => q.round === "KHOI_DONG"));
-          }
-          if (ttQuestions.length === 0) {
-            ttQuestions.push(...fallback.questions.filter((q) => q.round === "TANG_TOC"));
-          }
-          if (vdQuestions.length === 0) {
-            vdQuestions.push(...fallback.questions.filter((q) => q.round === "VE_DICH"));
-          }
-        }
-
-        const questions: Question[] = deduplicateQuestions([
+        // Deduplicate across all rounds first
+        let questions: Question[] = deduplicateQuestions([
           ...kdQuestions,
           ...ttQuestions,
           ...vdQuestions,
         ]);
 
+        const countRound = (r: string) => questions.filter((q) => q.round === r).length;
+        const missingKd = Math.max(0, kdCount - countRound("KHOI_DONG"));
+        const missingTt = Math.max(0, ttCount - countRound("TANG_TOC"));
+        const missingVd = Math.max(0, vdCount - countRound("VE_DICH"));
+
+        // If any round is short after deduplication, do 1 focused AI top-up call excluding existing answers
+        if (missingKd > 0 || missingTt > 0 || missingVd > 0) {
+          try {
+            const existingAnswers = questions.map((q) => q.correctAnswer).slice(0, 40).join(", ");
+            const topUpSys = `Tạo bổ sung câu hỏi Olympia còn thiếu bằng Tiếng Việt, trả về JSON thuần túy { "khoiDong": [...], "tangToc": [...], "veDich": [...] }. TUYỆT ĐỐI KHÔNG lặp lại các đáp án sau: ${existingAnswers}`;
+            const topUpPrompt = `Chủ đề: "${topic}", độ khó: ${difficulty}. Tạo bổ sung ĐÚNG: khoiDong=${missingKd} câu, tangToc=${missingTt} câu, veDich=${missingVd} câu.`;
+            const { raw: topUpRaw } = await callAIProvider(topUpPrompt, topUpSys, provider, apiKey, model);
+            const topUpParsed = cleanAndParseJSON<any>(topUpRaw);
+            const extraAll: Question[] = [
+              ...(Array.isArray(topUpParsed?.khoiDong)
+                ? topUpParsed.khoiDong.map((q: any, i: number) =>
+                    normalizeOlympiaQuestion(q, "KHOI_DONG", "ai-kd-top", i, 10, 10)
+                  )
+                : []),
+              ...(Array.isArray(topUpParsed?.tangToc)
+                ? topUpParsed.tangToc.map((q: any, i: number) =>
+                    normalizeOlympiaQuestion(q, "TANG_TOC", "ai-tt-top", i, 30, 40)
+                  )
+                : []),
+              ...(Array.isArray(topUpParsed?.veDich)
+                ? topUpParsed.veDich.map((q: any, i: number) =>
+                    normalizeOlympiaQuestion(q, "VE_DICH", "ai-vd-top", i, i % 2 === 0 ? 20 : 30, i % 2 === 0 ? 20 : 30)
+                  )
+                : []),
+            ];
+            questions = deduplicateQuestions([...questions, ...extraAll]);
+          } catch {}
+        }
+
+        // Enforce exact requested counts per round (trim excess or backfill remaining from Smart Fallback)
+        if (countRound("KHOI_DONG") < kdCount || countRound("TANG_TOC") < ttCount || countRound("VE_DICH") < vdCount) {
+          const fallback = generateSmartFallback(topic, "OLYMPIA", kdCount + cnvRowCount + ttCount + vdCount + 8, difficulty, req.olympiaCounts);
+          const addMissing = (round: "KHOI_DONG" | "TANG_TOC" | "VE_DICH", target: number) => {
+            const pool = fallback.questions.filter((q) => q.round === round);
+            for (const cand of pool) {
+              if (countRound(round) >= target) break;
+              const merged = deduplicateQuestions([...questions, cand]);
+              if (merged.length > questions.length) {
+                questions = merged;
+              }
+            }
+          };
+          addMissing("KHOI_DONG", kdCount);
+          addMissing("TANG_TOC", ttCount);
+          addMissing("VE_DICH", vdCount);
+        }
+
+        const finalKd = questions.filter((q) => q.round === "KHOI_DONG").slice(0, kdCount);
+        const finalTt = questions.filter((q) => q.round === "TANG_TOC").slice(0, ttCount);
+        const finalVd = questions.filter((q) => q.round === "VE_DICH").slice(0, vdCount);
+        questions = [...finalKd, ...finalTt, ...finalVd];
+
         // Automatically fetch and attach real YouTube links for music questions in Olympia rounds
         await enrichMusicQuestionsWithYouTube(questions);
 
-        // Automatically attach high-quality Unsplash images for all non-video questions in Olympia
-        enrichQuestionsWithImages(questions);
+        // Automatically attach subject-matched images for all non-video questions in Olympia
+        await enrichQuestionsWithImages(questions);
 
         const finalTitle = String(parsed.title || `Olympia: ${topic}`).trim();
         const finalTopic = String(parsed.topic || topic).trim();
@@ -988,7 +1120,7 @@ YÊU CẦU NỘI DUNG:
         const rawCnvRows = Array.isArray(parsed.cnv?.rows) ? parsed.cnv.rows : [];
         const cnvRows =
           rawCnvRows.length > 0
-            ? rawCnvRows.map((r: any, idx: number) => ({
+            ? rawCnvRows.slice(0, cnvRowCount).map((r: any, idx: number) => ({
                 rowNumber: idx + 1,
                 question: String(r.question || `Gợi ý hàng ngang số ${idx + 1}`).trim(),
                 answer: String(r.answer || `GỢI Ý ${idx + 1}`)
@@ -996,7 +1128,7 @@ YÊU CẦU NỘI DUNG:
                   .toUpperCase(),
                 isRevealed: false,
               }))
-            : generateSmartFallback(topic, "OLYMPIA", 18, difficulty).cnvData!.rows;
+            : generateSmartFallback(topic, "OLYMPIA", 18, difficulty, req.olympiaCounts).cnvData!.rows;
 
         const piecesCount = Math.min(10, Math.max(5, cnvRows.length + 1));
         const cnvImageQuery = String(parsed.cnv?.imageQuery || mainKeyword).trim();
@@ -1030,7 +1162,7 @@ YÊU CẦU NỘI DUNG:
           questions,
           cnvData,
           source: usedProvider,
-          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia (${kdQuestions.length} Khởi động, ${cnvRows.length} hàng ngang CNV "${mainKeyword}", ${ttQuestions.length} Tăng tốc, ${vdQuestions.length} Về đích).`,
+          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia (${finalKd.length} Khởi động, ${cnvRows.length} hàng ngang CNV "${mainKeyword}", ${finalTt.length} Tăng tốc, ${finalVd.length} Về đích).`,
         };
       }
     }
@@ -1054,7 +1186,7 @@ YÊU CẦU NỘI DUNG:
     };
   }
 
-  return generateSmartFallback(topic, format, questionCount, difficulty);
+  return generateSmartFallback(topic, format, questionCount, difficulty, req.olympiaCounts);
 }
 
 function shuffleArray<T>(arr: T[]): T[] {
@@ -1074,7 +1206,8 @@ function generateSmartFallback(
   topic: string,
   format: "STANDARD" | "OLYMPIA",
   count: number = 20,
-  difficulty: string = "Trung bình"
+  difficulty: string = "Trung bình",
+  olympiaCounts?: OlympiaRoundCounts
 ): AIGenerateResponse {
   if (format === "STANDARD") {
     const templates: Question[] = [
@@ -1398,10 +1531,10 @@ function generateSmartFallback(
   }
 
   // Olympia Format Fallback
-  const totalCount = Math.min(40, Math.max(12, count || 16));
-  const kdCount = Math.max(4, Math.round((totalCount - 4) * 0.45));
-  const ttCount = Math.max(3, Math.round((totalCount - 4) * 0.28));
-  const vdCount = Math.max(3, totalCount - 4 - kdCount - ttCount);
+  const totalCount = Math.max(12, count || 16);
+  const kdCount = Math.max(1, olympiaCounts?.khoiDong ?? Math.round((totalCount - 4) * 0.45));
+  const ttCount = Math.max(1, olympiaCounts?.tangToc ?? Math.round((totalCount - 4) * 0.28));
+  const vdCount = Math.max(1, olympiaCounts?.veDich ?? Math.max(3, totalCount - 4 - kdCount - ttCount));
 
   const kdPool = [
     {
