@@ -1,8 +1,9 @@
 import { Question, CNVData, OlympiaRoundType } from "@/features/questions/types";
 import { searchYouTubeVideo, verifyYouTubeEmbeddable } from "./youtube";
 import { extractYouTubeId, isValidImageUrl } from "./media";
-import { getUnsplashImageForQuestion, searchImageForKeyword } from "./unsplash";
+import { getUnsplashImageForQuestion, searchImageForKeyword, searchStrictImageForKeyword } from "./unsplash";
 import { getVerifiedMusicQuizQuestions } from "./vpop-music-database";
+import { shuffleQuestionOptions } from "./utils";
 
 export type AIProvider = "DEEPSEEK" | "GEMINI";
 
@@ -334,25 +335,39 @@ function deduplicateQuestions(questions: Question[]): Question[] {
 }
 
 /**
- * Automatically attach subject-matched images (Wikipedia for imageQuery, curated Unsplash by category)
+ * Automatically attach subject-matched images:
+ * - For CLUE_VIDEO: always fetch a real background image to unblur progressively.
+ * - For regular questions: ONLY attach an image when AI explicitly provided imageQuery AND a real photo is found (no random stock clutter on pure text questions).
  */
 async function enrichQuestionsWithImages(questions: Question[]): Promise<void> {
   await Promise.all(
-    questions.map(async (q: any, idx) => {
+    questions.map(async (q: any) => {
       // If it's already a YouTube video or has youtubeUrl, leave as YOUTUBE
       if (q.mediaType === "YOUTUBE" || q.youtubeUrl) {
         return;
       }
 
       if (!q.imageUrl || !isValidImageUrl(q.imageUrl)) {
-        if (q.mediaType !== "CLUE_VIDEO") {
-          q.mediaType = "IMAGE";
-        }
         const query = typeof q.imageQuery === "string" ? q.imageQuery.trim() : "";
-        q.imageUrl = query
-          ? await searchImageForKeyword(query, q.category)
-          : getUnsplashImageForQuestion(q.category, q.prompt, idx);
-        q.imageEffect = "NONE";
+        if (q.mediaType === "CLUE_VIDEO") {
+          q.imageUrl = await searchImageForKeyword(query || q.category || "knowledge", q.category);
+          q.imageEffect = "NONE";
+          return;
+        }
+
+        if (query) {
+          const found = await searchStrictImageForKeyword(query);
+          if (found) {
+            q.mediaType = "IMAGE";
+            q.imageUrl = found;
+            q.imageEffect = "NONE";
+            return;
+          }
+        }
+
+        // Pure text/logic/math question without a verified relevant image: keep NONE
+        q.mediaType = "NONE";
+        q.imageUrl = undefined;
       }
     })
   );
@@ -682,7 +697,7 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
           };
         });
 
-        const questions = deduplicateQuestions(rawQuestions);
+        const questions = shuffleQuestionOptions(deduplicateQuestions(rawQuestions));
 
         // 1. Automatically fetch and attach real YouTube links for music questions
         await enrichMusicQuestionsWithYouTube(questions);
@@ -733,7 +748,7 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
   ],
   "cnv": {
     "mainKeyword": "TỪ KHÓA CHƯỚNG NGẠI VẬT VIẾT HOA (2-4 từ, không dấu câu)",
-    "imageQuery": "Từ khóa ngắn gọn (2-4 từ) để tìm đúng ảnh thật của Từ khóa CNV trên Wikipedia/Google",
+    "imageQuery": "Từ khóa tiếng Anh ngắn (2-4 từ) mô tả bối cảnh/biểu tượng GIÁN TIẾP liên quan đến Từ khóa CNV trên Wikimedia/Wikipedia (không quá lộ đáp án ngay lập tức, không dùng từ trừu tượng chung chung)",
     "rows": [
       {
         "rowNumber": 1,
@@ -798,7 +813,8 @@ QUY TẮC BẮT BUỘC:
    - Mỗi câu hỏi hàng ngang PHẢI LÀ 1 CÂU HỎI ĐỘC LẬP để tìm ra đáp án của riêng hàng ngang đó — TUYỆT ĐỐI KHÔNG nhắc tới bối cảnh của "mainKeyword" (như "ở vùng biển này", "gắn với nhân vật này", "liên quan đến từ khóa...") bên trong câu hỏi hàng ngang!
    - SUY LUẬN 2-3 TẦNG (KHÔNG LỘ SỚM): Hàng ngang 1 và 2 TUYỆT ĐỐI KHÔNG dùng dấu hiệu nổi tiếng nhất của "mainKeyword" (VD: mainKeyword = "NGUYỄN DU" thì CẤM cho hàng ngang 1 là "TRUYỆN KIỀU"; thay vào đó dùng các chi tiết vệ tinh đa lĩnh vực: "NGHI XUÂN", "LỤC BÁT", "THANH HIÊN", "1765"). Người chơi phải ghép từ 3-4 hàng ngang + mảnh ghép ảnh mới suy luận ra được "mainKeyword".
    - TUYỆT ĐỐI CẤM đáp án hàng ngang chứa bất kỳ từ cốt lõi nào của "mainKeyword" (VD: mainKeyword = "CÀ PHÊ" thì CẤM đáp án "CÀ PHÊ SỮA", "HẠT CÀ PHÊ"; thay vào đó dùng: "BUÔN MA THUỘT", "ROBUSTA", "PHIN", "TÂY NGUYÊN").
-   - Bắt buộc cung cấp "imageQuery" chính xác (tên đối tượng/địa danh/sự vật của "mainKeyword") để bức tranh nền CNV hiển thị đúng hình ảnh thật của đáp án!
+   - Bắt buộc cung cấp "imageQuery" bằng tiếng Anh (2-4 từ) mô tả một hình ảnh GỢI Ý GIÁN TIẾP / BỐI CẢNH / BIỂU TƯỢNG liên quan chặt chẽ tới "mainKeyword" (VD: mainKeyword = "NGUYỄN DU" -> "Vietnamese calligraphy brush ink"; mainKeyword = "QUANG HỢP" -> "sunlight green leaf forest"; mainKeyword = "ĐIỆN BIÊN PHỦ" -> "Muong Thanh valley mountains"). Tuyệt đối tránh từ khóa chung chung không liên quan và tránh ảnh có chữ lộ đáp án!
+   - Với các câu hỏi Khởi động / Tăng tốc / Về đích: CHỈ điền "imageQuery" (bằng tiếng Anh, 2-4 từ cụ thể, không lộ đáp án) cho câu cần minh họa trực quan (địa danh, tác phẩm, hiện tượng, "CLUE_VIDEO"); câu hỏi chữ/toán/logic thuần túy thì để "imageQuery": "" để không chèn ảnh linh tinh.
 3. Vòng Tăng Tốc ("tangToc") và Về Đích ("veDich"): ĐA DẠNG HÓA 5 dạng câu hỏi ("SINGLE", "MULTIPLE", "REORDER", "RANGE", "TYPE_ANSWER"), đảm bảo "options" / "correctOrder" / "correctAnswers" / "rangeCorrect" khớp chuẩn xác.
    - ĐẶC BIỆT CHO TĂNG TỐC ("tangToc"):
      + BẮT BUỘC có ít nhất 1 câu dạng "ĐÂY LÀ GÌ?" kiểu video gợi ý tuần tự: đặt "mediaType": "CLUE_VIDEO", "type": "TYPE_ANSWER", kèm mảng "videoClues" gồm 4-5 dữ kiện ngắn xếp từ khó/trừu tượng đến rõ dần (mỗi dữ kiện mở ra theo thời gian 30s) và "imageQuery" chính xác để làm ảnh nền mờ dần!
@@ -1102,7 +1118,7 @@ YÊU CẦU NỘI DUNG:
         const finalKd = questions.filter((q) => q.round === "KHOI_DONG").slice(0, kdCount);
         const finalTt = questions.filter((q) => q.round === "TANG_TOC").slice(0, ttCount);
         const finalVd = questions.filter((q) => q.round === "VE_DICH").slice(0, vdCount);
-        questions = [...finalKd, ...finalTt, ...finalVd];
+        questions = shuffleQuestionOptions([...finalKd, ...finalTt, ...finalVd]);
 
         // Automatically fetch and attach real YouTube links for music questions in Olympia rounds
         await enrichMusicQuestionsWithYouTube(questions);

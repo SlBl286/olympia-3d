@@ -3,13 +3,12 @@
 import React, { useState } from "react";
 import { useGameStore } from "@/features/game/stores/useGameStore";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
-import { RoundTabBar } from "@/features/game/components/RoundTabBar";
 import { PlayerCardsBar } from "@/features/game/components/PlayerCardsBar";
 import { KhoiDongRoundView } from "@/features/game/components/KhoiDongRoundView";
 import { VuotCNVRoundView } from "@/features/game/components/VuotCNVRoundView";
 import { TangTocRoundView } from "@/features/game/components/TangTocRoundView";
 import { VeDichRoundView } from "@/features/game/components/VeDichRoundView";
-import { Trophy, RotateCcw, CheckCircle2, ShieldAlert, Pause, Play, Crown, X } from "lucide-react";
+import { Trophy, RotateCcw, CheckCircle2, ShieldAlert, Pause, Play, Crown, X, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
@@ -17,6 +16,7 @@ import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 interface Olympia2DArenaViewProps {
   roomTitle: string;
+  pinCode?: string;
   onExit?: () => void;
   isHost?: boolean;
   currentPlayerId?: string;
@@ -28,6 +28,7 @@ interface Olympia2DArenaViewProps {
 
 export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
   roomTitle,
+  pinCode,
   onExit,
   isHost = false,
   currentPlayerId,
@@ -78,25 +79,47 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
     }
   };
 
+  const roundLabelMap: Record<string, string> = {
+    KHOI_DONG: "V1: Khởi Động",
+    VUOT_CNV: "V2: Vượt CNV",
+    TANG_TOC: "V3: Tăng Tốc",
+    VE_DICH: "V4: Về Đích",
+    FINISHED: "Tổng Kết",
+  };
+
   return (
-    <div className="w-full flex flex-col gap-2 pb-4">
-      {/* --- COMPACT TOP HEADER BAR --- */}
-      <div className="bg-[#FFFDF9] rounded-2xl border-2 border-black px-3.5 py-2 shadow-[2px_3px_0px_#000] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[#FFB74D] border-2 border-black flex items-center justify-center text-base shadow-[1px_1px_0px_#000] shrink-0">
-            👑
-          </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-black uppercase text-black bg-[#C7F284] px-2 py-0.5 rounded-full border border-black shrink-0">
-              Olympia
+    <div className="w-full min-h-[calc(100vh-14px)] flex flex-col gap-2 pb-2">
+      {/* --- MERGED COMPACT TOP HEADER BAR (Exit + PIN + Title + Round + Controls) --- */}
+      <div className="bg-[#FFFDF9] rounded-2xl border-2 border-black px-3 py-1.5 shadow-[2px_2px_0px_#000] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          {onExit && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                onExit();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 border-2 border-black text-[11px] font-black text-slate-800 shadow-[1px_1px_0px_#000] shrink-0"
+              title="Rời về danh sách phòng"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Danh sách</span>
+            </button>
+          )}
+          {pinCode && (
+            <span className="text-[11px] font-mono font-black text-slate-900 bg-[#FFE58F] px-2.5 py-1 rounded-xl border-2 border-black shadow-[1px_1px_0px_#000] shrink-0">
+              PIN: {pinCode}
             </span>
-            <h1 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight truncate">
-              {roomTitle}
-            </h1>
-          </div>
+          )}
+          <span className="text-[10px] font-black uppercase text-black bg-[#C7F284] px-2 py-0.5 rounded-full border border-black shrink-0">
+            {roundLabelMap[currentRound] || "Olympia"}
+          </span>
+          <h1 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight truncate max-w-[220px] sm:max-w-md">
+            {roomTitle}
+          </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {isHost && onTogglePause && (
             <button
               type="button"
@@ -105,7 +128,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
                 onTogglePause();
               }}
               className={cn(
-                "flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all",
+                "flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-black border-2 border-black shadow-[1.5px_1.5px_0px_#000] active:translate-y-[1px] transition-all",
                 gameState?.isPaused || gameState?.olympia?.isPaused
                   ? "bg-[#C7F284] text-black"
                   : "bg-[#FFE58F] text-amber-950"
@@ -113,12 +136,12 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
             >
               {gameState?.isPaused || gameState?.olympia?.isPaused ? (
                 <>
-                  <Play className="w-3.5 h-3.5 fill-black" />
+                  <Play className="w-3 h-3 fill-black" />
                   <span>Tiếp tục</span>
                 </>
               ) : (
                 <>
-                  <Pause className="w-3.5 h-3.5 fill-amber-950" />
+                  <Pause className="w-3 h-3 fill-amber-950" />
                   <span>Tạm dừng</span>
                 </>
               )}
@@ -133,9 +156,9 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
                   setSavedStatus(null);
                 }
               }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border-2 border-black text-xs font-black hover:bg-slate-50 transition-colors shadow-[1px_2px_0px_#000]"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border-2 border-black text-[11px] font-black hover:bg-slate-50 transition-colors shadow-[1.5px_1.5px_0px_#000]"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Làm mới
+              <RotateCcw className="w-3 h-3" /> <span className="hidden sm:inline">Làm mới</span>
             </button>
           )}
 
@@ -145,40 +168,27 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
               sound.playClick();
               setShowLeaderboardModal(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black text-xs font-black border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#FFB74D] hover:bg-[#ffa726] text-black text-[11px] font-black border-2 border-black shadow-[1.5px_1.5px_0px_#000] active:translate-y-[1px] transition-all"
           >
-            <Trophy className="w-3.5 h-3.5" /> Xếp hạng
+            <Trophy className="w-3 h-3" /> <span>Xếp hạng</span>
           </button>
         </div>
       </div>
 
       {/* --- HOST PAUSED BANNER --- */}
       {(gameState?.isPaused || gameState?.olympia?.isPaused) && (
-        <div className="w-full bg-[#FFE58F] text-amber-950 p-3.5 rounded-2xl border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-between text-xs sm:text-sm font-black animate-pulse">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-xl bg-amber-400 border border-black flex items-center justify-center font-black">
-              ⏸
-            </div>
-            <div>
-              <div>Trận đấu Olympia đang tạm dừng bởi chủ phòng</div>
-              <div className="text-[11px] font-bold text-amber-800">
-                {isHost
-                  ? "Bấm nút 'Tiếp tục' ở góc trên để tiếp tục đồng hồ và cho thí sinh bấm chuông"
-                  : "Vui lòng chờ chủ phòng tiếp tục ván đấu"}
-              </div>
-            </div>
-          </div>
+        <div className="w-full bg-[#FFE58F] text-amber-950 px-3 py-2 rounded-xl border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-between text-xs font-black animate-pulse">
+          <span>
+            ⏸ Trận đấu Olympia đang tạm dừng {isHost ? "(Bấm 'Tiếp tục' ở góc trên để tiếp tục)" : "(Chờ chủ phòng)"}
+          </span>
         </div>
       )}
 
-      {/* --- 4 ROUNDS TAB SELECTOR --- */}
-      <RoundTabBar />
-
-      {/* --- 4 CONTESTANT STATUS CARDS --- */}
+      {/* --- CONTESTANT STATUS CARDS (1 compact row) --- */}
       <PlayerCardsBar />
 
-      {/* --- ACTIVE ROUND VIEW --- */}
-      <div className="w-full">
+      {/* --- ACTIVE ROUND VIEW (Centered vertically in remaining viewport) --- */}
+      <div className="w-full flex-1 flex items-center justify-center py-2">
         {currentRound === "KHOI_DONG" && (
           <KhoiDongRoundView
             isHost={isHost}
@@ -357,12 +367,6 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <Link
-                href="/game/result/match-2026-chungket"
-                className="px-6 py-2.5 rounded-full bg-[#FFB74D] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] hover:scale-105 transition-all"
-              >
-                👑 Xem bục vinh danh
-              </Link>
               <Link
                 href="/leaderboard"
                 className="px-6 py-2.5 rounded-full bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_3px_0px_#000] hover:scale-105 transition-all flex items-center gap-1.5"

@@ -1583,7 +1583,17 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
               >
                 {reorderItems.map((item, idx) => {
                   const isCorrectSlot = showAnswerReveal && idx <= revealedCorrectUpTo;
-                  const isPendingSlot = showAnswerReveal && idx > revealedCorrectUpTo;
+                  const reorderColors = [
+                    "bg-[#FFADAD]",
+                    "bg-[#9BF6FF]",
+                    "bg-[#FFD6A5]",
+                    "bg-[#BDB2FF]",
+                    "bg-[#FDFFB6]",
+                    "bg-[#FFC6FF]",
+                  ];
+                  const origSrc = currentQ.options || currentQ.correctOrder || reorderItems;
+                  const origIdx = origSrc.indexOf(item);
+                  const itemBg = reorderColors[(origIdx !== -1 ? origIdx : idx) % reorderColors.length];
 
                   return (
                     <div
@@ -1607,11 +1617,11 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
                           ? showAnswerReveal
                             ? isCorrectSlot
                               ? "bg-[#C7F284] text-black border-black ring-2 ring-emerald-500 shadow-[2px_3px_0px_#059669] z-10"
-                              : "bg-white text-slate-500 border-dashed border-amber-400 opacity-60"
-                            : "bg-white text-slate-800"
-                          : "bg-white hover:bg-slate-50 cursor-grab active:cursor-grabbing",
+                              : `${itemBg} text-slate-800 border-dashed opacity-75`
+                            : `${itemBg} text-slate-900`
+                          : `${itemBg} text-slate-950 cursor-grab active:cursor-grabbing`,
                         draggingIndex === idx &&
-                          "opacity-50 scale-[1.02] shadow-[0_8px_16px_rgba(0,0,0,0.2)] ring-2 ring-indigo-500 z-30"
+                          "opacity-75 scale-[1.02] shadow-[0_8px_16px_rgba(0,0,0,0.2)] ring-2 ring-black z-30"
                       )}
                     >
                       {/* Left: Drag Handle, Number Badge, Text */}
@@ -1652,32 +1662,7 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
                             </span>
                           )
                         ) : !isAnswered ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0 || Boolean(gameState?.isPaused)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleMoveReorder(idx, "UP");
-                              }}
-                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black font-black text-[11px] flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
-                              title="Lên trên"
-                            >
-                              ▲
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === reorderItems.length - 1 || Boolean(gameState?.isPaused)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleMoveReorder(idx, "DOWN");
-                              }}
-                              className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black font-black text-[11px] flex items-center justify-center disabled:opacity-30 active:scale-95 transition-all"
-                              title="Xuống dưới"
-                            >
-                              ▼
-                            </button>
-                          </div>
+                          <GripVertical className="w-5 h-5 text-black/70 shrink-0 cursor-grab" />
                         ) : null}
                       </div>
                     </div>
@@ -1981,7 +1966,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
                     ref={explanationIframeRef}
                     src={explanationYoutubeEmbed}
                     title="Explanation Video"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                     className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
                   />
                   {/* Top masking bar with lively music indicator */}
@@ -2092,7 +2078,8 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
                         ref={youtubeIframeRef}
                         src={youtubeEmbed}
                         title="YouTube Video"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
                       />
                       {/* Top masking bar */}

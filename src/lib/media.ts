@@ -70,8 +70,21 @@ export function getYouTubeEmbedUrl(url?: string, options?: YouTubeEmbedOptions):
     params.set("cc_load_policy", "0");
   }
 
-  // Enable JS API for pause/play postMessage control
-  params.set("enablejsapi", "1");
+  // Enable JS API only in secure contexts (HTTPS or localhost) because YouTube rejects
+  // enablejsapi=1 + non-HTTPS LAN IP origins with "Video unavailable"
+  const isSecure =
+    typeof window !== "undefined" &&
+    (window.isSecureContext ||
+      window.location?.hostname === "localhost" ||
+      window.location?.hostname === "127.0.0.1");
+
+  if (isSecure) {
+    params.set("enablejsapi", "1");
+    if (window.location?.origin) {
+      params.set("origin", window.location.origin);
+      params.set("widget_referrer", window.location.origin);
+    }
+  }
 
   // Only enable native looping if explicitly requested (so videos pause at the cut point for guessing)
   if (options?.loop === true) {

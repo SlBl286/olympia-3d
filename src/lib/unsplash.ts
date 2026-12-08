@@ -168,28 +168,27 @@ export function getUnsplashImageForQuestion(category?: string, prompt?: string, 
   return defaultList[index % defaultList.length];
 }
 
-/**
- * Search Wikipedia (vi + en) for a real high-resolution image matching the exact CNV keyword/subject.
- * Falls back to curated Unsplash pool if no image is found.
- */
-export async function searchImageForKeyword(
-  query: string,
-  fallbackCategory?: string
-): Promise<string> {
-  const cleanQuery = (query || "").trim();
-  if (!cleanQuery) {
-    return getUnsplashImageForQuestion(fallbackCategory, query, 0);
-  }
+const BAD_IMAGE_TITLE_PATTERN =
+  /(\.svg(\?|$)|flag_of|map_of|locator|coat_of_arms|seal_of|emblem_of|logo|icon|disambig|blank|stub|diagram|chart|signature)/i;
 
-  const endpoints = [
-    `https://vi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1000&format=json&origin=*`,
-    `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1000&format=json&origin=*`,
+/**
+ * Search Wikipedia (en + vi) and Wikimedia Commons for a real photo matching a query.
+ * Filters out SVGs, flags, maps, logos, and icons. Returns null if nothing relevant is found.
+ */
+export async function searchStrictImageForKeyword(query: string): Promise<string | null> {
+  const cleanQuery = (query || "").trim();
+  if (!cleanQuery) return null;
+
+  // 1. Try English & Vietnamese Wikipedia pageimages first (usually clean subject photos)
+  const wikiEndpoints = [
+    `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1000&format=json&origin=*`,
+    `https://vi.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1000&format=json&origin=*`,
   ];
 
-  for (const url of endpoints) {
+  for (const url of wikiEndpoints) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
+      const timeout = setTimeout(() => controller.abort(), 3500);
       const res = await fetch(url, {
         signal: controller.signal,
         headers: { "User-Agent": "OlympiaQuizApp/1.0" },
@@ -201,7 +200,7 @@ export async function searchImageForKeyword(
       const sorted = (pages as any[]).sort((a, b) => (a.index || 99) - (b.index || 99));
       for (const page of sorted) {
         const src: string | undefined = page?.thumbnail?.source;
-        if (src && !/\.svg(\?|$)/i.test(src)) {
+        if (src && !BAD_IMAGE_TITLE_PATTERN.test(src)) {
           return src;
         }
       }
@@ -210,5 +209,52 @@ export async function searchImageForKeyword(
     }
   }
 
-  return getUnsplashImageForQuestion(fallbackCategory, cleanQuery, 0);
+  // 2. Try Wikimedia Commons File search (great for descriptive English queries like "Muong Thanh valley mountains")
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+      cleanQuery
+    )}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=1000&format=json&origin=*`;
+    const res = await fetch(commonsUrl, {
+      signal: controller.signal,
+      headers: { "User-Agent": "OlympiaQuizApp/1.0" },
+    });
+    clearTimeout(timeout);
+    if (res.ok) {
+      const data = await res.json();
+      const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+      const sorted = (pages as any[]).sort((a, b) => (a.index || 99) - (b.index || 99));
+      for (const page of sorted) {
+        const info = page?.imageinfo?.[0];
+        const src: string | undefined = info?.thumburl || info?.url;
+        const mime: string = info?.mime || "";
+        if (
+          src &&
+          /^image\/(jpeg|jpg|png|webp)$/i.test(mime) &&
+          !BAD_IMAGE_TITLE_PATTERN.test(src) &&
+          !BAD_IMAGE_TITLE_PATTERN.test(page?.title || "")
+        ) {
+          return src;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+/**
+ * Search Wikipedia / Wikimedia Commons for a real high-resolution image matching the keyword.
+ * Falls back to curated Unsplash pool if no image is found (used for CNV / CLUE_VIDEO).
+ */
+export async function searchImageForKeyword(
+  query: string,
+  fallbackCategory?: string
+): Promise<string> {
+  const strict = await searchStrictImageForKeyword(query);
+  if (strict) return strict;
+  return getUnsplashImageForQuestion(fallbackCategory, query, 0);
 }

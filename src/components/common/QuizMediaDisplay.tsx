@@ -21,17 +21,24 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
   isPaused = false,
 }) => {
   const [isMuted, setIsMuted] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  const youtubeEmbed = question.youtubeUrl
-    ? getYouTubeEmbedUrl(question.youtubeUrl, {
-        start: question.youtubeStart || 0,
-        end: question.youtubeEnd || (question.youtubeStart || 0) + maxDuration,
-        autoplay: question.youtubeAutoplay !== false,
-        mute: isMuted,
-        hideControls: true,
-      })
-    : null;
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const youtubeEmbed =
+    mounted && question.youtubeUrl
+      ? getYouTubeEmbedUrl(question.youtubeUrl, {
+          start: question.youtubeStart || 0,
+          end: question.youtubeEnd || (question.youtubeStart || 0) + maxDuration,
+          autoplay: question.youtubeAutoplay !== false,
+          mute: isMuted,
+          hideControls: true,
+        })
+      : null;
 
   // Host pause / resume video control
   useEffect(() => {
@@ -141,10 +148,12 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
         <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
           {/* Shift & scale iframe by 135% centered to completely crop out YouTube title, avatar, share buttons and bottom logo/controls */}
           <iframe
+            key={`${youtubeEmbed}-${reloadKey}`}
             ref={iframeRef}
             src={youtubeEmbed}
             title="Video minh họa câu hỏi"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
           />
 
@@ -162,24 +171,34 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
           {/* Transparent click blocker to completely hide YouTube hover controls and overlays */}
           <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
 
-          {/* Sound toggle button */}
-          <button
-            type="button"
-            onClick={() => setIsMuted(!isMuted)}
-            className="absolute top-2.5 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-          >
-            {isMuted ? (
-              <>
-                <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                <span>Bật âm thanh</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
-                <span>Đang phát tiếng</span>
-              </>
-            )}
-          </button>
+          {/* Controls: Reload + Sound toggle */}
+          <div className="absolute top-2.5 right-3 z-30 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              title="Tải lại video"
+              className="px-2.5 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md shadow-md transition-all active:scale-95"
+            >
+              ↻
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsMuted(!isMuted)}
+              className="px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
+            >
+              {isMuted ? (
+                <>
+                  <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Bật âm thanh</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
+                  <span>Đang phát tiếng</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       ) : isClueVideo ? (
         <div className="relative w-full aspect-video min-h-[210px] sm:min-h-[240px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-slate-950 flex flex-col justify-between p-3.5 sm:p-4 select-none">
@@ -260,7 +279,7 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
           </div>
         </div>
       ) : hasImage ? (
-        <div className="relative w-full max-h-48 sm:max-h-52 aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black flex items-center justify-center">
+        <div className="relative w-full max-h-60 sm:max-h-72 aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black flex items-center justify-center">
           <img
             src={question.imageUrl}
             alt="Minh họa câu hỏi"

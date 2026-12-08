@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useGameStore } from "@/features/game/stores/useGameStore";
 import { HelpCircle, Key, Eye, CheckCircle, ArrowRight, Trophy, Bell, AlertCircle, Sparkles, Check, X, Clock } from "lucide-react";
 import { sound } from "@/lib/sound";
@@ -79,6 +79,8 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
   // Self-only row answering state
   const selfId = currentPlayerId || players[0]?.id || "";
   const [myRowAnswer, setMyRowAnswer] = useState("");
+  const rowInputRef = useRef<HTMLInputElement>(null);
+  const obstacleInputRef = useRef<HTMLInputElement>(null);
   const [localRowGradingResult, setLocalRowGradingResult] = useState<{
     correctPlayerIds: string[];
     submitted: boolean;
@@ -322,26 +324,68 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
   const eligiblePlayers = players.filter((p) => !cnvGuessedPlayerIds.includes(p.id));
   const haveIGuessedCnv = Boolean(selfId && cnvGuessedPlayerIds.includes(selfId));
   const canIGuessCnv = !isCnvSolved && subPhase !== "DONE" && (isMultiplayer ? !haveIGuessedCnv : eligiblePlayers.length > 0);
+  const mainKeywordLetterCount = (cnv.mainKeyword || "").replace(/\s+/g, "").length;
 
   return (
-    <div className="w-full bg-white rounded-3xl p-6 border-2 border-black shadow-[4px_5px_0px_#000] flex flex-col gap-6">
-      {/* Round Header & Obstacle Bell Button */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-black pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-xl bg-black text-[#C7F284] font-black text-xs uppercase tracking-wider">
-              Vòng 2: Vượt Chướng Ngại Vật
+    <div className="w-full bg-white rounded-2xl p-3.5 sm:p-4 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3.5">
+      {/* Compact Header & Turn Order + Bell Button */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b-2 border-black/15 pb-3">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 border border-black text-amber-950 font-black text-xs">
+              🔑 CNV: {mainKeywordLetterCount} chữ cái
             </span>
             <span className="text-xs font-black text-slate-700">
-              Điểm CNV hiện tại: <strong className="text-amber-600 font-black">{currentCnvPoints} điểm</strong> ({revealedCount}/{piecesCount} mảnh đã mở)
+              Điểm CNV: <strong className="text-amber-600">{currentCnvPoints}đ</strong> ({revealedCount}/{piecesCount} mảnh)
             </span>
+            <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">•</span>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[11px] font-black text-slate-600">Lượt:</span>
+              {turnOrderPlayers.map((tp: any, idx: number) => {
+                const isCurrentTurn = activeTurnPlayer?.id === tp.id;
+                return (
+                  <span
+                    key={tp.id}
+                    className={cn(
+                      "px-2 py-0.5 rounded-full text-[10px] font-black border border-black flex items-center gap-1",
+                      isCurrentTurn ? "bg-[#C7F284] text-black" : "bg-slate-50 text-slate-600"
+                    )}
+                  >
+                    {idx + 1}. {tp.name}
+                  </span>
+                );
+              })}
+            </div>
           </div>
-          <p className="text-[11px] font-bold text-slate-500 mt-1">
-            ⚡ Luật chơi: Tất cả thí sinh cùng trả lời hàng ngang (+10đ nếu đúng). Mỗi người chỉ được bấm chuông giải CNV 1 lần duy nhất trong toàn vòng!
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
+          {!isCnvSolved && subPhase !== "DONE" && (
+            <div
+              className={cn(
+                "px-2.5 py-1.5 rounded-xl border-2 border-black font-mono text-xs font-black flex items-center gap-1",
+                isPaused
+                  ? "bg-[#FFE58F] text-amber-950"
+                  : displayTimer <= 3
+                  ? "bg-rose-500 text-white animate-pulse"
+                  : "bg-slate-50 text-slate-900"
+              )}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>
+                {isPaused
+                  ? `⏸ ${displayTimer}s`
+                  : subPhase === "PICKING"
+                  ? `Chọn: ${displayTimer}s`
+                  : subPhase === "ANSWERING"
+                  ? `${displayTimer}s`
+                  : subPhase === "FINAL_GUESS"
+                  ? `Cuối: ${displayTimer}s`
+                  : `${displayTimer}s`}
+              </span>
+            </div>
+          )}
+
           {!isCnvSolved && subPhase !== "DONE" ? (
             <button
               disabled={!canIGuessCnv || isPaused}
@@ -351,17 +395,17 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                 setShowObstacleModal(true);
               }}
               className={cn(
-                "flex items-center gap-2 px-4 py-2.5 rounded-xl font-black text-xs border-2 border-black shadow-[3px_3px_0px_#000] transition-all",
+                "flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] transition-all",
                 canIGuessCnv && !isPaused
-                  ? "bg-gradient-to-r from-red-500 to-amber-500 text-white hover:scale-105 active:translate-y-0.5"
+                  ? "bg-gradient-to-r from-red-500 to-amber-500 text-white hover:scale-[1.02] active:translate-y-0.5"
                   : "bg-slate-200 text-slate-500 opacity-65 cursor-not-allowed"
               )}
             >
-              <Bell className="w-4 h-4 animate-bounce" />
+              <Bell className="w-3.5 h-3.5 animate-bounce" />
               <span>
                 {haveIGuessedCnv && isMultiplayer
-                  ? "Đã dùng lượt giải CNV"
-                  : `Bấm chuông giải CNV (+${currentCnvPoints}đ)`}
+                  ? "Đã hết lượt CNV"
+                  : `Giải CNV (+${currentCnvPoints}đ)`}
               </span>
             </button>
           ) : (
@@ -373,13 +417,48 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                   setRound("TANG_TOC");
                 }
               }}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C7F284] hover:bg-[#b6e56e] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] transition-all"
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#C7F284] hover:bg-[#b6e56e] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] transition-all"
             >
               Tiến vào Vòng Tăng Tốc <ArrowRight className="w-4 h-4" />
             </button>
           )}
         </div>
       </div>
+
+      {/* Countdown Progress Bar */}
+      {!isCnvSolved && subPhase !== "DONE" && (
+        <div className="w-full h-2.5 rounded-full bg-slate-200 border border-black overflow-hidden">
+          <div
+            className={cn(
+              "h-full transition-all duration-300",
+              displayTimer <= 3
+                ? "bg-rose-500"
+                : subPhase === "FINAL_GUESS"
+                ? "bg-amber-400"
+                : "bg-gradient-to-r from-[#C7F284] to-emerald-400"
+            )}
+            style={{
+              width: `${Math.max(
+                0,
+                Math.min(
+                  100,
+                  Math.round(
+                    (displayTimer /
+                      (subPhase === "PICKING"
+                        ? 10
+                        : subPhase === "ANSWERING"
+                        ? 20
+                        : subPhase === "FINAL_GUESS"
+                        ? 50
+                        : 3)) *
+                      100
+                  )
+                )
+              )}%`,
+            }}
+          />
+        </div>
+      )}
 
       {/* CNV Winner Banner if solved */}
       {isCnvSolved && winnerPlayer && (
@@ -399,65 +478,6 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
           </span>
         </div>
       )}
-
-      {/* Turn Order Bar (Lowest score -> Highest score from previous round) + Phase Timer */}
-      <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-black flex flex-wrap items-center justify-between gap-2 shadow-[2px_2px_0px_#000]">
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="text-xs font-black text-amber-950">
-            🎯 Thứ tự (thấp → cao):
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {turnOrderPlayers.map((tp: any, idx: number) => {
-              const isCurrentTurn = activeTurnPlayer?.id === tp.id;
-              return (
-                <span
-                  key={tp.id}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-[11px] font-black border border-black flex items-center gap-1 transition-all",
-                    isCurrentTurn
-                      ? "bg-[#C7F284] text-black ring-2 ring-black scale-105"
-                      : "bg-white text-slate-600"
-                  )}
-                >
-                  <span>{idx + 1}.</span>
-                  <span>{tp.name}</span>
-                  <span className="text-[10px] opacity-75">({tp.score}đ)</span>
-                  {isCurrentTurn && subPhase === "PICKING" && (
-                    <span className="text-[10px] text-emerald-800">← Đang chọn</span>
-                  )}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Live Phase Timer */}
-        {!isCnvSolved && subPhase !== "DONE" && (
-          <div
-            className={cn(
-              "px-3 py-1 rounded-xl border-2 border-black font-mono text-xs font-black flex items-center gap-1.5 shadow-[1px_1px_0px_#000]",
-              isPaused
-                ? "bg-[#FFE58F] text-amber-950"
-                : displayTimer <= 3
-                ? "bg-rose-500 text-white animate-pulse"
-                : "bg-white text-slate-900"
-            )}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>
-              {isPaused
-                ? `⏸ ${displayTimer}s`
-                : subPhase === "PICKING"
-                ? `Chọn mảnh: ${displayTimer}s`
-                : subPhase === "ANSWERING"
-                ? `Trả lời: ${displayTimer}s`
-                : subPhase === "FINAL_GUESS"
-                ? `Giải CNV cuối: ${displayTimer}s`
-                : `Kết quả: ${displayTimer}s`}
-            </span>
-          </div>
-        )}
-      </div>
 
       {/* Feedback banner for CNV guess */}
       {remoteCnv?.lastGuessFeedback && !isCnvSolved && (
@@ -483,7 +503,9 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
             </span>
           </div>
           <p className="text-xs font-bold text-slate-700">
-            Tất cả mảnh ghép đã được trả lời nhưng chưa có thí sinh nào giải được CNV. Mỗi người có đúng <strong>1 lần</strong> nhập từ khóa Chướng Ngại Vật!
+            Tất cả mảnh ghép đã được trả lời nhưng chưa có thí sinh nào giải được CNV. Từ khóa Chướng Ngại Vật có{" "}
+            <strong className="text-rose-700">{mainKeywordLetterCount} chữ cái</strong> — mỗi người có đúng{" "}
+            <strong>1 lần</strong> nhập!
           </p>
           <div className="flex flex-col sm:flex-row gap-2.5">
             <input
@@ -517,160 +539,224 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
 
       {/* Main Grid: Left is Rows & Simultaneous Answering, Right is 1 Big Master Image */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: 4 Rows & Self-Only Answer Input (7 cols) */}
-        <div className="lg:col-span-7 flex flex-col gap-3">
-          <span className="text-[11px] font-black uppercase text-slate-500 tracking-wider">
-            Các hàng ngang gợi ý (Mảnh ghép chỉ mở khi có người trả lời đúng):
-          </span>
+        {/* Left: Compact Row Pills + Large Focused Question Area (7 cols) */}
+        <div className="lg:col-span-7 flex flex-col gap-3.5">
+          {/* Compact Row Status Strip */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-black uppercase text-slate-500 tracking-wider mr-1">
+              Hàng ngang:
+            </span>
+            {cnv.rows.map((row, idx) => {
+              const isActiveNow =
+                activeCnvRowIndex === idx && (subPhase === "ANSWERING" || subPhase === "RESULT");
+              const isPlayed = playedRowIndices.includes(idx);
+              const isAnswerRevealed = revealedAnswerRows.includes(idx) || isCnvSolved;
+              const isPieceOpened = openedPieceIndices.includes(idx) || isCnvSolved;
+              const canPickThis =
+                !isPaused &&
+                !isCnvSolved &&
+                subPhase === "PICKING" &&
+                !isPlayed &&
+                (!currentPlayerId || activeTurnPlayer?.id === currentPlayerId);
 
-          {cnv.rows.map((row, idx) => {
-            const isActiveNow = activeCnvRowIndex === idx && (subPhase === "ANSWERING" || subPhase === "RESULT");
-            const isPlayed = playedRowIndices.includes(idx);
-            const isQuestionVisible = isActiveNow || isPlayed || isCnvSolved;
-            const isAnswerRevealed = revealedAnswerRows.includes(idx) || isCnvSolved;
-            const isPieceOpened = openedPieceIndices.includes(idx) || isCnvSolved;
-            const canPickThis =
-              !isPaused &&
-              !isCnvSolved &&
-              subPhase === "PICKING" &&
-              !isPlayed &&
-              (!currentPlayerId || activeTurnPlayer?.id === currentPlayerId);
-
-            return (
-              <div
-                key={row.rowNumber}
-                onClick={() => canPickThis && handlePickPiece(idx)}
-                className={cn(
-                  "p-3.5 rounded-2xl border-2 border-black transition-all flex flex-col gap-1.5 shadow-[2px_2px_0px_#000]",
-                  isActiveNow
-                    ? "bg-[#FFD54F] ring-2 ring-black scale-[1.01]"
-                    : isPlayed
-                    ? "bg-white"
-                    : canPickThis
-                    ? "bg-slate-100 hover:bg-amber-50 border-dashed cursor-pointer"
-                    : "bg-slate-100 border-dashed opacity-85"
-                )}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-6 h-6 rounded-lg bg-black text-white font-black text-xs flex items-center justify-center shrink-0">
-                      {row.rowNumber}
-                    </span>
-
-                    {/* Word-separated square letter boxes */}
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {row.answer
-                        .trim()
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .map((word, wIdx) => (
-                          <div key={wIdx} className="flex items-center gap-1">
-                            {Array.from(word).map((ch, cIdx) => (
-                              <span
-                                key={cIdx}
-                                className={cn(
-                                  "w-5 h-5 sm:w-6 sm:h-6 rounded-md border-[1.5px] border-black font-black text-[11px] sm:text-xs flex items-center justify-center uppercase transition-all",
-                                  isAnswerRevealed
-                                    ? "bg-[#C7F284] text-black shadow-[1px_1px_0px_#000]"
-                                    : "bg-white text-slate-400"
-                                )}
-                              >
-                                {isAnswerRevealed ? ch : ""}
-                              </span>
-                            ))}
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {isPlayed && !isPieceOpened && (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 border border-slate-400">
-                        Chưa mở ảnh
-                      </span>
-                    )}
-                    <span className="text-[10px] font-bold text-slate-500">
-                      ({row.answer.replace(/\s+/g, "").length} chữ)
-                    </span>
-                  </div>
-                </div>
-
-                {isQuestionVisible ? (
-                  <p className="text-xs font-medium text-slate-800 pl-8">{row.question}</p>
-                ) : (
-                  <p className="text-xs font-bold text-slate-500 italic pl-8">
-                    {subPhase === "PICKING"
-                      ? `🔒 Chờ ${activeTurnPlayer?.name || "thí sinh"} chọn mảnh ghép #${row.rowNumber}...`
-                      : "🔒 Chưa đến lượt mở mảnh ghép này"}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-
-          {/* Current Row: Self-Only Answer Input */}
-          {currentRow && (
-            <form
-              onSubmit={handleSubmitMyRowAnswer}
-              className="mt-2 p-5 rounded-2xl bg-slate-50 border-2 border-black flex flex-col gap-3.5 shadow-[3px_3px_0px_#000]"
-            >
-              <div className="flex items-center justify-between border-b border-black/20 pb-2">
-                <span className="text-xs font-black uppercase text-slate-800">
-                  ✍️ Nhập đáp án của bạn (Mảnh ghép #{currentRow.rowNumber}):
-                </span>
-                <div className="flex items-center gap-2">
-                  {isMultiplayer && (
-                    <span className="text-[11px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-300">
-                      Đã nộp: {Object.keys(submittedAnswersMap).length}/{players.length}
-                    </span>
+              return (
+                <button
+                  key={row.rowNumber}
+                  type="button"
+                  disabled={!canPickThis}
+                  onClick={() => canPickThis && handlePickPiece(idx)}
+                  className={cn(
+                    "px-2.5 py-1.5 rounded-xl border-2 border-black text-xs font-black flex items-center gap-1.5 transition-all",
+                    isActiveNow
+                      ? "bg-[#FFD54F] text-black shadow-[2px_2px_0px_#000] scale-105"
+                      : isAnswerRevealed
+                      ? isPieceOpened
+                        ? "bg-[#C7F284] text-black"
+                        : "bg-slate-200 text-slate-700"
+                      : canPickThis
+                      ? "bg-white hover:bg-amber-50 text-slate-900 cursor-pointer shadow-[1.5px_1.5px_0px_#000]"
+                      : "bg-slate-100 text-slate-500 opacity-75 cursor-default"
                   )}
-                  <span className="text-[11px] font-mono font-bold text-sky-700 bg-sky-100 px-2 py-0.5 rounded border border-sky-300">
+                >
+                  <span className="w-5 h-5 rounded-md bg-black text-white text-[10px] flex items-center justify-center">
+                    {row.rowNumber}
+                  </span>
+                  {isAnswerRevealed ? (
+                    <span className="uppercase tracking-wide">{row.answer}</span>
+                  ) : (
+                    <span>({row.answer.replace(/\s+/g, "").length} chữ)</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Waiting banner when someone else is picking */}
+          {subPhase === "PICKING" && !isCnvSolved && (
+            <div className="p-6 rounded-2xl bg-amber-50 border-2 border-black shadow-[3px_3px_0px_#000] flex flex-col items-center text-center gap-2">
+              <span className="text-sm sm:text-base font-black text-slate-900">
+                ⏳ Đang chờ <span className="text-indigo-700">{activeTurnPlayer?.name || "thí sinh"}</span> chọn hàng ngang tiếp theo ({displayTimer}s)...
+              </span>
+              <span className="text-xs font-bold text-slate-500">
+                Câu hỏi sẽ hiển thị phóng to ngay khi mảnh ghép được chọn.
+              </span>
+            </div>
+          )}
+
+          {/* Large Focused Active Row Card (ANSWERING / RESULT) */}
+          {currentRow && (subPhase === "ANSWERING" || subPhase === "RESULT") && (
+            <div className="p-5 sm:p-6 rounded-3xl bg-[#FFFDF2] border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col gap-4 animate-scaleUp">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-black/15 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-xl bg-black text-[#FFD54F] font-black text-xs uppercase tracking-wider">
+                    Hàng ngang #{currentRow.rowNumber}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-xl bg-sky-100 text-sky-800 border border-sky-300 font-mono text-xs font-black">
                     {currentRow.answer.replace(/\s+/g, "").length} chữ cái
                   </span>
                 </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  type="text"
-                  disabled={hasISubmittedRow || Boolean(rowGradingResult?.submitted)}
-                  value={hasISubmittedRow && isMultiplayer ? (submittedAnswersMap[selfId] || myRowAnswer) : myRowAnswer}
-                  onChange={(e) => setMyRowAnswer(e.target.value)}
-                  placeholder="Gõ đáp án hàng ngang của bạn..."
-                  className="flex-1 px-4 py-2.5 rounded-xl border-2 border-black bg-white text-sm font-black uppercase focus:outline-none focus:ring-2 focus:ring-black disabled:bg-slate-100 disabled:text-slate-500"
-                />
-                {!hasISubmittedRow && !rowGradingResult?.submitted ? (
-                  <button
-                    type="submit"
-                    disabled={!myRowAnswer.trim()}
-                    className="px-5 py-2.5 rounded-xl bg-black hover:bg-slate-800 text-[#C7F284] font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-0.5 disabled:opacity-50 shrink-0"
-                  >
-                    Gửi đáp án
-                  </button>
-                ) : (
-                  <span className="px-4 py-2.5 rounded-xl bg-slate-200 text-slate-700 font-black text-xs border border-slate-300 flex items-center justify-center shrink-0">
-                    🔒 Đã ghi nhận
+                {isMultiplayer && (
+                  <span className="text-xs font-black text-slate-600 bg-white px-2.5 py-1 rounded-xl border border-black/30">
+                    Đã nộp: {Object.keys(submittedAnswersMap).length}/{players.length}
                   </span>
                 )}
               </div>
 
-              {rowGradingResult?.submitted && (
-                <div
-                  className={cn(
-                    "p-3 rounded-xl border-2 border-black text-xs font-bold flex items-center justify-between",
-                    rowGradingResult.correctPlayerIds.includes(selfId)
-                      ? "bg-[#C7F284] text-black"
-                      : "bg-rose-100 text-rose-950"
+              {/* Interactive Word-separated Square Letter Boxes (Click any box to type; supports Vietnamese Telex/VNI) */}
+              {(() => {
+                const isRowRevealed =
+                  revealedAnswerRows.includes(currentRow.rowNumber - 1) ||
+                  revealedAnswerRows.includes(activeCnvRowIndex ?? -1) ||
+                  isCnvSolved;
+                const activeValue =
+                  hasISubmittedRow && isMultiplayer
+                    ? submittedAnswersMap[selfId] || myRowAnswer
+                    : myRowAnswer;
+                const typedChars = Array.from(activeValue.replace(/\s+/g, "").toUpperCase());
+                let globalIdx = 0;
+
+                return (
+                  <div
+                    onClick={() => !isRowRevealed && !hasISubmittedRow && rowInputRef.current?.focus()}
+                    className={cn(
+                      "flex flex-wrap items-center gap-3 py-1",
+                      !isRowRevealed && !hasISubmittedRow && "cursor-text"
+                    )}
+                    title={!isRowRevealed ? "Bấm vào ô chữ để nhập trực tiếp" : undefined}
+                  >
+                    {currentRow.answer
+                      .trim()
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .map((word, wIdx) => (
+                        <div key={wIdx} className="flex items-center gap-1.5">
+                          {Array.from(word).map((ch, cIdx) => {
+                            const idx = globalIdx++;
+                            const typedCh = typedChars[idx] || "";
+                            const isCursor =
+                              !isRowRevealed &&
+                              !hasISubmittedRow &&
+                              idx === typedChars.length;
+                            const displayCh = isRowRevealed ? ch : typedCh;
+
+                            return (
+                              <span
+                                key={cIdx}
+                                className={cn(
+                                  "w-8 h-8 sm:w-9 sm:h-9 rounded-lg border-2 font-black text-sm sm:text-base flex items-center justify-center uppercase transition-all select-none",
+                                  isRowRevealed
+                                    ? "bg-[#C7F284] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
+                                    : typedCh
+                                    ? "bg-[#FFE58F] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
+                                    : isCursor
+                                    ? "bg-white border-indigo-600 ring-2 ring-indigo-400 text-slate-400 shadow-[1px_1px_0px_#000]"
+                                    : "bg-white border-black text-slate-400 shadow-[1px_1px_0px_#000]"
+                                )}
+                              >
+                                {displayCh}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ))}
+                  </div>
+                );
+              })()}
+
+              {/* Large Question Prompt */}
+              <h3 className="text-base sm:text-xl font-black text-slate-900 leading-relaxed">
+                {currentRow.question}
+              </h3>
+
+              {/* Self-Only Answer Input */}
+              <form onSubmit={handleSubmitMyRowAnswer} className="flex flex-col gap-3 pt-1">
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    ref={rowInputRef}
+                    type="text"
+                    autoFocus
+                    disabled={hasISubmittedRow || Boolean(rowGradingResult?.submitted)}
+                    value={hasISubmittedRow && isMultiplayer ? (submittedAnswersMap[selfId] || myRowAnswer) : myRowAnswer}
+                    onChange={(e) => setMyRowAnswer(e.target.value)}
+                    placeholder="Gõ đáp án hàng ngang của bạn..."
+                    className="flex-1 px-4 py-3 rounded-xl border-2 border-black bg-white text-sm sm:text-base font-black uppercase focus:outline-none focus:ring-2 focus:ring-black disabled:bg-slate-100 disabled:text-slate-500"
+                  />
+                  {!hasISubmittedRow && !rowGradingResult?.submitted ? (
+                    <button
+                      type="submit"
+                      disabled={!myRowAnswer.trim()}
+                      className="px-6 py-3 rounded-xl bg-black hover:bg-slate-800 text-[#C7F284] font-black text-xs sm:text-sm border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-0.5 disabled:opacity-50 shrink-0"
+                    >
+                      Gửi đáp án
+                    </button>
+                  ) : (
+                    <span className="px-4 py-3 rounded-xl bg-slate-200 text-slate-700 font-black text-xs border border-slate-300 flex items-center justify-center shrink-0">
+                      🔒 Đã ghi nhận
+                    </span>
                   )}
-                >
-                  <span>
-                    Đáp án đúng: <strong>{currentRow.answer}</strong> ({rowGradingResult.correctPlayerIds.length}/{players.length} thí sinh đúng)
-                  </span>
-                  <span className="font-mono font-black">
-                    {rowGradingResult.correctPlayerIds.includes(selfId) ? "+10đ ✓" : "0đ"}
-                  </span>
                 </div>
-              )}
-            </form>
+
+                {rowGradingResult?.submitted && (
+                  <div
+                    className={cn(
+                      "p-3.5 rounded-xl border-2 border-black text-xs sm:text-sm font-bold flex items-center justify-between",
+                      rowGradingResult.correctPlayerIds.includes(selfId)
+                        ? "bg-[#C7F284] text-black"
+                        : "bg-rose-100 text-rose-950"
+                    )}
+                  >
+                    <span>
+                      Đáp án đúng: <strong>{currentRow.answer}</strong> ({rowGradingResult.correctPlayerIds.length}/{players.length} thí sinh đúng)
+                    </span>
+                    <span className="font-mono font-black">
+                      {rowGradingResult.correctPlayerIds.includes(selfId) ? "+10đ ✓" : "0đ"}
+                    </span>
+                  </div>
+                )}
+              </form>
+            </div>
+          )}
+
+          {/* Review all rows when round is solved or finished */}
+          {(isCnvSolved || subPhase === "DONE" || subPhase === "FINAL_GUESS") && (
+            <div className="flex flex-col gap-2">
+              {cnv.rows.map((row, idx) => {
+                const isAnswerRevealed = revealedAnswerRows.includes(idx) || isCnvSolved;
+                return (
+                  <div
+                    key={row.rowNumber}
+                    className="p-3 rounded-2xl bg-slate-50 border-2 border-black flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-900">
+                        #{row.rowNumber}: {isAnswerRevealed ? row.answer : `(${row.answer.replace(/\s+/g, "").length} chữ)`}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium text-slate-700">{row.question}</p>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 
@@ -689,7 +775,7 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                   </span>
                 </span>
 
-                <div className="relative aspect-square w-full rounded-2xl overflow-hidden border-2 border-black shadow-[4px_4px_0px_#000] bg-slate-950 select-none">
+                <div className="relative aspect-square w-full max-h-[360px] mx-auto rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-slate-950 select-none">
                   {/* 1 Big Master Image Underneath */}
                   {masterImageUrl && (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -702,7 +788,14 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                           target.src = FALLBACK_IMAGE_URL;
                         }
                       }}
-                      className="absolute inset-0 w-full h-full object-cover transition-all duration-700"
+                      className={cn(
+                        "absolute inset-0 w-full h-full object-cover transition-all duration-700",
+                        !isCnvSolved && revealedCount <= 1
+                          ? "blur-[4px] scale-105 brightness-90"
+                          : !isCnvSolved && revealedCount === 2
+                          ? "blur-[2px] scale-[1.02]"
+                          : "blur-0 scale-100"
+                      )}
                     />
                   )}
 
@@ -838,72 +931,252 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
         </div>
       </div>
 
+      {/* Pick Row / Piece Popup (Only shown to active turn player during PICKING) */}
+      {!isPaused &&
+        !isCnvSolved &&
+        !showObstacleModal &&
+        subPhase === "PICKING" &&
+        (!currentPlayerId || activeTurnPlayer?.id === currentPlayerId) && (
+          <div className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl overflow-hidden max-w-xl w-full border-[3px] border-black shadow-[6px_8px_0px_#000] flex flex-col animate-scaleUp">
+              {/* Modal Header */}
+              <div className="bg-slate-950 text-white px-5 py-4 flex items-center justify-between gap-3 border-b-[3px] border-black">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-[#C7F284] text-black text-[10px] font-black uppercase tracking-wider">
+                      Lượt chọn
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-300">
+                      CNV: {mainKeywordLetterCount} chữ cái
+                    </span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-black truncate mt-0.5">
+                    🎯 {activeTurnPlayer?.name || "Bạn"} chọn 1 hàng ngang
+                  </h3>
+                </div>
+                <span
+                  className={cn(
+                    "px-3.5 py-1.5 rounded-xl font-mono text-sm font-black shrink-0 border-2",
+                    displayTimer <= 3
+                      ? "bg-rose-500 text-white border-white animate-pulse"
+                      : "bg-[#FFE58F] text-black border-black"
+                  )}
+                >
+                  {displayTimer}s
+                </span>
+              </div>
+
+              {/* Crossword-style Row List */}
+              <div className="p-4 sm:p-5 flex flex-col gap-2.5 bg-[#FFFDF7]">
+                {cnv.rows.map((row, idx) => {
+                  const isPlayed = playedRowIndices.includes(idx);
+                  const isRevealed = revealedAnswerRows.includes(idx) || isCnvSolved;
+                  const letterCount = row.answer.replace(/\s+/g, "").length;
+                  const words = row.answer.trim().split(/\s+/).filter(Boolean);
+
+                  return (
+                    <button
+                      key={row.rowNumber}
+                      type="button"
+                      disabled={isPlayed}
+                      onClick={() => handlePickPiece(idx)}
+                      className={cn(
+                        "w-full px-3.5 py-3 rounded-2xl border-2 border-black flex items-center justify-between gap-3 transition-all text-left",
+                        isPlayed
+                          ? "bg-slate-100 text-slate-400 border-slate-300 cursor-not-allowed opacity-75"
+                          : "bg-white hover:bg-[#FFF3BF] text-slate-900 shadow-[3px_3px_0px_#000] hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <span
+                          className={cn(
+                            "w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center border-2 border-black shrink-0",
+                            isPlayed ? "bg-slate-200 text-slate-500 border-slate-300" : "bg-black text-[#C7F284]"
+                          )}
+                        >
+                          #{row.rowNumber}
+                        </span>
+
+                        <div className="flex flex-col gap-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs sm:text-sm font-black whitespace-nowrap">
+                              Hàng ngang {row.rowNumber}
+                            </span>
+                            <span className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                              ({letterCount} chữ)
+                            </span>
+                          </div>
+
+                          {/* Mini crossword letter cells preview */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {words.map((word, wIdx) => (
+                              <div key={wIdx} className="flex items-center gap-0.5">
+                                {Array.from(word).map((ch, cIdx) => (
+                                  <span
+                                    key={cIdx}
+                                    className={cn(
+                                      "w-4 h-4 rounded-[4px] border text-[9px] font-black flex items-center justify-center uppercase",
+                                      isRevealed
+                                        ? "bg-[#C7F284] border-black text-black"
+                                        : isPlayed
+                                        ? "bg-slate-200 border-slate-300 text-transparent"
+                                        : "bg-amber-50 border-black/50 text-transparent"
+                                    )}
+                                  >
+                                    {isRevealed ? ch : ""}
+                                  </span>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <span
+                        className={cn(
+                          "px-3 py-1.5 rounded-xl text-xs font-black whitespace-nowrap shrink-0 border-2",
+                          isPlayed
+                            ? "bg-slate-200 text-slate-500 border-slate-300"
+                            : "bg-[#C7F284] text-black border-black shadow-[1.5px_1.5px_0px_#000]"
+                        )}
+                      >
+                        {isPlayed ? "Đã mở" : "Mở ô →"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* Obstacle Guess Modal */}
       {showObstacleModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleObstacleSubmit}
-            className="bg-white rounded-3xl p-6 max-w-md w-full border-2 border-black shadow-[6px_6px_0px_#000] flex flex-col gap-4 animate-scaleUp"
+            className="bg-white rounded-3xl overflow-hidden max-w-lg w-full border-[3px] border-black shadow-[6px_8px_0px_#000] flex flex-col animate-scaleUp"
           >
-            <div className="flex items-center gap-2 text-red-600 font-black text-sm uppercase">
-              <Bell className="w-5 h-5 animate-bounce" /> Chuông giành quyền giải Chướng Ngại Vật (+{currentCnvPoints}đ)
-            </div>
-
-            <p className="text-xs text-slate-600 font-medium">
-              Lưu ý: Mỗi thí sinh chỉ có duy nhất 1 cơ hội trả lời Chướng Ngại Vật trong toàn bộ vòng này. Nếu đoán sai sẽ mất quyền!
-            </p>
-
-            {!isMultiplayer && (
-              <div>
-                <label className="text-xs font-black text-slate-800 block mb-1">
-                  Thí sinh bấm chuông:
-                </label>
-                <select
-                  value={guessingPlayerId}
-                  onChange={(e) => setGuessingPlayerId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border-2 border-black text-xs font-black text-slate-800 bg-white"
-                >
-                  {players.map((p) => {
-                    const alreadyGuessed = cnvGuessedPlayerIds.includes(p.id);
-                    return (
-                      <option key={p.id} value={p.id} disabled={alreadyGuessed}>
-                        {p.name} ({p.score}đ) {alreadyGuessed ? "❌ (Đã hết quyền giải CNV)" : "✅"}
-                      </option>
-                    );
-                  })}
-                </select>
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-rose-600 to-amber-500 text-white px-5 py-4 flex items-center justify-between gap-3 border-b-[3px] border-black">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-black/25 border border-white/30 flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5 animate-bounce text-[#FFE58F]" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black uppercase tracking-wide truncate">
+                    Giải Chướng Ngại Vật
+                  </h3>
+                  <p className="text-[11px] font-bold text-amber-100">
+                    Từ khóa gồm {mainKeywordLetterCount} chữ cái
+                  </p>
+                </div>
               </div>
-            )}
-
-            <div>
-              <label className="text-xs font-black text-slate-800 block mb-1">
-                Dự đoán Từ khóa Chướng Ngại Vật:
-              </label>
-              <input
-                type="text"
-                autoFocus
-                value={obstacleGuessInput}
-                onChange={(e) => setObstacleGuessInput(e.target.value)}
-                placeholder="Nhập từ khóa bí mật..."
-                className="w-full px-4 py-2.5 rounded-xl border-2 border-black text-sm font-black uppercase focus:outline-none focus:ring-2 focus:ring-black"
-              />
+              <span className="px-3 py-1 rounded-xl bg-black text-[#C7F284] font-mono text-xs font-black border border-white/20 shrink-0">
+                +{currentCnvPoints}đ
+              </span>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowObstacleModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={!obstacleGuessInput.trim()}
-                className="px-5 py-2 rounded-xl text-xs font-black bg-red-500 hover:bg-red-600 text-white border-2 border-black shadow-[2px_2px_0px_#000] disabled:opacity-50"
-              >
-                Xác nhận trả lời (+{currentCnvPoints}đ)
-              </button>
+            <div className="p-5 flex flex-col gap-4 bg-[#FFFDF7]">
+              <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-900 font-bold leading-relaxed">
+                ⚠️ Mỗi thí sinh chỉ có <strong>1 cơ hội duy nhất</strong> giải CNV trong toàn vòng. Nếu đoán sai sẽ mất quyền!
+              </div>
+
+              {!isMultiplayer && (
+                <div>
+                  <label className="text-xs font-black text-slate-800 block mb-1">
+                    Thí sinh bấm chuông:
+                  </label>
+                  <select
+                    value={guessingPlayerId}
+                    onChange={(e) => setGuessingPlayerId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border-2 border-black text-xs font-black text-slate-800 bg-white"
+                  >
+                    {players.map((p) => {
+                      const alreadyGuessed = cnvGuessedPlayerIds.includes(p.id);
+                      return (
+                        <option key={p.id} value={p.id} disabled={alreadyGuessed}>
+                          {p.name} ({p.score}đ) {alreadyGuessed ? "❌ (Đã hết quyền giải CNV)" : "✅"}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {/* Live Word-separated Letter Boxes Preview */}
+              {(() => {
+                const words = (cnv.mainKeyword || "").trim().split(/\s+/).filter(Boolean);
+                const typedChars = Array.from(obstacleGuessInput.replace(/\s+/g, "").toUpperCase());
+                let globalIdx = 0;
+
+                return (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-xs font-black text-slate-800">
+                      Ô chữ Chướng Ngại Vật ({mainKeywordLetterCount} chữ cái):
+                    </span>
+                    <div
+                      onClick={() => obstacleInputRef.current?.focus()}
+                      title="Bấm vào ô chữ để gõ trực tiếp"
+                      className="p-3 rounded-2xl bg-slate-950 border-2 border-black flex flex-wrap items-center justify-center gap-3 cursor-text"
+                    >
+                      {words.map((word, wIdx) => (
+                        <div key={wIdx} className="flex items-center gap-1">
+                          {Array.from(word).map((_, cIdx) => {
+                            const idx = globalIdx++;
+                            const ch = typedChars[idx] || "";
+                            const isCursor = idx === typedChars.length;
+                            return (
+                              <span
+                                key={cIdx}
+                                className={cn(
+                                  "w-7 h-7 sm:w-8 sm:h-8 rounded-lg border-2 font-black text-xs sm:text-sm flex items-center justify-center uppercase transition-all select-none",
+                                  ch
+                                    ? "bg-[#FFE58F] border-amber-300 text-black shadow-[0_0_8px_rgba(251,191,36,0.45)] scale-105"
+                                    : isCursor
+                                    ? "bg-slate-800 border-amber-400 ring-2 ring-amber-400/60 text-slate-400"
+                                    : "bg-slate-800 border-slate-600 text-slate-500"
+                                )}
+                              >
+                                {ch}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div>
+                <input
+                  ref={obstacleInputRef}
+                  type="text"
+                  autoFocus
+                  value={obstacleGuessInput}
+                  onChange={(e) => setObstacleGuessInput(e.target.value)}
+                  placeholder="Gõ từ khóa Chướng Ngại Vật..."
+                  className="w-full px-4 py-3 rounded-xl border-2 border-black bg-white text-sm font-black uppercase focus:outline-none focus:ring-2 focus:ring-black shadow-[2px_2px_0px_#000]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowObstacleModal(false)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-black text-slate-700 hover:bg-slate-100 border border-slate-300"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={!obstacleGuessInput.trim()}
+                  className="px-5 py-2.5 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-0.5 disabled:opacity-50"
+                >
+                  Xác nhận trả lời (+{currentCnvPoints}đ)
+                </button>
+              </div>
             </div>
           </form>
         </div>

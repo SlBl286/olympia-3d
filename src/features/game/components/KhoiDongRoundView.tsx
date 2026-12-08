@@ -333,65 +333,111 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const activeContestant = players.find((p) => p.id === answeringPlayerId);
 
   return (
-    <div className="w-full bg-white rounded-3xl p-4 sm:p-5 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3.5">
-      {/* Compact Round Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-black pb-2.5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-2.5 py-0.5 rounded-xl bg-black text-[#C7F284] font-black text-[11px] uppercase tracking-wider">
-            Vòng 1: Khởi Động
-          </span>
-          <span className="text-xs font-black text-slate-700">
-            Câu {effectiveQIndex + 1}/{roundQuestions.length} •{" "}
-            <strong className="text-sky-700">{currentQ.category}</strong> • {currentQ.points || 10}đ
-          </span>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2">
-          <div
-            className={cn(
-              "flex items-center gap-1 px-2.5 py-1 rounded-xl font-black text-xs border-2 border-black shadow-[1px_1px_0px_#000]",
-              isPaused
-                ? "bg-[#FFE58F] text-amber-950"
-                : displayMainTime <= 3
-                ? "bg-red-400 text-white animate-pulse"
-                : "bg-white text-slate-800"
-            )}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>{isPaused ? `⏸ ${displayMainTime}s` : `${displayMainTime}s`}</span>
+    <div className="w-full bg-white rounded-3xl p-5 sm:p-7 border-2 border-black shadow-[4px_5px_0px_#000] flex flex-col gap-5">
+      {/* Compact Round Header + Progress Bar */}
+      <div className="flex flex-col gap-2 border-b-2 border-black pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-0.5 rounded-xl bg-black text-[#C7F284] font-black text-[11px] uppercase tracking-wider">
+              Vòng 1: Khởi Động
+            </span>
+            <span className="text-xs font-black text-slate-700">
+              Câu {effectiveQIndex + 1}/{roundQuestions.length} •{" "}
+              <strong className="text-sky-700">{currentQ.category}</strong> • {currentQ.points || 10}đ
+            </span>
           </div>
 
-          {!isQuestionFinished && !isAnnouncingNext && (!isMultiplayer || isHost) && (
-            <button
-              onClick={handleSkipQuestion}
-              className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] border border-slate-300 transition-all"
+          {/* Action Controls */}
+          <div className="flex items-center gap-2">
+            <div
+              className={cn(
+                "flex items-center gap-1 px-2.5 py-1 rounded-xl font-mono font-black text-xs border-2 border-black shadow-[1px_1px_0px_#000]",
+                isPaused
+                  ? "bg-[#FFE58F] text-amber-950"
+                  : (answeringPlayerId ? displayAnswerTime : displayMainTime) <= 3
+                  ? "bg-rose-500 text-white animate-pulse"
+                  : "bg-white text-slate-800"
+              )}
             >
-              Bỏ qua
-            </button>
-          )}
+              <Clock className="w-3.5 h-3.5" />
+              <span>
+                {isPaused
+                  ? `⏸ ${answeringPlayerId ? displayAnswerTime : displayMainTime}s`
+                  : answeringPlayerId
+                  ? `Trả lời: ${displayAnswerTime}s`
+                  : `${displayMainTime}s`}
+              </span>
+            </div>
 
-          {isQuestionFinished && (!isMultiplayer || isHost) && (
-            <button
-              onClick={() => {
-                if (isMultiplayer && onOlympiaAction) {
-                  onOlympiaAction("ADVANCE");
-                } else {
-                  nextQuestion();
-                }
-              }}
-              className="flex items-center gap-1 px-3.5 py-1 rounded-xl bg-black hover:bg-slate-800 text-[#C7F284] font-black text-xs transition-all"
-            >
-              Câu tiếp <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
+            {!isQuestionFinished && !isAnnouncingNext && (!isMultiplayer || isHost) && (
+              <button
+                onClick={handleSkipQuestion}
+                className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] border border-slate-300 transition-all"
+              >
+                Bỏ qua
+              </button>
+            )}
+
+            {isQuestionFinished && (!isMultiplayer || isHost) && (
+              <button
+                onClick={() => {
+                  if (isMultiplayer && onOlympiaAction) {
+                    onOlympiaAction("ADVANCE");
+                  } else {
+                    nextQuestion();
+                  }
+                }}
+                className="flex items-center gap-1 px-3.5 py-1 rounded-xl bg-black hover:bg-slate-800 text-[#C7F284] font-black text-xs transition-all"
+              >
+                Câu tiếp <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* Countdown Progress Bar */}
+        {(() => {
+          const isBuzzing = Boolean(answeringPlayerId) && !isQuestionFinished;
+          const activeSec = isQuestionFinished ? 0 : isBuzzing ? displayAnswerTime : displayMainTime;
+          const totalSec = isBuzzing ? 5 : currentQ.timeLimit || 20;
+          const pct = Math.max(0, Math.min(100, Math.round((activeSec / Math.max(1, totalSec)) * 100)));
+          return (
+            <div className="w-full h-3 rounded-full bg-slate-200 border border-black overflow-hidden">
+              <div
+                className={cn(
+                  "h-full transition-all duration-300",
+                  isBuzzing
+                    ? "bg-amber-400"
+                    : activeSec <= 5
+                    ? "bg-rose-500"
+                    : "bg-gradient-to-r from-[#C7F284] to-emerald-400"
+                )}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          );
+        })()}
       </div>
 
-      {/* 2-Column Compact Arena (Fits on 1 screen without scrolling!) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN (6 cols): Big Buzzer + Status + 4 Options */}
-        <div className="lg:col-span-6 flex flex-col gap-3">
+      {/* Question Prompt Banner (Always ABOVE answers & media) */}
+      <div className="bg-slate-50 px-5 py-4 rounded-2xl border-2 border-black shadow-inner">
+        <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
+          {currentQ.prompt}
+        </h3>
+      </div>
+
+      {/* Arena Grid: Answers on Left (or full width if no media), Media on Right */}
+      {(() => {
+        const hasMedia = Boolean(
+          currentQ.youtubeUrl ||
+            currentQ.imageUrl ||
+            currentQ.mediaType === "CLUE_VIDEO" ||
+            (currentQ.videoClues && currentQ.videoClues.length > 0)
+        );
+        return (
+          <div className={cn("grid grid-cols-1 gap-5 items-center", hasMedia && "lg:grid-cols-12")}>
+            {/* LEFT / MAIN COLUMN: Big Buzzer + Status + 4 Options */}
+            <div className={cn("flex flex-col gap-3.5", hasMedia ? "lg:col-span-6" : "w-full")}>
           {(() => {
             const selfId = currentPlayerId || players[0]?.id || "";
             const iAmAttempted = attemptedPlayerIds.includes(selfId);
@@ -476,18 +522,24 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
             const isCorrectAnswer =
               option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
 
-            let btnStyle = "bg-white border-black text-slate-900 hover:bg-slate-50";
+            const optPalette = [
+              "bg-[#FFADAD] hover:bg-[#ff9999] text-slate-950",
+              "bg-[#9BF6FF] hover:bg-[#82effc] text-slate-950",
+              "bg-[#FFD6A5] hover:bg-[#ffc887] text-slate-950",
+              "bg-[#BDB2FF] hover:bg-[#ab9eff] text-slate-950",
+            ];
+            let btnStyle = `${optPalette[idx % optPalette.length]} border-black`;
 
             if (isQuestionFinished) {
               if (isCorrectAnswer) {
                 btnStyle = "bg-[#C7F284] border-black text-black ring-2 ring-black font-black";
               } else if (isSelected) {
-                btnStyle = "bg-rose-100 border-black text-rose-950 opacity-80";
+                btnStyle = "bg-rose-200 border-black text-rose-950 opacity-80";
               } else {
-                btnStyle = "opacity-40 bg-slate-100 border-slate-300";
+                btnStyle = `${optPalette[idx % optPalette.length]} opacity-35 border-slate-400`;
               }
             } else if (!answeringPlayerId) {
-              btnStyle = "opacity-50 bg-slate-50 border-slate-300 cursor-not-allowed";
+              btnStyle = `${optPalette[idx % optPalette.length]} opacity-70 border-black cursor-not-allowed`;
             }
 
             const canClickOption =
@@ -503,7 +555,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                 disabled={!canClickOption}
                 onClick={() => handleSelectOption(option)}
                 className={cn(
-                  "flex items-center gap-3 p-3.5 rounded-2xl border-2 transition-all font-bold text-xs sm:text-sm text-left shadow-[2px_2px_0px_#000] active:translate-y-0.5",
+                  "flex items-center gap-3 p-4 sm:p-4.5 rounded-2xl border-2 transition-all font-bold text-sm sm:text-base text-left shadow-[2px_2px_0px_#000] active:translate-y-0.5",
                   btnStyle
                 )}
               >
@@ -520,26 +572,27 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
           </div>
         </div>
 
-        {/* RIGHT COLUMN (6 cols): Question + Media + Explanation */}
-        <div className="lg:col-span-6 flex flex-col gap-3">
-          <div className="bg-slate-50 p-4 rounded-2xl border-2 border-black flex flex-col gap-2.5 shadow-inner">
-            <QuizMediaDisplay question={currentQ} />
-            <h3 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
-              {currentQ.prompt}
-            </h3>
-          </div>
-
-          {isQuestionFinished && (
-            <div className="p-3 rounded-2xl bg-[#FFF9E6] border-2 border-black flex items-start gap-2 text-xs text-slate-800">
-              <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-black text-black">Giải thích:</span>{" "}
-                {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
+            {/* RIGHT COLUMN (Only shown if media exists) + Explanation */}
+            {hasMedia && (
+              <div className="lg:col-span-6 flex flex-col gap-3.5">
+                <div className="bg-slate-50 p-3 rounded-2xl border-2 border-black shadow-inner">
+                  <QuizMediaDisplay question={currentQ} />
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        );
+      })()}
+
+      {isQuestionFinished && (
+        <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border-2 border-black flex items-start gap-2 text-xs sm:text-sm text-slate-800">
+          <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-black text-black">Giải thích:</span>{" "}
+            {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

@@ -190,6 +190,27 @@ export function isVietnameseAnswerMatch(
   return false;
 }
 
+export function shuffleQuestionOptions<T extends { type?: string; options?: string[] }>(questions: T[]): T[] {
+  return questions.map((q) => {
+    const qType = q.type || "SINGLE";
+    if ((qType !== "SINGLE" && qType !== "MULTIPLE") || !Array.isArray(q.options) || q.options.length <= 1) {
+      return q;
+    }
+
+    const hasPositionalOpt = q.options.some((opt) =>
+      /(tất cả.*đúng|cả [a-d]|phương án trên|đáp án trên|tất cả các ý)/i.test(String(opt || ""))
+    );
+    if (hasPositionalOpt) return q;
+
+    const shuffled = [...q.options];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return { ...q, options: shuffled };
+  });
+}
+
 export function playConfetti() {
   if (typeof window === "undefined") return;
   import("canvas-confetti").then((confettiModule) => {

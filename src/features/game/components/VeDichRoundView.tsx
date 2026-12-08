@@ -22,6 +22,7 @@ import {
 import { sound } from "@/lib/sound";
 import { cn, isVietnameseAnswerMatch } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
+import { ReorderDragList } from "@/components/common/ReorderDragList";
 import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 interface VeDichRoundViewProps {
@@ -441,6 +442,36 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         </div>
       </div>
 
+      {/* Countdown Progress Bar */}
+      {(() => {
+        const phaseTotal =
+          subPhase === "STAR_CHOICE"
+            ? 10
+            : subPhase === "MAIN_ANSWER"
+            ? currentQ.timeLimit || 20
+            : subPhase === "STEAL_OPEN"
+            ? 5
+            : subPhase === "STEAL_ANSWER"
+            ? 15
+            : 3;
+        const pct = Math.max(0, Math.min(100, Math.round((timeRemaining / Math.max(1, phaseTotal)) * 100)));
+        return (
+          <div className="w-full h-3 rounded-full bg-slate-200 border border-black overflow-hidden">
+            <div
+              className={cn(
+                "h-full transition-all duration-300",
+                subPhase === "STEAL_OPEN" || subPhase === "STEAL_ANSWER"
+                  ? "bg-rose-500"
+                  : timeRemaining <= 5
+                  ? "bg-amber-500"
+                  : "bg-gradient-to-r from-[#C7F284] to-emerald-400"
+              )}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        );
+      })()}
+
       {/* Active Player Spotlight */}
       <div className="p-3.5 rounded-2xl bg-indigo-50 border-2 border-black flex flex-wrap items-center justify-between gap-3 shadow-[2px_2px_0px_#000]">
         <div className="flex items-center gap-3">
@@ -501,7 +532,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Question Display */}
+          {/* Question Display (Prompt ABOVE Media) */}
           <div className="bg-slate-50 p-5 rounded-2xl border-2 border-black flex flex-col gap-3">
             <div className="flex items-center justify-between text-xs font-black uppercase text-slate-500">
               <span>{currentQ.category || "Tổng hợp"}</span>
@@ -509,10 +540,10 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                 {basePts} Điểm {starActive && `(⭐ x2 = ${basePts * 2}đ)`}
               </span>
             </div>
-            <QuizMediaDisplay question={currentQ} />
-            <h3 className="text-base sm:text-xl font-black text-slate-900 leading-snug">
+            <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
               {currentQ.prompt}
             </h3>
+            <QuizMediaDisplay question={currentQ} />
           </div>
 
           {/* Result / Status Banner */}
@@ -565,6 +596,15 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                       const isCorrectOpt = (currentQ.correctAnswers || [currentQ.correctAnswer]).some(
                         (a) => a.trim().toLowerCase() === opt.trim().toLowerCase()
                       );
+                      const multiColors = [
+                        "bg-[#FFADAD]",
+                        "bg-[#9BF6FF]",
+                        "bg-[#FFD6A5]",
+                        "bg-[#BDB2FF]",
+                        "bg-[#FDFFB6]",
+                        "bg-[#FFC6FF]",
+                      ];
+                      const optColor = multiColors[idx % multiColors.length];
                       return (
                         <button
                           key={idx}
@@ -583,12 +623,12 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                                 ? "bg-[#C7F284] ring-2 ring-emerald-600"
                                 : isChecked
                                 ? "bg-rose-200"
-                                : "bg-slate-100 opacity-45"
+                                : `${optColor} opacity-40`
                               : isChecked
-                              ? "bg-[#FFE58F] ring-2 ring-black"
+                              ? `${optColor} ring-2 ring-black scale-[1.01]`
                               : canInteractNow
-                              ? "bg-white hover:bg-amber-50"
-                              : "bg-slate-100 opacity-60 cursor-not-allowed"
+                              ? `${optColor} opacity-85 hover:opacity-100`
+                              : `${optColor} opacity-60 cursor-not-allowed`
                           )}
                         >
                           <span className="w-6 h-6 rounded-lg border-2 border-black flex items-center justify-center bg-white shrink-0">
@@ -625,67 +665,14 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             if (qType === "REORDER") {
               return (
                 <div className="flex flex-col gap-3">
-                  <div className="relative w-full" style={{ height: `${reorderItems.length * 54}px` }}>
-                    {reorderItems.map((item, idx) => {
-                      const isCorrectSlot = subPhase === "REVEAL" && idx <= revealedCorrectUpTo;
-                      return (
-                        <div
-                          key={item}
-                          style={{
-                            transform: `translateY(${idx * 54}px)`,
-                            transition: "transform 400ms cubic-bezier(0.34, 1.25, 0.64, 1)",
-                          }}
-                          className={cn(
-                            "absolute left-0 right-0 h-[46px] px-3.5 rounded-xl border-2 border-black flex items-center justify-between gap-2 shadow-[2px_2px_0px_#000]",
-                            isCorrectSlot ? "bg-[#C7F284]" : "bg-white"
-                          )}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-6 h-6 rounded-lg bg-black text-white text-xs font-black flex items-center justify-center shrink-0">
-                              {isCorrectSlot ? "✓" : idx + 1}
-                            </span>
-                            <span className="text-xs sm:text-sm font-black truncate">{item}</span>
-                          </div>
-                          {canInteractNow && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => {
-                                  sound.playClick();
-                                  setReorderItems((prev) => {
-                                    const next = [...prev];
-                                    const [m] = next.splice(idx, 1);
-                                    next.splice(idx - 1, 0, m);
-                                    return next;
-                                  });
-                                }}
-                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black text-xs font-black disabled:opacity-30"
-                              >
-                                ▲
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === reorderItems.length - 1}
-                                onClick={() => {
-                                  sound.playClick();
-                                  setReorderItems((prev) => {
-                                    const next = [...prev];
-                                    const [m] = next.splice(idx, 1);
-                                    next.splice(idx + 1, 0, m);
-                                    return next;
-                                  });
-                                }}
-                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black text-xs font-black disabled:opacity-30"
-                              >
-                                ▼
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <ReorderDragList
+                    items={reorderItems}
+                    originalItems={currentQ.options || currentQ.correctOrder}
+                    canInteract={canInteractNow}
+                    showReveal={subPhase === "REVEAL"}
+                    revealedUpTo={revealedCorrectUpTo}
+                    onReorder={setReorderItems}
+                  />
                   {canInteractNow && (
                     <button
                       type="button"
@@ -801,6 +788,14 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                     option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
                   const isPicked = selectedOption === option || stealerOption === option;
 
+                  const vdOptionColors = [
+                    "bg-[#FFADAD] hover:bg-[#ff9999]",
+                    "bg-[#9BF6FF] hover:bg-[#82effc]",
+                    "bg-[#FFD6A5] hover:bg-[#ffc887]",
+                    "bg-[#BDB2FF] hover:bg-[#ab9eff]",
+                  ];
+                  const optColor = vdOptionColors[idx % vdOptionColors.length];
+
                   return (
                     <button
                       key={idx}
@@ -811,16 +806,16 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                         else if (subPhase === "STEAL_ANSWER") handleStealAnswer(option);
                       }}
                       className={cn(
-                        "flex items-center gap-3 p-3.5 rounded-2xl border-2 border-black transition-all font-bold text-xs sm:text-sm text-left shadow-[2px_2px_0px_#000]",
+                        "flex items-center gap-3 p-3.5 rounded-2xl border-2 border-black transition-all font-bold text-xs sm:text-sm text-left shadow-[2px_2px_0px_#000] text-slate-950",
                         subPhase === "REVEAL"
                           ? isCorrectAns
                             ? "bg-[#C7F284] ring-2 ring-emerald-600 font-black"
                             : isPicked
                             ? "bg-rose-200"
-                            : "bg-slate-100 opacity-45"
+                            : `${optColor} opacity-40`
                           : canInteractNow
-                          ? "bg-white hover:bg-amber-50 cursor-pointer active:translate-y-0.5"
-                          : "bg-slate-100 opacity-60 cursor-not-allowed"
+                          ? `${optColor} cursor-pointer active:translate-y-0.5`
+                          : `${optColor} opacity-65 cursor-not-allowed`
                       )}
                     >
                       <div className="w-7 h-7 rounded-xl bg-black text-white flex items-center justify-center font-black text-xs shrink-0">

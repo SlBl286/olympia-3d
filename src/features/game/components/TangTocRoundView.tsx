@@ -19,6 +19,7 @@ import {
 import { sound } from "@/lib/sound";
 import { cn, isVietnameseAnswerMatch } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
+import { ReorderDragList } from "@/components/common/ReorderDragList";
 
 interface TangTocRoundViewProps {
   isHost?: boolean;
@@ -441,7 +442,7 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
         </div>
       </div>
 
-      {/* Question Card */}
+      {/* Question Card (Prompt ABOVE Media) */}
       <div className="bg-slate-50 p-5 rounded-2xl border-2 border-black flex flex-col gap-3">
         <div className="flex items-center justify-between text-[11px] font-black uppercase text-slate-500">
           <span>
@@ -457,14 +458,14 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
           </span>
           <span>Điểm tối đa: {basePts}đ</span>
         </div>
+        <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
+          {currentQ.prompt}
+        </h3>
         <QuizMediaDisplay
           question={currentQ}
           maxDuration={totalQTime}
           isPaused={isPaused || subPhase !== "OPEN"}
         />
-        <h3 className="text-base sm:text-xl font-black text-slate-900 leading-snug">
-          {currentQ.prompt}
-        </h3>
       </div>
 
       {/* Answer Input Area (Self-Only) */}
@@ -540,8 +541,8 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
                             ? "bg-rose-200"
                             : "bg-slate-100 opacity-45"
                           : isChecked
-                          ? "bg-[#FFE58F] ring-2 ring-black"
-                          : "bg-white hover:bg-slate-50"
+                          ? `${optionThemes[idx % optionThemes.length]} ring-2 ring-black scale-[1.01]`
+                          : `${optionThemes[idx % optionThemes.length]} opacity-85`
                       )}
                     >
                       <span className="w-6 h-6 rounded-lg border-2 border-black flex items-center justify-center bg-white shrink-0">
@@ -565,54 +566,17 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
             </div>
           )}
 
-          {/* 3. REORDER */}
+          {/* 3. REORDER (Colorful Drag & Drop) */}
           {qType === "REORDER" && (
             <div className="flex flex-col gap-3">
-              <div className="relative w-full" style={{ height: `${reorderItems.length * 56}px` }}>
-                {reorderItems.map((item, idx) => {
-                  const isCorrectSlot = showAnswerReveal && idx <= revealedCorrectUpTo;
-                  return (
-                    <div
-                      key={item}
-                      style={{
-                        transform: `translateY(${idx * 56}px)`,
-                        transition: "transform 450ms cubic-bezier(0.34, 1.25, 0.64, 1)",
-                      }}
-                      className={cn(
-                        "absolute left-0 right-0 h-[48px] px-3.5 rounded-xl border-2 border-black flex items-center justify-between gap-2 shadow-[2px_2px_0px_#000]",
-                        isCorrectSlot ? "bg-[#C7F284]" : "bg-white"
-                      )}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-lg bg-black text-white text-xs font-black flex items-center justify-center shrink-0">
-                          {isCorrectSlot ? "✓" : idx + 1}
-                        </span>
-                        <span className="text-xs sm:text-sm font-black truncate">{item}</span>
-                      </div>
-                      {!isAnswered && !showAnswerReveal && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={idx === 0 || isPaused}
-                            onClick={() => handleMoveReorder(idx, "UP")}
-                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black text-xs font-black disabled:opacity-30"
-                          >
-                            ▲
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === reorderItems.length - 1 || isPaused}
-                            onClick={() => handleMoveReorder(idx, "DOWN")}
-                            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-[#FFB74D] border border-black text-xs font-black disabled:opacity-30"
-                          >
-                            ▼
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <ReorderDragList
+                items={reorderItems}
+                originalItems={currentQ.options || currentQ.correctOrder}
+                canInteract={!isAnswered && !showAnswerReveal && !isPaused}
+                showReveal={showAnswerReveal}
+                revealedUpTo={revealedCorrectUpTo}
+                onReorder={setReorderItems}
+              />
               {!isAnswered && !showAnswerReveal && (
                 <button
                   type="button"

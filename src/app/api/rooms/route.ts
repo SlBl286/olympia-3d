@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { DEFAULT_ROOMS } from "@/data/defaultRooms";
-import { normalizeCnvAnswer, isVietnameseAnswerMatch } from "@/lib/utils";
+import { normalizeCnvAnswer, isVietnameseAnswerMatch, shuffleQuestionOptions } from "@/lib/utils";
 
 export async function GET(request: Request) {
   try {
@@ -193,6 +193,8 @@ export async function POST(request: Request) {
       },
     ];
 
+    const randomizedQuestions = shuffleQuestionOptions(questions);
+
     await query(
       `INSERT INTO live_rooms (id, code, quiz_id, host_id, host_name, title, topic, format, is_public, status, players, game_state, questions, cnv_data)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
@@ -209,7 +211,7 @@ export async function POST(request: Request) {
         "WAITING", // Lobby mode!
         JSON.stringify(initialPlayers),
         JSON.stringify({ phase: "WAITING", questionIndex: 0, answers: {} }),
-        JSON.stringify(questions),
+        JSON.stringify(randomizedQuestions),
         cnvData ? JSON.stringify(cnvData) : null,
       ]
     );

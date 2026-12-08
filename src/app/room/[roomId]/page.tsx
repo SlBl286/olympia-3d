@@ -570,10 +570,10 @@ export default function ActiveRoomPage() {
     );
   }
 
-  // 2. ACTIVE GAME STATE
+  // 2. ACTIVE GAME STATE (Full-width, minimal chrome)
   return (
-    <div className="flex-1 bg-[#FDFBF7] py-2 px-2 sm:px-4 min-h-screen">
-      <div className="max-w-7xl mx-auto flex flex-col gap-2">
+    <div className="flex-1 bg-[#FDFBF7] py-1.5 px-2 sm:px-3 min-h-screen w-full">
+      <div className="w-full flex flex-col gap-1.5">
         {room.format === "STANDARD" ? (
           /* ACTIVE QUIZ (Format Trắc Nghiệm PvP với Header tích hợp) */
           <StandardQuiz2DView
@@ -595,36 +595,18 @@ export default function ActiveRoomPage() {
             onExit={handleLeaveRoom}
           />
         ) : (
-          /* ACTIVE OLYMPIA (Format Olympia) */
-          <>
-            <div className="flex items-center justify-between">
-              <Link
-                href="/rooms"
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleLeaveRoom();
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-black text-slate-600 hover:text-black transition-colors"
-              >
-                <ArrowLeft className="w-4 h-4" /> Danh sách phòng
-              </Link>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-black text-slate-700 bg-amber-100 px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
-                  PIN: {room.code}
-                </span>
-              </div>
-            </div>
-            <Olympia2DArenaView
-              roomTitle={room.title}
-              onExit={handleLeaveRoom}
-              isHost={isHost}
-              currentPlayerId={currentPlayerId}
-              gameState={gameState}
-              serverOffset={serverOffsetRef.current}
-              onTogglePause={handleTogglePause}
-              onOlympiaAction={handleOlympiaAction}
-            />
-          </>
+          /* ACTIVE OLYMPIA (Format Olympia - Full-width với Header gộp) */
+          <Olympia2DArenaView
+            roomTitle={room.title}
+            pinCode={room.code}
+            onExit={handleLeaveRoom}
+            isHost={isHost}
+            currentPlayerId={currentPlayerId}
+            gameState={gameState}
+            serverOffset={serverOffsetRef.current}
+            onTogglePause={handleTogglePause}
+            onOlympiaAction={handleOlympiaAction}
+          />
         )}
       </div>
     </div>

@@ -60,15 +60,6 @@ export default function GameArenaPage() {
               <span className="hidden sm:inline">Làm mới</span>
             </button>
 
-            {/* Victory Podium Direct Link */}
-            <Link
-              href="/game/result/match-2026-chungket"
-              onClick={() => sound.playClick()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition-all"
-            >
-              <Award className="w-3.5 h-3.5" />
-              <span>Bục Vinh Danh</span>
-            </Link>
           </div>
         </div>
       </div>
@@ -92,14 +83,13 @@ export default function GameArenaPage() {
               TRẬN ĐẤU ĐÃ KẾT THÚC THÀNH CÔNG RỰC RỠ!
             </h2>
             <p className="text-sm text-slate-600 max-w-md mb-6">
-              Vòng Nguyệt Quế và Cúp Vô Địch đang chờ đón tân vương leo núi. Hãy mở bục vinh
-              danh để chiêm ngưỡng khoảnh khắc vinh quang.
+              Chúc mừng các thí sinh đã hoàn thành 4 vòng thi Khởi Động • VCNV • Tăng Tốc • Về Đích!
             </p>
             <Link
-              href="/game/result/match-2026-chungket"
+              href="/leaderboard"
               className="px-8 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 text-amber-950 font-black text-sm shadow-xl shadow-amber-500/25 hover:scale-105 transition-all"
             >
-              👑 Xem Lễ Trao Vòng Nguyệt Quế
+              🏆 Xem Bảng Xếp Hạng
             </Link>
           </div>
         )}

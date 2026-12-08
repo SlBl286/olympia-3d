@@ -6,6 +6,7 @@ let pool: Pool;
 export function getDbPool(): Pool {
   if (!pool) {
     const connectionString =
+      process.env.DB_URL ||
       process.env.DATABASE_URL ||
       "postgresql://postgres:22021987@localhost:5432/olympia?schema=public";
 
