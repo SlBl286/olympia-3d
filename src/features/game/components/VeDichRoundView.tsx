@@ -540,7 +540,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                 {basePts} Điểm {starActive && `(⭐ x2 = ${basePts * 2}đ)`}
               </span>
             </div>
-            <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
+            <h3 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
               {currentQ.prompt}
             </h3>
             <QuizMediaDisplay question={currentQ} />

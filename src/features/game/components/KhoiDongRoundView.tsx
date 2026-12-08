@@ -246,6 +246,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   // Handle wrong answer submission or timeout (solo mode)
   const handleWrongAnswer = (playerId: string, reason?: string) => {
     sound.playWrong();
+    updatePlayerScore(playerId, -5);
     const newAttempted = [...localAttemptedPlayerIds, playerId];
     setLocalAttemptedPlayerIds(newAttempted);
     const failedPlayer = players.find((p) => p.id === playerId);
@@ -254,14 +255,14 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
       setLocalIsQuestionFinished(true);
       setLocalAnsweringPlayerId(null);
       setLocalStatusMessage(
-        `❌ ${failedPlayer?.name || "Thí sinh"} chưa chính xác. Đáp án đúng là: ${currentQ?.correctAnswer}`
+        `❌ ${failedPlayer?.name || "Thí sinh"} chưa chính xác (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer}`
       );
     } else {
       setLocalAnsweringPlayerId(null);
       setLocalAnswerTimeRemaining(5);
       startTimer(timeRemaining);
       setLocalStatusMessage(
-        `❌ ${failedPlayer?.name || "Thí sinh"} trả lời sai${reason ? ` (${reason})` : ""} và mất quyền ở câu này. Chuông mở lại cho các thí sinh còn lại!`
+        `❌ ${failedPlayer?.name || "Thí sinh"} trả lời sai${reason ? ` (${reason})` : ""} (-5đ) và mất quyền ở câu này. Chuông mở lại cho các thí sinh còn lại!`
       );
     }
   };
@@ -420,8 +421,8 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
       </div>
 
       {/* Question Prompt Banner (Always ABOVE answers & media) */}
-      <div className="bg-slate-50 px-5 py-4 rounded-2xl border-2 border-black shadow-inner">
-        <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
+      <div className="bg-slate-50 px-5 py-3.5 rounded-2xl border-2 border-black shadow-inner">
+        <h3 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
           {currentQ.prompt}
         </h3>
       </div>

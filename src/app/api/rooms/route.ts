@@ -448,6 +448,10 @@ export async function PUT(request: Request) {
             oly.phaseDuration = 2.5;
             oly.statusMessage = `🎉 CHÍNH XÁC! ${winner?.name || "Thí sinh"} giành được +${pts} điểm!`;
           } else {
+            const pIdx = players.findIndex((p: any) => p.id === activeId);
+            if (pIdx !== -1) {
+              players[pIdx].score = (players[pIdx].score || 0) - 5;
+            }
             const attempted = [...(oly.attemptedPlayerIds || []), activeId];
             oly.attemptedPlayerIds = attempted;
             oly.answeringPlayerId = null;
@@ -459,12 +463,12 @@ export async function PUT(request: Request) {
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = 2.5;
-              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"}. Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else {
               oly.subPhase = "OPEN";
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = mainRem;
-              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
+              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ) và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
             }
           }
         }
@@ -486,6 +490,10 @@ export async function PUT(request: Request) {
               oly.statusMessage = `⏰ Hết 20 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else if (oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
               const activeId = oly.answeringPlayerId;
+              const pIdx = players.findIndex((p: any) => p.id === activeId);
+              if (pIdx !== -1) {
+                players[pIdx].score = (players[pIdx].score || 0) - 5;
+              }
               const attempted = [...(oly.attemptedPlayerIds || []), activeId];
               oly.attemptedPlayerIds = attempted;
               oly.answeringPlayerId = null;
@@ -495,12 +503,12 @@ export async function PUT(request: Request) {
                 oly.subPhase = "REVEAL";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 2.5;
-                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ)! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               } else {
                 oly.subPhase = "OPEN";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = mainRem;
-                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây và mất quyền. Chuông mở lại (${mainRem}s)!`;
+                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ) và mất quyền. Chuông mở lại (${mainRem}s)!`;
               }
             } else if (oly.subPhase === "REVEAL") {
               const nextIdx = (oly.questionIndex || 0) + 1;
