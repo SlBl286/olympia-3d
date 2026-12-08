@@ -115,6 +115,20 @@ async function ensureSchema(pool) {
     CREATE INDEX IF NOT EXISTS idx_leaderboard_score ON leaderboard(score DESC);
     CREATE INDEX IF NOT EXISTS idx_leaderboard_format ON leaderboard(format);
   `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS mcp_tokens (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash VARCHAR(128) UNIQUE NOT NULL,
+      token_plain VARCHAR(128) NOT NULL,
+      label VARCHAR(100) DEFAULT 'Antigravity MCP',
+      last_used_at TIMESTAMP WITH TIME ZONE,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_mcp_tokens_hash ON mcp_tokens(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
+  `);
 }
 
 async function copyTable(sourcePool, targetPool, tableName, columns, jsonColumns = []) {

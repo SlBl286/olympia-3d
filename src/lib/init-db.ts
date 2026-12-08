@@ -96,6 +96,22 @@ async function init() {
   `);
   console.log("✓ Table 'leaderboard' verified.");
 
+  // Create mcp_tokens table (Per-account MCP integration tokens)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS mcp_tokens (
+      id VARCHAR(64) PRIMARY KEY,
+      user_id VARCHAR(64) UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash VARCHAR(128) UNIQUE NOT NULL,
+      token_plain VARCHAR(128) NOT NULL,
+      label VARCHAR(100) DEFAULT 'Antigravity MCP',
+      last_used_at TIMESTAMP WITH TIME ZONE,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_mcp_tokens_hash ON mcp_tokens(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
+  `);
+  console.log("✓ Table 'mcp_tokens' verified.");
+
   await pool.end();
   console.log("🎉 All tables (users, quizzes, live_rooms, leaderboard) initialized successfully!");
 }

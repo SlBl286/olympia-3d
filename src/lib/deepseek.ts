@@ -7,6 +7,20 @@ import { shuffleQuestionOptions } from "./utils";
 
 export type AIProvider = "DEEPSEEK" | "GEMINI";
 
+export type QuizVibe =
+  | "OLYMPIA_PRO"
+  | "TECH_OFFICE"
+  | "GENZ_POP"
+  | "PARTY_FUN"
+  | "DEEP_EXPERT";
+
+export interface QuizQualityReport {
+  score: number;
+  criticApplied: boolean;
+  fixesCount: number;
+  highlights: string[];
+}
+
 export interface OlympiaRoundCounts {
   khoiDong?: number;
   cnvRows?: number;
@@ -26,6 +40,8 @@ export interface AIGenerateRequest {
   userPrompt?: string;
   topic?: string;
   format?: "STANDARD" | "OLYMPIA";
+  vibe?: QuizVibe;
+  enableCritic?: boolean;
   questionCount?: number;
   olympiaCounts?: OlympiaRoundCounts;
   roundTopics?: OlympiaRoundTopics;
@@ -47,7 +63,34 @@ export interface AIGenerateResponse {
   title?: string;
   topic?: string;
   difficulty?: string;
+  qualityReport?: QuizQualityReport;
 }
+
+const VIBE_GUIDELINES: Record<QuizVibe, string> = {
+  OLYMPIA_PRO: `PHONG CÁCH "CHUẨN OLYMPIA VTV3":
+- Văn phong sắc sảo, nhịp nhanh như MC Đường Lên Đỉnh Olympia; kiến thức liên môn giàu bất ngờ (Khoa học, Lịch sử, Địa lý, Văn hóa, Nghệ thuật, Thể thao, Đời sống).
+- Ưu tiên câu hỏi buộc người chơi suy luận 1-2 bước thay vì chỉ hỏi thuộc lòng khô khan.
+- Giải thích ngắn gọn 1-2 câu mang lại cảm giác "À há!" thú vị.`,
+  TECH_OFFICE: `PHONG CÁCH "ĐẤU TRÍ CÔNG SỞ & TECH":
+- Đan xen thông minh giữa Công nghệ, AI, Kinh doanh, Thương hiệu nổi tiếng, Tâm lý học, Sản phẩm số và Kiến thức thời sự thú vị.
+- Giọng văn thông minh, hiện đại, gần gũi dân văn phòng / dev / startup; có thể chèn câu hỏi ước lượng số liệu (RANGE) về công nghệ & kinh tế.`,
+  GENZ_POP: `PHONG CÁCH "GEN Z & POP CULTURE":
+- Khai thác sâu Âm nhạc (V-Pop, US-UK, K-Pop), Điện ảnh, Anime/Manga, Game, Văn hóa mạng lành mạnh và Kiến thức đời sống trẻ trung.
+- Giọng dẫn dắt dí dỏm, bắt trend tự nhiên (KHÔNG lố bịch hay sáo rỗng); ưu tiên câu hỏi nhạc YouTube, đoán phim, sắp xếp timeline phát hành.`,
+  PARTY_FUN: `PHONG CÁCH "ĐỐ VUI & ĐỐ MẸO CHƠI NHÓM":
+- Tạo không khí bùng nổ khi chơi cùng bạn bè: câu hỏi "tưởng dễ mà gài bẫy", sự thật lạ lùng (fun facts), câu đố mẹo tư duy ngược, câu ước lượng RANGE gây bất ngờ.
+- Giải thích hài hước, duyên dáng khiến cả phòng phải "ồ" lên khi mở đáp án.`,
+  DEEP_EXPERT: `PHONG CÁCH "HỌC THUẬT CHUYÊN SÂU":
+- Độ khó và chiều sâu cao dành cho cao thủ tri thức: khai thác chi tiết ít người biết, kết nối liên ngành, lịch sử khoa học, tư duy logic/quy luật hóc búa.
+- Tuyệt đối loại bỏ câu hỏi quá cơ bản hay sáo rỗng; yêu cầu độ chính xác học thuật 100%.`,
+};
+
+const ANTI_BIAS_CRAFT_RULES = `CHUẨN KỸ THUẬT RA ĐỀ CAO CẤP (CHỐNG LỘ ĐÁP ÁN):
+- Cân bằng độ dài 4 phương án (SINGLE/MULTIPLE): KHÔNG viết đáp án đúng dài hơn hoặc chi tiết hơn hẳn 3 đáp án nhiễu.
+- Phương án nhiễu (distractors) phải CÙNG TRƯỜNG NGHĨA và hợp lý để đánh lừa nhẹ, KHÔNG dùng "Tất cả các đáp án trên" hay phương án vô lý cho có.
+- Với TYPE_ANSWER: luôn kèm "acceptedAnswers" gồm các cách gọi phổ biến/viết tắt/không dấu hợp lệ.
+- Với RANGE: luôn kèm "rangeTiers" hợp lý (VD: 2-3 nấc sai số 0.8 / 0.6 / 0.4) để người chơi đoán gần vẫn có điểm kịch tính.
+- Với explanation: viết ngắn gọn 1-2 câu kiểu "À há!" (nêu 1 chi tiết đắt giá ít người biết), không lặp lại nguyên văn câu hỏi.`;
 
 const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
 const DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
@@ -438,12 +481,205 @@ async function callAIProvider(
 }
 
 /**
+ * Compute deterministic quality score (0-100) for a generated quiz
+ */
+function computeLocalQualityScore(questions: Question[], cnvData?: CNVData): number {
+  let deductions = 0;
+  for (const q of questions) {
+    if (!q.explanation || q.explanation.trim().length < 8) deductions += 2;
+    if ((q.type || "SINGLE") === "SINGLE" && Array.isArray(q.options) && q.options.length === 4) {
+      const lengths = q.options.map((o) => o.length);
+      const ansLen = q.correctAnswer.length;
+      const avgOther =
+        lengths.reduce((a, b) => a + b, 0) / 4;
+      if (ansLen > avgOther * 1.9 && ansLen > 24) deductions += 2;
+    }
+    if (q.type === "TYPE_ANSWER" && (!q.acceptedAnswers || q.acceptedAnswers.length === 0)) {
+      deductions += 1;
+    }
+    if (q.type === "RANGE" && (!q.rangeTiers || q.rangeTiers.length === 0)) {
+      deductions += 1;
+    }
+  }
+  if (cnvData) {
+    const kwTokens = normalizeDedupText(cnvData.mainKeyword).split(" ").filter((t) => t.length >= 2);
+    for (const row of cnvData.rows) {
+      const normRow = normalizeDedupText(row.answer);
+      if (kwTokens.some((tok) => normRow.includes(tok))) deductions += 6;
+    }
+  }
+  return Math.max(60, Math.min(100, 100 - deductions));
+}
+
+/**
+ * Stage 2: Ban Cố Vấn Self-Critique & Polish Pass
+ * Reviews generated questions & VCNV for accuracy, distractor balance, VCNV spoiler leaks, and acceptedAnswers.
+ */
+async function reviewAndPolishWithCritic(
+  questions: Question[],
+  cnvData: CNVData | undefined,
+  provider: AIProvider,
+  apiKey?: string,
+  model?: string
+): Promise<{ questions: Question[]; cnvData?: CNVData; fixesCount: number; highlights: string[] }> {
+  try {
+    const compactQs = questions.map((q, index) => ({
+      index,
+      round: q.round,
+      type: q.type || "SINGLE",
+      prompt: q.prompt,
+      options: q.options,
+      correctAnswer: q.correctAnswer,
+      acceptedAnswers: q.acceptedAnswers,
+      explanation: q.explanation,
+    }));
+
+    const criticSystemPrompt = `Bạn là Ban Cố Vấn thẩm định đề thi Đường Lên Đỉnh Olympia.
+Nhiệm vụ: rà soát nhanh bộ đề JSON bên dưới và CHỈ trả về danh sách các điểm cần chỉnh sửa để nâng chất lượng đề lên mức xuất sắc:
+1. Sửa câu hỏi có lỗi sự thật, câu chữ mơ hồ, hoặc đáp án đúng dài/lộ hơn hẳn 3 đáp án nhiễu (viết lại options cân bằng hơn và giữ đúng correctAnswer trùng khớp 100% trong options).
+2. Bổ sung "acceptedAnswers" cho các câu TYPE_ANSWER còn thiếu biến thể phổ biến.
+3. Nâng cấp "explanation" nếu còn sơ sài thành 1-2 câu "À há!" thú vị.
+4. Nếu có VCNV ("cnv"), kiểm tra xem có hàng ngang nào trùng từ với "mainKeyword" hoặc lộ quá sớm ở hàng 1-2 không — nếu có, sửa lại câu hỏi/đáp án hàng ngang đó.
+5. Nếu câu nào đã rất tốt, KHÔNG cần đưa vào mảng "fixes".
+
+Trả về JSON thuần túy theo cấu trúc:
+{
+  "fixes": [
+    {
+      "index": 0,
+      "prompt": "(tùy chọn, chỉ ghi nếu sửa)",
+      "options": ["...", "...", "...", "..."],
+      "correctAnswer": "(bắt buộc nếu sửa options)",
+      "acceptedAnswers": ["..."],
+      "explanation": "(tùy chọn)"
+    }
+  ],
+  "cnvRowFixes": [
+    { "rowNumber": 1, "question": "...", "answer": "ĐÁP ÁN VIẾT HOA" }
+  ],
+  "highlights": ["Tóm tắt ngắn 1-2 điểm Ban cố vấn đã tối ưu"]
+}`;
+
+    const criticUserPrompt = JSON.stringify({
+      questions: compactQs,
+      cnv: cnvData
+        ? {
+            mainKeyword: cnvData.mainKeyword,
+            rows: cnvData.rows.map((r) => ({
+              rowNumber: r.rowNumber,
+              question: r.question,
+              answer: r.answer,
+            })),
+          }
+        : undefined,
+    });
+
+    const { raw } = await callAIProvider(criticUserPrompt, criticSystemPrompt, provider, apiKey, model);
+    const parsed = cleanAndParseJSON<{
+      fixes?: Array<{
+        index: number;
+        prompt?: string;
+        options?: string[];
+        correctAnswer?: string;
+        acceptedAnswers?: string[];
+        explanation?: string;
+      }>;
+      cnvRowFixes?: Array<{ rowNumber: number; question?: string; answer?: string }>;
+      highlights?: string[];
+    }>(raw);
+
+    let fixesCount = 0;
+    const updatedQuestions = [...questions];
+
+    if (Array.isArray(parsed?.fixes)) {
+      for (const fix of parsed.fixes) {
+        const idx = Number(fix.index);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= updatedQuestions.length) continue;
+        const orig = updatedQuestions[idx];
+        const next: Question = { ...orig };
+        let touched = false;
+
+        if (typeof fix.prompt === "string" && fix.prompt.trim().length > 5) {
+          next.prompt = fix.prompt.trim();
+          touched = true;
+        }
+        if (Array.isArray(fix.options) && fix.options.length >= 2) {
+          const cleanOpts = fix.options.map((o) => String(o ?? "").trim()).filter(Boolean);
+          const nextAns =
+            typeof fix.correctAnswer === "string" && fix.correctAnswer.trim()
+              ? fix.correctAnswer.trim()
+              : orig.correctAnswer;
+          // Only apply option patch if SINGLE/MULTIPLE invariant holds
+          if ((orig.type || "SINGLE") !== "SINGLE" || cleanOpts.includes(nextAns)) {
+            next.options = cleanOpts;
+            next.correctAnswer = nextAns;
+            touched = true;
+          }
+        } else if (typeof fix.correctAnswer === "string" && fix.correctAnswer.trim()) {
+          if ((orig.type || "SINGLE") !== "SINGLE" || orig.options?.includes(fix.correctAnswer.trim())) {
+            next.correctAnswer = fix.correctAnswer.trim();
+            touched = true;
+          }
+        }
+        if (Array.isArray(fix.acceptedAnswers) && fix.acceptedAnswers.length > 0) {
+          next.acceptedAnswers = Array.from(
+            new Set([...(orig.acceptedAnswers || []), ...fix.acceptedAnswers.map((a) => String(a).trim()).filter(Boolean)])
+          );
+          touched = true;
+        }
+        if (typeof fix.explanation === "string" && fix.explanation.trim().length > 5) {
+          next.explanation = fix.explanation.trim();
+          touched = true;
+        }
+
+        if (touched) {
+          updatedQuestions[idx] = next;
+          fixesCount++;
+        }
+      }
+    }
+
+    let updatedCnv = cnvData;
+    if (updatedCnv && Array.isArray(parsed?.cnvRowFixes) && parsed.cnvRowFixes.length > 0) {
+      const nextRows = updatedCnv.rows.map((row) => {
+        const match = parsed.cnvRowFixes?.find((f) => Number(f.rowNumber) === row.rowNumber);
+        if (!match) return row;
+        fixesCount++;
+        return {
+          ...row,
+          question: match.question?.trim() || row.question,
+          answer: match.answer?.trim().toUpperCase() || row.answer,
+        };
+      });
+      updatedCnv = { ...updatedCnv, rows: nextRows };
+    }
+
+    const highlights = Array.isArray(parsed?.highlights)
+      ? parsed.highlights.map((h) => String(h).trim()).filter(Boolean).slice(0, 3)
+      : [];
+
+    return {
+      questions: updatedQuestions,
+      cnvData: updatedCnv,
+      fixesCount,
+      highlights,
+    };
+  } catch (err: any) {
+    console.warn("Critic pass skipped due to error:", err?.message || err);
+    return { questions, cnvData, fixesCount: 0, highlights: [] };
+  }
+}
+
+/**
  * Generate questions using DeepSeek API, Google Gemini API, or smart local fallback
  */
 export async function generateQuizQuestionsWithAI(
   req: AIGenerateRequest
 ): Promise<AIGenerateResponse> {
   const rawPrompt = req.prompt?.trim() || req.userPrompt?.trim() || req.topic?.trim() || "Kiến thức tổng hợp";
+  const vibe: QuizVibe = req.vibe || "OLYMPIA_PRO";
+  const vibeInstruction = VIBE_GUIDELINES[vibe] || VIBE_GUIDELINES.OLYMPIA_PRO;
+  const enableCritic = req.enableCritic !== false;
 
   // Detect format: respect explicit req.format when provided, otherwise auto-detect from prompt
   const isOlympiaPrompt =
@@ -526,6 +762,10 @@ Trang web có 5 dạng câu hỏi đặc sắc sau, BẮT BUỘC phân bổ đan
 Mọi câu hỏi BẮT BUỘC có trường "explanation" giải thích cặn kẽ vì sao đáp án đúng, nguồn gốc bối cảnh hoặc kiến thức mở rộng thú vị.
 - Điểm số "points": 1000 - 1500đ.
 - Thời gian "timeLimit": 20 - 30 giây.
+
+${vibeInstruction}
+
+${ANTI_BIAS_CRAFT_RULES}
 
 Đầu ra BẮT BUỘC là 1 đối tượng JSON có cấu trúc chính xác sau:
 {
@@ -724,7 +964,18 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
           };
         });
 
-        const questions = shuffleQuestionOptions(deduplicateQuestions(rawQuestions, req.excludeAnswers));
+        let questions = deduplicateQuestions(rawQuestions, req.excludeAnswers);
+
+        let fixesCount = 0;
+        let highlights: string[] = [];
+        if (enableCritic) {
+          const reviewed = await reviewAndPolishWithCritic(questions, undefined, provider, apiKey, model);
+          questions = reviewed.questions;
+          fixesCount = reviewed.fixesCount;
+          highlights = reviewed.highlights;
+        }
+
+        questions = shuffleQuestionOptions(questions);
 
         // 1. Automatically fetch and attach real YouTube links for music questions
         await enrichMusicQuestionsWithYouTube(questions);
@@ -733,6 +984,7 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
         await enrichQuestionsWithImages(questions);
 
         const providerName = usedProvider === "GEMINI_AI" ? "Google Gemini AI" : "DeepSeek AI";
+        const qualityScore = computeLocalQualityScore(questions);
 
         return {
           success: true,
@@ -742,7 +994,13 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
           difficulty: finalDifficulty as any,
           questions,
           source: usedProvider,
-          message: `${providerName} đã tự động biên soạn thành công ${questions.length} câu hỏi theo yêu cầu: "${rawPrompt}".`,
+          qualityReport: {
+            score: qualityScore,
+            criticApplied: enableCritic,
+            fixesCount,
+            highlights,
+          },
+          message: `${providerName} đã biên soạn ${questions.length} câu hỏi${enableCritic ? ` (Ban cố vấn đã rà soát & tinh chỉnh ${fixesCount} điểm)` : ""}.`,
         };
       }
     } else {
@@ -849,7 +1107,9 @@ QUY TẮC BẮT BUỘC:
 4. Vòng Về Đích ("veDich"): xen kẽ câu 20 điểm (timeLimit: 20) và câu 30 điểm (timeLimit: 30).
 5. CHỐNG TRÙNG LẶP & KIỂM CHỨNG: Mỗi câu hỏi ở cả 4 vòng phải khai thác ý khác nhau hoàn toàn, đáp án chính xác 100%.
 6. NGÔN NGỮ TỰ NHIÊN & TÊN RIÊNG CHUẨN: Giữ nguyên tên gốc tiếng Anh/quốc tế cho tên phim, bài hát quốc tế, thuật ngữ quen thuộc; KHÔNG dịch word-by-word tối nghĩa.
-7. Chỉ trả về JSON thuần túy, không kèm markdown hay bình luận.`;
+7. ${vibeInstruction}
+8. ${ANTI_BIAS_CRAFT_RULES}
+9. Chỉ trả về JSON thuần túy, không kèm markdown hay bình luận.`;
 
       const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
       const sampledAngles = pickRandomAngles(6);
@@ -1203,7 +1463,27 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
           rows: cnvRows,
         };
 
+        let finalQuestions = questions;
+        let finalCnvData: CNVData = cnvData;
+        let fixesCount = 0;
+        let highlights: string[] = [];
+
+        if (enableCritic) {
+          const reviewed = await reviewAndPolishWithCritic(
+            finalQuestions,
+            finalCnvData,
+            provider,
+            apiKey,
+            model
+          );
+          finalQuestions = shuffleQuestionOptions(reviewed.questions);
+          if (reviewed.cnvData) finalCnvData = reviewed.cnvData;
+          fixesCount = reviewed.fixesCount;
+          highlights = reviewed.highlights;
+        }
+
         const providerName = usedProvider === "GEMINI_AI" ? "Google Gemini AI" : "DeepSeek AI";
+        const qualityScore = computeLocalQualityScore(finalQuestions, finalCnvData);
 
         return {
           success: true,
@@ -1211,10 +1491,16 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
           title: finalTitle,
           topic: finalTopic,
           difficulty: finalDifficulty as any,
-          questions,
-          cnvData,
+          questions: finalQuestions,
+          cnvData: finalCnvData,
           source: usedProvider,
-          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia (${finalKd.length} Khởi động, ${cnvRows.length} hàng ngang CNV "${mainKeyword}", ${finalTt.length} Tăng tốc, ${finalVd.length} Về đích).`,
+          qualityReport: {
+            score: qualityScore,
+            criticApplied: enableCritic,
+            fixesCount,
+            highlights,
+          },
+          message: `${providerName} đã tạo trọn bộ 4 vòng thi Olympia (${finalKd.length} Khởi động, ${finalCnvData.rows.length} hàng ngang CNV "${finalCnvData.mainKeyword}", ${finalTt.length} Tăng tốc, ${finalVd.length} Về đích)${enableCritic ? ` • Ban cố vấn tinh chỉnh ${fixesCount} điểm` : ""}.`,
         };
       }
     }

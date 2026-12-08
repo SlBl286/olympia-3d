@@ -72,6 +72,14 @@ const SAMPLE_PROMPTS = [
   },
 ];
 
+const VIBE_OPTIONS = [
+  { id: "OLYMPIA_PRO" as const, icon: "🏆", label: "Olympia VTV3", desc: "Chuẩn đấu trường tri thức, suy luận đa tầng" },
+  { id: "TECH_OFFICE" as const, icon: "💻", label: "Công sở & Tech", desc: "Công nghệ, AI, kinh doanh, logic nhanh" },
+  { id: "GENZ_POP" as const, icon: "🔥", label: "Gen Z & Pop", desc: "Nhạc hit, phim ảnh, game, bắt trend" },
+  { id: "PARTY_FUN" as const, icon: "🎉", label: "Đố vui & Mẹo", desc: "Gài bẫy vui, fun facts, chơi nhóm cực cuốn" },
+  { id: "DEEP_EXPERT" as const, icon: "🧠", label: "Chuyên sâu", desc: "Học thuật sắc bén, ít người biết" },
+];
+
 const OLYMPIA_PRESETS = [
   {
     id: "COMPACT" as const,
@@ -110,6 +118,8 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   // Structured & prompt state
   const [mainTopic, setMainTopic] = useState("Kiến thức tổng hợp & Giải trí");
   const [difficulty, setDifficulty] = useState<"Dễ" | "Trung bình" | "Khó" | "Chuyên sâu">("Trung bình");
+  const [vibe, setVibe] = useState<"OLYMPIA_PRO" | "TECH_OFFICE" | "GENZ_POP" | "PARTY_FUN" | "DEEP_EXPERT">("OLYMPIA_PRO");
+  const [enableCritic, setEnableCritic] = useState<boolean>(true);
   const [promptText, setPromptText] = useState(
     "Biên soạn bộ đề thi Đường Lên Đỉnh Olympia 4 vòng thi: Khởi động, Vượt chướng ngại vật, Tăng tốc và Về đích"
   );
@@ -147,6 +157,12 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [generatedDifficulty, setGeneratedDifficulty] = useState("Trung bình");
   const [generatedQuestions, setGeneratedQuestions] = useState<Question[] | null>(null);
   const [generatedCnv, setGeneratedCnv] = useState<CNVData | undefined>(undefined);
+  const [qualityReport, setQualityReport] = useState<{
+    score: number;
+    criticApplied: boolean;
+    fixesCount: number;
+    highlights: string[];
+  } | null>(null);
   const [showDetails, setShowDetails] = useState(false);
 
   if (!isOpen) return null;
@@ -169,9 +185,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     sound.playClick();
     setIsLoading(true);
     setStatusMessage(
-      `AI (${aiProvider === "GEMINI" ? "Google Gemini" : "DeepSeek"}) đang phân tích câu prompt và soạn đề thi chuẩn...`
+      `AI (${aiProvider === "GEMINI" ? "Google Gemini" : "DeepSeek"}) đang ${enableCritic ? "soạn đề + Ban cố vấn thẩm định 2 bước" : "phân tích câu prompt và soạn đề"}...`
     );
     setGeneratedQuestions(null);
+    setQualityReport(null);
 
     try {
       const isOlympiaReq =
@@ -185,6 +202,8 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           prompt: effectivePrompt,
           topic: effectiveTopic || effectivePrompt,
           difficulty,
+          vibe,
+          enableCritic,
           format: selectedFormat === "AUTO" ? undefined : selectedFormat,
           olympiaCounts: isOlympiaReq
             ? {
@@ -210,6 +229,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         setGeneratedDifficulty(data.difficulty || "Trung bình");
         setGeneratedQuestions(data.questions);
         setGeneratedCnv(data.cnvData);
+        setQualityReport(data.qualityReport || null);
         setStatusMessage(
           data.message ||
             `Đã tạo thành công ${data.questions.length} câu hỏi theo chuẩn của trang.`
@@ -411,6 +431,49 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 <option value="Khó">Khó</option>
                 <option value="Chuyên sâu">Chuyên sâu</option>
               </select>
+            </div>
+          </div>
+
+          {/* Phong cách / Vibe bộ đề + Ban cố vấn 2 bước */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="text-[11px] font-black uppercase text-slate-800">
+                🎭 Phong cách (Vibe) bộ đề
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableCritic}
+                  onChange={(e) => {
+                    sound.playClick();
+                    setEnableCritic(e.target.checked);
+                  }}
+                  className="w-3.5 h-3.5 accent-black rounded"
+                />
+                <span>✨ Ban cố vấn soát đề (2 bước)</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              {VIBE_OPTIONS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  title={v.desc}
+                  onClick={() => {
+                    sound.playClick();
+                    setVibe(v.id);
+                  }}
+                  className={cn(
+                    "px-2 py-1.5 rounded-xl border-2 border-black text-[11px] font-black transition-all flex items-center justify-center gap-1",
+                    vibe === v.id
+                      ? "bg-[#FFE58F] text-black shadow-[2px_2px_0px_#000]"
+                      : "bg-white text-slate-700 hover:bg-slate-50"
+                  )}
+                >
+                  <span>{v.icon}</span>
+                  <span className="truncate">{v.label}</span>
+                </button>
+              ))}
             </div>
           </div>
 
@@ -749,6 +812,29 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold">
                     💡 Kèm lời giải thích chi tiết
                   </span>
+                </div>
+              )}
+
+              {/* Quality Report from Ban Cố Vấn */}
+              {qualityReport && (
+                <div className="px-3 py-2 rounded-xl bg-white/90 border border-emerald-400 text-[11px] flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-black text-emerald-900">
+                      🛡️ Điểm chất lượng: {qualityReport.score}/100
+                    </span>
+                    {qualityReport.criticApplied && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold text-[10px]">
+                        Ban cố vấn đã tinh chỉnh {qualityReport.fixesCount} điểm
+                      </span>
+                    )}
+                  </div>
+                  {qualityReport.highlights.length > 0 && (
+                    <ul className="list-disc list-inside text-slate-600 font-medium space-y-0.5">
+                      {qualityReport.highlights.map((h, i) => (
+                        <li key={i}>{h}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
 

@@ -6,9 +6,10 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/features/auth/stores/useAuthStore";
 import { useRoomStore } from "@/features/rooms/stores/useRoomStore";
 import { AIGeneratorModal } from "@/features/ai/components/AIGeneratorModal";
+import { MCPConnectModal } from "@/features/ai/components/MCPConnectModal";
 import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 import { sound } from "@/lib/sound";
-import { Search, LogIn, LogOut, Bot, Trophy } from "lucide-react";
+import { Search, LogIn, LogOut, Bot, Trophy, Plug } from "lucide-react";
 
 export const Navbar: React.FC = () => {
   const router = useRouter();
@@ -19,6 +20,7 @@ export const Navbar: React.FC = () => {
 
   const [navPin, setNavPin] = useState("");
   const [showAIModal, setShowAIModal] = useState(false);
+  const [showMCPModal, setShowMCPModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
 
   const handleJoinPin = async (e: React.FormEvent) => {
@@ -162,6 +164,16 @@ export const Navbar: React.FC = () => {
                     <button
                       onClick={() => {
                         sound.playClick();
+                        setShowUserMenu(false);
+                        setShowMCPModal(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 text-left"
+                    >
+                      <Plug className="w-3.5 h-3.5 text-indigo-600" /> Kết nối MCP
+                    </button>
+                    <button
+                      onClick={() => {
+                        sound.playClick();
                         logout();
                         setShowUserMenu(false);
                       }}
@@ -178,6 +190,7 @@ export const Navbar: React.FC = () => {
       </header>
 
       <AIGeneratorModal isOpen={showAIModal} onClose={() => setShowAIModal(false)} />
+      <MCPConnectModal isOpen={showMCPModal} onClose={() => setShowMCPModal(false)} />
     </>
   );
 };
