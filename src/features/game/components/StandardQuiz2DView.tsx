@@ -912,13 +912,13 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
     setTimeRemaining(questions[0]?.timeLimit || timePerQuestion);
   };
 
-  // Option theme palette
+  // Option theme palette (QUIZ.com-inspired high-contrast pastel pills)
   const optionThemes = [
-    { bg: "bg-[#FF8E8E] hover:bg-[#ff7a7a] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "▲" },
-    { bg: "bg-[#70B4FF] hover:bg-[#5ca5f5] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "◆" },
-    { bg: "bg-[#FFC069] hover:bg-[#ffb44d] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "●" },
-    { bg: "bg-[#C7F284] hover:bg-[#bde672] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "■" },
-    { bg: "bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black border-2 border-black shadow-[3px_4px_0px_#000]", shape: "★" },
+    { bg: "bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950 border-2 border-black shadow-[0_3px_0_#000]", shape: "A" },
+    { bg: "bg-[#CEEE7A] hover:bg-[#c1e85e] text-slate-950 border-2 border-black shadow-[0_3px_0_#000]", shape: "B" },
+    { bg: "bg-[#FFC371] hover:bg-[#ffb552] text-slate-950 border-2 border-black shadow-[0_3px_0_#000]", shape: "C" },
+    { bg: "bg-[#FFA3A3] hover:bg-[#ff8c8c] text-slate-950 border-2 border-black shadow-[0_3px_0_#000]", shape: "D" },
+    { bg: "bg-[#D8B4FE] hover:bg-[#c89bfc] text-slate-950 border-2 border-black shadow-[0_3px_0_#000]", shape: "E" },
   ];
 
   // Dynamic Image Blur/Pixel reveal calculation linked to timer countdown
@@ -1374,835 +1374,783 @@ export const StandardQuiz2DView: React.FC<StandardQuiz2DViewProps> = ({
         </div>
       )}
 
-      {/* 2. MAIN ARENA: 2 COLUMNS (Answers on LEFT, Question & Media on RIGHT) */}
-      <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        
-        {/* --- LEFT COLUMN: CÁC ĐÁP ÁN (lg:col-span-5, order-2 lg:order-1) --- */}
-        <div className="w-full lg:col-span-5 flex flex-col gap-3 order-2 lg:order-1">
-          {/* Multiplayer Live Waiting Banner */}
-          {isAnswered && !isFastForwarding && gameState && gameState.phase === "QUESTION" && !showAnswerReveal && (
-            <div className="w-full bg-[#E0E7FF] text-indigo-950 p-3 rounded-2xl border-2 border-black shadow-[2px_3px_0px_#000] flex items-center justify-between text-xs font-black animate-scaleUp">
-              <div className="flex items-center gap-2">
-                <span className="text-base">🔒</span>
-                <div>
-                  <span className="text-slate-900 font-black">Đã ghi nhận câu trả lời! </span>
-                  <span className="text-indigo-800 font-semibold">
-                    ({answeredCount}/{totalPlayersCount} thí sinh đã nộp) — Đáp án hiển thị khi hết giờ
-                  </span>
-                </div>
-              </div>
-              <span className="font-mono text-xs bg-white text-black px-2 py-0.5 rounded-lg border border-black shadow-[1px_1px_0px_#000]">
-                {timeRemaining}s
-              </span>
-            </div>
-          )}
+      {/* 2. MAIN ARENA: Clean QUIZ.com-style Stage (Left: Question + Stacked Pill Answers + Score Bar | Right: Large 16:9 Media) */}
+      {(() => {
+        const hasQuestionImage = Boolean(currentQ?.imageUrl && isValidImageUrl(currentQ.imageUrl));
+        const hasActiveMedia = Boolean(
+          (showAnswerReveal && hasExplanationVideo && explanationYoutubeEmbed) ||
+          (showAnswerReveal && hasExplanationImage && explanationImageUrl) ||
+          (!showAnswerReveal && youtubeEmbed) ||
+          hasQuestionImage
+        );
 
-          {/* Solo Waiting Banner */}
-          {isAnswered && !gameState && !showAnswerReveal && (
-            <div className="w-full bg-[#E0E7FF] text-indigo-950 p-3 rounded-2xl border-2 border-black shadow-[2px_3px_0px_#000] flex items-center justify-between text-xs font-black animate-scaleUp">
-              <div className="flex items-center gap-2">
-                <span className="text-base">🔒</span>
-                <div>
-                  <span className="text-slate-900 font-black">Đã ghi nhận câu trả lời! </span>
-                  <span className="text-indigo-800 font-semibold">
-                    Đáp án sẽ hiển thị khi hết thời gian ({timeRemaining}s)
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTimeRemaining(0)}
-                className="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 text-black font-black text-xs border border-black shadow active:scale-95 transition-all"
-              >
-                Xem ngay ➔
-              </button>
-            </div>
-          )}
-
-          {/* --- 5 INTERACTIVE GAMEPLAY VIEWS (Phần đáp án sang bên trái, thiết kế gọn gàng) --- */}
-
-          {/* 1. SINGLE CHOICE */}
-          {qType === "SINGLE" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {currentQ.options?.map((option, idx) => {
-                const theme = optionThemes[idx % optionThemes.length];
-                const isSelected = selectedOption === option;
-                const isCorrectAnswer =
-                  option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
-
-                let cardStyle = theme.bg;
-
-                if (isAnswered) {
-                  if (showAnswerReveal) {
-                    if (isCorrectAnswer) {
-                      cardStyle =
-                        "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[3px_4px_0px_#000] scale-[1.01]";
-                    } else if (isSelected && !isCorrect) {
-                      cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black opacity-90";
-                    } else {
-                      cardStyle =
-                        "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
-                    }
-                  } else {
-                    // Time still running: neutral locked highlight for chosen card, NO green/red revealed
-                    if (isSelected) {
-                      cardStyle =
-                        "bg-white text-black border-[3px] border-black ring-4 ring-indigo-300 shadow-[3px_4px_0px_#000]";
-                    } else {
-                      cardStyle =
-                        "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40 cursor-not-allowed";
-                    }
-                  }
-                }
-
-                return (
-                  <button
-                    key={idx}
-                    disabled={isAnswered || Boolean(gameState?.isPaused)}
-                    onClick={() => handleSelectSingle(option)}
-                    className={cn(
-                      "p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex items-center gap-3 text-left font-black text-xs sm:text-sm transition-all duration-150 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none group",
-                      cardStyle,
-                      gameState?.isPaused && "opacity-60 cursor-not-allowed"
-                    )}
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-black/10 border border-black/20 flex items-center justify-center text-sm sm:text-base font-black shrink-0">
-                      {isAnswered && !showAnswerReveal && isSelected ? "🔒" : theme.shape}
-                    </div>
-                    <span className="flex-1 leading-snug">{option}</span>
-                    {isAnswered && !showAnswerReveal && isSelected && (
-                      <span className="text-[9px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-full border border-black shrink-0">
-                        Đã chọn
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* 2. MULTIPLE CHOICE */}
-          {qType === "MULTIPLE" && (
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {currentQ.options?.map((option, idx) => {
-                  const isChecked = selectedMultiple.includes(option);
-                  const targetList =
-                    currentQ.correctAnswers && currentQ.correctAnswers.length > 0
-                      ? currentQ.correctAnswers
-                      : currentQ.correctAnswer.split(",").map((s) => s.trim());
-                  const isTargetAnswer = targetList.some(
-                    (t) => t.trim().toLowerCase() === option.trim().toLowerCase()
-                  );
-
-                  let cardStyle = isChecked
-                    ? "bg-[#70B4FF] text-black border-[2.5px] border-black ring-2 ring-black shadow-[3px_4px_0px_#000]"
-                    : "bg-white hover:bg-slate-50 text-black border-2 border-black shadow-[2px_3px_0px_#000]";
-
-                  if (isAnswered) {
-                    if (showAnswerReveal) {
-                      if (isTargetAnswer) {
-                        cardStyle =
-                          "bg-[#C7F284] text-black border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[3px_4px_0px_#000]";
-                      } else if (isChecked && !isTargetAnswer) {
-                        cardStyle = "bg-[#FF8E8E] text-black border-[2.5px] border-black";
-                      } else {
-                        cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40";
-                      }
-                    } else {
-                      // Time still running: show checked cards neutrally without green/red
-                      if (isChecked) {
-                        cardStyle =
-                          "bg-white text-black border-[3px] border-black ring-4 ring-indigo-300 shadow-[3px_4px_0px_#000]";
-                      } else {
-                        cardStyle = "bg-slate-100 text-slate-400 border-2 border-slate-300 opacity-40";
-                      }
-                    }
-                  }
-
-                  return (
-                    <button
-                      key={idx}
-                      disabled={isAnswered || Boolean(gameState?.isPaused)}
-                      onClick={() => handleToggleMultiple(option)}
-                      className={cn(
-                        "p-3.5 sm:p-4 rounded-xl sm:rounded-2xl flex items-center gap-3 text-left font-black text-xs sm:text-sm transition-all duration-150 active:translate-x-[1px] active:translate-y-[1px] active:shadow-none",
-                        cardStyle,
-                        gameState?.isPaused && "opacity-60 cursor-not-allowed"
-                      )}
-                    >
-                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-black/10 border border-black flex items-center justify-center text-xs sm:text-sm font-black shrink-0">
-                        {isChecked ? "✓" : String.fromCharCode(65 + idx)}
-                      </div>
-                      <span className="flex-1 leading-snug">{option}</span>
-                      {isAnswered && !showAnswerReveal && isChecked && (
-                        <span className="text-[9px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-full border border-black shrink-0">
-                          Đã chọn
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {!isAnswered && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    disabled={selectedMultiple.length === 0 || Boolean(gameState?.isPaused)}
-                    onClick={handleConfirmMultiple}
-                    className="px-6 py-2.5 sm:py-3 rounded-full bg-[#70B4FF] hover:bg-[#5ca5f5] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all disabled:opacity-50 flex items-center gap-2"
-                  >
-                    <CheckSquare className="w-4 h-4" /> Xác nhận gửi đáp án ({selectedMultiple.length} đã chọn)
-                  </button>
-                </div>
+        return (
+          <div className="w-full bg-[#163C42] rounded-3xl border-[2.5px] border-black shadow-[4px_5px_0px_#000] p-5 sm:p-8 lg:p-10 min-h-[460px] flex flex-col justify-center gap-6 relative overflow-hidden">
+            <div
+              className={cn(
+                "w-full mx-auto relative z-10",
+                hasActiveMedia
+                  ? "grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center max-w-6xl"
+                  : "flex flex-col items-center max-w-2xl"
               )}
-            </div>
-          )}
-
-          {/* 3. REORDER VIEW (Drag and Drop + Step-by-Step Reveal) */}
-          {qType === "REORDER" && (
-            <div className="w-full flex flex-col gap-2.5">
-              <div className="text-[11px] font-black text-slate-700 text-center uppercase tracking-wider flex items-center justify-center gap-1.5">
-                {showAnswerReveal ? (
-                  <span className="text-emerald-700 font-black animate-pulse flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" />
-                    Đang đưa các đáp án về đúng thứ tự...
-                  </span>
-                ) : isAnswered ? (
-                  <span className="text-slate-600">Đã khóa thứ tự của bạn 🔒</span>
-                ) : (
-                  <span>Kéo & thả (Drag & Drop) các ô theo đúng thứ tự:</span>
-                )}
-              </div>
-
-              {/* Relative Animated Stride Container for 60fps Smooth Sliding */}
+            >
+              {/* --- LEFT / MAIN COLUMN: QUESTION PROMPT + STACKED ANSWERS + SCORE BAR --- */}
               <div
-                className="relative w-full"
-                style={{ height: `${reorderItems.length * 58}px` }}
-              >
-                {reorderItems.map((item, idx) => {
-                  const isCorrectSlot = showAnswerReveal && idx <= revealedCorrectUpTo;
-                  const reorderColors = [
-                    "bg-[#FFADAD]",
-                    "bg-[#9BF6FF]",
-                    "bg-[#FFD6A5]",
-                    "bg-[#BDB2FF]",
-                    "bg-[#FDFFB6]",
-                    "bg-[#FFC6FF]",
-                  ];
-                  const origSrc = currentQ.options || currentQ.correctOrder || reorderItems;
-                  const origIdx = origSrc.indexOf(item);
-                  const itemBg = reorderColors[(origIdx !== -1 ? origIdx : idx) % reorderColors.length];
-
-                  return (
-                    <div
-                      key={item}
-                      data-reorder-index={idx}
-                      draggable={!isAnswered && !gameState?.isPaused}
-                      onDragStart={(e) => handleDragStart(idx, e)}
-                      onDragOver={(e) => handleDragOver(idx, e)}
-                      onDragEnd={handleDragEnd}
-                      onTouchStart={() => handleTouchStart(idx)}
-                      onTouchMove={handleTouchMove}
-                      onTouchEnd={handleTouchEnd}
-                      style={{
-                        transform: `translateY(${idx * 58}px)`,
-                        transition:
-                          "transform 450ms cubic-bezier(0.34, 1.25, 0.64, 1), background-color 300ms, border-color 300ms",
-                      }}
-                      className={cn(
-                        "absolute left-0 right-0 h-[50px] px-3.5 rounded-xl border-2 border-black flex items-center justify-between gap-2.5 shadow-[2px_2px_0px_#000] select-none touch-none",
-                        isAnswered
-                          ? showAnswerReveal
-                            ? isCorrectSlot
-                              ? "bg-[#C7F284] text-black border-black ring-2 ring-emerald-500 shadow-[2px_3px_0px_#059669] z-10"
-                              : `${itemBg} text-slate-800 border-dashed opacity-75`
-                            : `${itemBg} text-slate-900`
-                          : `${itemBg} text-slate-950 cursor-grab active:cursor-grabbing`,
-                        draggingIndex === idx &&
-                          "opacity-75 scale-[1.02] shadow-[0_8px_16px_rgba(0,0,0,0.2)] ring-2 ring-black z-30"
-                      )}
-                    >
-                      {/* Left: Drag Handle, Number Badge, Text */}
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        {!isAnswered && (
-                          <GripVertical className="w-4 h-4 text-slate-400 group-hover:text-black shrink-0 cursor-grab" />
-                        )}
-                        <span
-                          className={cn(
-                            "w-6 h-6 rounded-lg font-black text-xs flex items-center justify-center shrink-0 border border-black transition-colors",
-                            isCorrectSlot
-                              ? "bg-emerald-700 text-white border-emerald-900"
-                              : "bg-black text-white"
-                          )}
-                        >
-                          {isCorrectSlot ? "✓" : idx + 1}
-                        </span>
-                        <span
-                          className={cn(
-                            "font-black text-xs sm:text-sm truncate leading-snug",
-                            isCorrectSlot ? "text-slate-950 font-black" : "text-slate-900"
-                          )}
-                        >
-                          {item}
-                        </span>
-                      </div>
-
-                      {/* Right: Reveal Tag or Up/Down buttons */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        {showAnswerReveal ? (
-                          isCorrectSlot ? (
-                            <span className="text-[10px] font-black text-emerald-950 bg-white/90 px-2 py-0.5 rounded-full border border-emerald-600 shadow-sm animate-popIn">
-                              Vị trí {idx + 1} ✓
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300 animate-pulse">
-                              Đang chuyển...
-                            </span>
-                          )
-                        ) : !isAnswered ? (
-                          <GripVertical className="w-5 h-5 text-black/70 shrink-0 cursor-grab" />
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {!isAnswered && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    disabled={Boolean(gameState?.isPaused)}
-                    onClick={handleConfirmReorder}
-                    className="px-6 py-2.5 rounded-full bg-[#FFB74D] hover:bg-[#ffa726] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-2 disabled:opacity-50"
-                  >
-                    <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự đã sắp xếp
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 4. RANGE VIEW (Thanh Trượt / Range Số Theo Mức Điểm) */}
-          {qType === "RANGE" && (() => {
-            const tiers = getRangeTiers(currentQ);
-            const baseRangePts = currentQ.points || 1000;
-            const targetVal = currentQ.rangeCorrect ?? (parseInt(currentQ.correctAnswer) || 0);
-            const currentDiff = Math.abs(sliderValue - targetVal);
-
-            return (
-            <div className="w-full bg-white rounded-2xl p-4 sm:p-5 border-[2px] border-black shadow-[3px_4px_0px_#000] flex flex-col gap-4">
-              <div className="flex flex-col items-center gap-1.5">
-                <span className="text-[11px] font-black text-slate-500 uppercase">
-                  {isAnswered ? "Con số bạn đã chọn:" : "Con số bạn đang chọn:"}
-                </span>
-                <div className="px-6 py-2 rounded-xl bg-[#E0BBE4] border-2 border-black shadow-[2px_3px_0px_#000] text-3xl sm:text-4xl font-black text-slate-900 font-mono tracking-wider">
-                  {sliderValue}
-                </div>
-                {isAnswered && !showAnswerReveal && (
-                  <span className="text-[10px] font-black uppercase bg-black text-white px-2.5 py-0.5 rounded-full mt-0.5 border border-black shadow-[1px_1px_0px_#000]">
-                    Đã khóa con số 🔒
-                  </span>
-                )}
-              </div>
-
-              {/* Tiered Scoring Bands Legend */}
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <span
-                  className={cn(
-                    "px-2.5 py-0.5 rounded-full text-[11px] font-black border border-black",
-                    showAnswerReveal && currentDiff === 0
-                      ? "bg-[#C7F284] text-black ring-2 ring-emerald-600"
-                      : "bg-emerald-50 text-emerald-900"
-                  )}
-                >
-                  Chuẩn ({showAnswerReveal ? targetVal : "?"}): {baseRangePts}đ
-                </span>
-                {tiers.map((tier, tIdx) => {
-                  const prevTol = tIdx === 0 ? 0 : tiers[tIdx - 1].tolerance;
-                  const isHit = showAnswerReveal && currentDiff > prevTol && currentDiff <= tier.tolerance;
-                  return (
-                    <span
-                      key={tier.tolerance}
-                      className={cn(
-                        "px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-black/60",
-                        isHit
-                          ? "bg-[#FFE58F] text-black font-black border-black ring-2 ring-amber-500"
-                          : "bg-slate-50 text-slate-700"
-                      )}
-                    >
-                      ±{tier.tolerance}: {Math.round(baseRangePts * tier.ratio)}đ
-                    </span>
-                  );
-                })}
-              </div>
-
-              {/* Stepper Buttons (-10, -1, +1, +10) */}
-              {!isAnswered && (
-                <div className="flex items-center justify-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={Boolean(gameState?.isPaused)}
-                    onClick={() => handleAdjustRange(-10)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] disabled:opacity-40"
-                  >
-                    -10
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(gameState?.isPaused)}
-                    onClick={() => handleAdjustRange(-1)}
-                    className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] flex items-center justify-center disabled:opacity-40"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(gameState?.isPaused)}
-                    onClick={() => handleAdjustRange(1)}
-                    className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] flex items-center justify-center disabled:opacity-40"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(gameState?.isPaused)}
-                    onClick={() => handleAdjustRange(10)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs shadow-[1px_1px_0px_#000] disabled:opacity-40"
-                  >
-                    +10
-                  </button>
-                </div>
-              )}
-
-              {/* Range Slider */}
-              <div className="flex flex-col gap-1.5">
-                <input
-                  type="range"
-                  disabled={isAnswered || Boolean(gameState?.isPaused)}
-                  min={currentQ.rangeMin ?? 0}
-                  max={currentQ.rangeMax ?? 100}
-                  value={sliderValue}
-                  onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
-                  className="w-full h-2.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-black border border-black disabled:opacity-50"
-                />
-                <div className="flex justify-between text-[11px] font-black text-slate-500">
-                  <span>Min: {currentQ.rangeMin ?? 0}</span>
-                  <span>Max: {currentQ.rangeMax ?? 100}</span>
-                </div>
-              </div>
-
-              {!isAnswered && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    disabled={Boolean(gameState?.isPaused)}
-                    onClick={handleConfirmRange}
-                    className="px-6 py-2.5 rounded-full bg-[#E0BBE4] hover:bg-[#d6a5dc] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center gap-2 disabled:opacity-50"
-                  >
-                    <Sliders className="w-4 h-4" /> Xác nhận con số {sliderValue}
-                  </button>
-                </div>
-              )}
-            </div>
-            );
-          })()}
-
-          {/* 5. TYPE ANSWER */}
-          {qType === "TYPE_ANSWER" && (
-            <div className="w-full bg-white rounded-2xl p-4 sm:p-5 border-[2px] border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3">
-              <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col sm:flex-row gap-2.5">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    disabled={isAnswered || Boolean(gameState?.isPaused)}
-                    value={typedAnswer}
-                    onChange={(e) => setTypedAnswer(e.target.value)}
-                    autoFocus
-                    placeholder="Gõ câu trả lời của bạn..."
-                    className="w-full px-4 py-2.5 sm:py-3 rounded-xl bg-[#FFFDF9] border-2 border-black text-black font-black text-sm sm:text-base focus:outline-none shadow-inner disabled:opacity-60"
-                  />
-                </div>
-                {!isAnswered && (
-                  <button
-                    type="submit"
-                    disabled={!typedAnswer.trim() || Boolean(gameState?.isPaused)}
-                    className="px-6 py-2.5 sm:py-3 rounded-xl bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-xs sm:text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    <Send className="w-4 h-4" /> Gửi đáp án
-                  </button>
-                )}
-              </form>
-
-              {isAnswered && (
-                <div className="text-xs font-bold text-slate-700 text-left pt-1 flex items-center justify-between">
-                  <div>
-                    Câu trả lời của bạn: <span className="font-black text-black underline">{typedAnswer}</span>
-                  </div>
-                  {!showAnswerReveal && (
-                    <span className="text-[10px] font-black uppercase bg-black text-white px-2 py-0.5 rounded-full border border-black shrink-0">
-                      Đã ghi nhận 🔒
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-      {/* Post-Answer Feedback Banner (Revealed directly on this Question Board!) */}
-      {showAnswerReveal && (
-        <div className="w-full flex flex-col gap-3">
-          <div
-            className={cn(
-              "p-5 rounded-2xl border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-4 animate-scaleUp",
-              isCorrect ? "bg-[#C7F284] text-black" : "bg-[#FF8E8E] text-black"
-            )}
-          >
-            <div className="flex items-start gap-3">
-              {isCorrect ? (
-                <CheckCircle2 className="w-6 h-6 text-black shrink-0 mt-0.5" />
-              ) : (
-                <XCircle className="w-6 h-6 text-black shrink-0 mt-0.5" />
-              )}
-              <div>
-                <div className="text-sm font-black flex items-center gap-2">
-                  <span>{isCorrect ? "CHÍNH XÁC!" : "CHƯA CHÍNH XÁC!"}</span>
-                  {isCorrect && (
-                    <span className="text-xs bg-white text-black px-2 py-0.5 rounded-full border border-black font-black">
-                      +{earnedPoints} điểm
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs font-semibold text-slate-800 mt-1 leading-relaxed">
-                  {isCorrect
-                    ? "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
-                    : qType === "RANGE"
-                    ? `Đáp án đúng là ${currentQ.rangeCorrect ?? currentQ.correctAnswer} (sai số ±${currentQ.rangeTolerance ?? 0}).`
-                    : qType === "REORDER"
-                    ? `Thứ tự đúng: ${(currentQ.correctOrder || currentQ.options || []).join(" ➔ ")}.`
-                    : `Đáp án đúng: ${
-                        currentQ.correctAnswers && currentQ.correctAnswers.length > 0
-                          ? currentQ.correctAnswers.join(", ")
-                          : currentQ.correctAnswer
-                      }.`}
-                </p>
-              </div>
-            </div>
-
-            {gameState ? (
-              isHost ? (
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  className="flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-slate-50 text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
-                >
-                  <span>Bảng xếp hạng</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : (
-                <div className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-black/10 border border-black/20 text-xs font-black text-black shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping" />
-                  <span>Bảng điểm sau {timeRemaining}s...</span>
-                </div>
-              )
-            ) : (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="flex items-center gap-2 px-6 py-3 rounded-full bg-white text-black font-black text-sm border-2 border-black shadow-[2px_3px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
-              >
-                {currentIndex + 1 >= totalQuestions ? "Xem kết quả" : "Câu tiếp theo"}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-        </div>
-
-        {/* --- RIGHT COLUMN: CÂU HỎI & MEDIA (lg:col-span-7, order-1 lg:order-2) --- */}
-        <div className="w-full lg:col-span-7 flex flex-col gap-3 order-1 lg:order-2">
-          <div className="w-full h-full bg-white rounded-3xl p-5 sm:p-7 border-[2.5px] border-black shadow-[4px_5px_0px_#000] flex flex-col justify-between gap-4 text-center">
-            {/* Top Badges */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <span className="text-xs font-black text-black bg-[#FFB74D] px-3 py-1 rounded-full border border-black shadow-[1px_1px_0px_#000]">
-                {currentQ.category || "Tổng hợp"}
-              </span>
-
-              <span
                 className={cn(
-                  "text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border border-black",
-                  qType === "MULTIPLE"
-                    ? "bg-[#70B4FF] text-black"
-                    : qType === "REORDER"
-                    ? "bg-[#FFB74D] text-black"
-                    : qType === "RANGE"
-                    ? "bg-[#E0BBE4] text-black"
-                    : qType === "TYPE_ANSWER"
-                    ? "bg-[#FFC069] text-black"
-                    : "bg-slate-100 text-slate-700"
+                  "w-full flex flex-col items-center gap-4",
+                  hasActiveMedia ? "lg:col-span-5" : "max-w-xl"
                 )}
               >
-                {qType === "MULTIPLE"
-                  ? "Chọn nhiều đáp án"
-                  : qType === "REORDER"
-                  ? "Sắp xếp thứ tự"
-                  : qType === "RANGE"
-                  ? "Range số / Slider"
-                  : qType === "TYPE_ANSWER"
-                  ? "Gõ câu trả lời"
-                  : "Chọn 1 đáp án"}
-              </span>
-            </div>
+                {/* Subtle Category & Question Type Badges */}
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-black text-slate-950 bg-[#FFE58F] px-3 py-0.5 rounded-full border border-black shadow-[1px_1px_0px_#000]">
+                    {currentQ.category || "Tổng hợp"}
+                  </span>
+                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 border border-white/25">
+                    {qType === "MULTIPLE"
+                      ? "Chọn nhiều đáp án"
+                      : qType === "REORDER"
+                      ? "Sắp xếp thứ tự"
+                      : qType === "RANGE"
+                      ? "Ước lượng con số"
+                      : qType === "TYPE_ANSWER"
+                      ? "Gõ câu trả lời"
+                      : "Chọn 1 đáp án"}
+                  </span>
+                </div>
 
-            {/* ================= MEDIA DISPLAY: QUESTION MEDIA OR EXPLANATION MEDIA ================= */}
-            {showAnswerReveal && hasExplanationVideo && explanationYoutubeEmbed ? (
-              /* 1. EXPLANATION VIDEO / SONG LYRICS CONTINUATION PLAYER */
-              <div className="flex flex-col gap-1 w-full mx-auto animate-scaleUp">
-                <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
-                  <iframe
-                    ref={explanationIframeRef}
-                    src={explanationYoutubeEmbed}
-                    title="Explanation Video"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
-                  />
-                  {/* Top masking bar with lively music indicator */}
-                  <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black via-black/90 to-transparent z-15 pointer-events-none flex items-center px-4">
-                    <span className="text-[10px] font-black tracking-widest uppercase text-white/95 flex items-center gap-1.5 drop-shadow">
-                      <Music className="w-3.5 h-3.5 text-[#C7F284] animate-bounce inline-block" />
-                      {isLyricsCutPointQuestion
-                        ? "🎬 Chiếu lại đoạn bị cắt & Hát tiếp câu đúng"
-                        : "🎬 Video minh họa đáp án"}
+                {/* Bold High-Contrast Question Prompt (Always at TOP of Left Column) */}
+                <h2 className="text-xl sm:text-2xl lg:text-[26px] font-black text-white leading-snug text-center drop-shadow-[0_2px_0_rgba(0,0,0,0.85)] px-1">
+                  {currentQ.prompt}
+                </h2>
+
+                {/* Multiplayer Live Waiting Banner */}
+                {isAnswered && !isFastForwarding && gameState && gameState.phase === "QUESTION" && !showAnswerReveal && (
+                  <div className="w-full max-w-md bg-white/95 text-indigo-950 px-3.5 py-2.5 rounded-2xl border-2 border-black shadow-[2px_3px_0px_#000] flex items-center justify-between text-xs font-black animate-scaleUp">
+                    <div className="flex items-center gap-2">
+                      <span>🔒</span>
+                      <span>
+                        Đã khóa đáp án ({answeredCount}/{totalPlayersCount})
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs bg-[#FFE58F] text-black px-2 py-0.5 rounded-lg border border-black">
+                      {timeRemaining}s
                     </span>
                   </div>
-                  {/* Bottom masking bar */}
-                  <div className="absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
-                  <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
-                  {/* Volume toggle button */}
-                  <button
-                    type="button"
-                    onClick={toggleVideoMute}
-                    className="absolute top-2.5 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-                  >
-                    {isMuted ? (
-                      <>
-                        <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                        <span>Bật tiếng</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
-                        <span>Đang phát</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ) : showAnswerReveal && hasExplanationImage && explanationImageUrl ? (
-              /* 2. EXPLANATION IMAGE DISPLAY */
-              <div className="relative w-full max-h-80 sm:max-h-96 md:max-h-[380px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group animate-scaleUp">
-                <div className="absolute top-2 left-2 z-10 bg-black/85 text-white text-[10px] font-black uppercase px-2.5 py-1 rounded-full border border-white/20 flex items-center gap-1 shadow">
-                  <ImageIcon className="w-3 h-3 text-[#C7F284]" />
-                  <span>Ảnh giải thích đáp án</span>
-                </div>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={explanationImageUrl}
-                  alt="Explanation Illustration"
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src !== FALLBACK_IMAGE_URL) {
-                      target.src = FALLBACK_IMAGE_URL;
-                    }
-                  }}
-                  className="max-h-80 sm:max-h-96 md:max-h-[380px] w-full object-contain"
-                />
-              </div>
-            ) : (
-              /* 3. ORIGINAL QUESTION MEDIA (Image or Video) */
-              <>
-                {/* Media 1: Image with Blur / Pixel Progressive Reveal */}
-                {currentQ.imageUrl && isValidImageUrl(currentQ.imageUrl) && (
-                  <div className="relative w-full max-h-80 sm:max-h-96 md:max-h-[380px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] mx-auto bg-slate-900 flex items-center justify-center p-1 group">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={currentQ.imageUrl}
-                      alt="Question Illustration"
-                      onError={(e) => {
-                        const target = e.currentTarget;
-                        if (target.src !== FALLBACK_IMAGE_URL) {
-                          target.src = FALLBACK_IMAGE_URL;
-                        }
-                      }}
-                      className={cn("max-h-80 sm:max-h-96 md:max-h-[380px] w-full object-contain transition-all duration-700 ease-out")}
-                      style={{
-                        filter:
-                          imageEffect === "BLUR"
-                            ? `blur(${dynamicBlurPx}px)`
-                            : imageEffect === "PIXEL"
-                            ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
-                            : undefined,
-                      }}
-                    />
+                )}
 
-                    {/* Hint & Manual Unveil Button for blur/pixel effects */}
-                    {imageEffect !== "NONE" && !isAnswered && (
-                      <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                {/* Solo Waiting Banner */}
+                {isAnswered && !gameState && !showAnswerReveal && (
+                  <div className="w-full max-w-md bg-white/95 text-indigo-950 px-3.5 py-2.5 rounded-2xl border-2 border-black shadow-[2px_3px_0px_#000] flex items-center justify-between text-xs font-black animate-scaleUp">
+                    <span>🔒 Đã ghi nhận ({timeRemaining}s)</span>
+                    <button
+                      type="button"
+                      onClick={() => setTimeRemaining(0)}
+                      className="px-2.5 py-1 rounded-xl bg-[#C7F284] hover:bg-[#bde672] text-black font-black text-xs border border-black active:scale-95 transition-all"
+                    >
+                      Xem ngay ➔
+                    </button>
+                  </div>
+                )}
+
+                {/* --- 5 INTERACTIVE GAMEPLAY VIEWS (Vertically Stacked Pill Layout) --- */}
+                <div className="w-full max-w-md flex flex-col gap-3">
+                  {/* 1. SINGLE CHOICE */}
+                  {qType === "SINGLE" && (
+                    <div className="flex flex-col gap-2.5 w-full">
+                      {currentQ.options?.map((option, idx) => {
+                        const theme = optionThemes[idx % optionThemes.length];
+                        const isSelected = selectedOption === option;
+                        const isCorrectAnswer =
+                          option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+
+                        let cardStyle = theme.bg;
+
+                        if (isAnswered) {
+                          if (showAnswerReveal) {
+                            if (isCorrectAnswer) {
+                              cardStyle =
+                                "bg-[#A8F5CF] text-slate-950 border-[2.5px] border-black ring-4 ring-emerald-300/90 shadow-[0_4px_0_#000] scale-[1.02]";
+                            } else if (isSelected && !isCorrect) {
+                              cardStyle = "bg-[#FF8E8E] text-slate-950 border-[2.5px] border-black opacity-90";
+                            } else {
+                              cardStyle =
+                                "bg-white/15 text-white/50 border-2 border-white/15 opacity-55 cursor-not-allowed shadow-none";
+                            }
+                          } else {
+                            if (isSelected) {
+                              cardStyle =
+                                "bg-white text-slate-950 border-[3px] border-black ring-4 ring-[#FFE58F] shadow-[0_3px_0_#000] scale-[1.01]";
+                            } else {
+                              cardStyle =
+                                "bg-white/15 text-white/50 border-2 border-white/15 opacity-55 cursor-not-allowed shadow-none";
+                            }
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={idx}
+                            disabled={isAnswered || Boolean(gameState?.isPaused)}
+                            onClick={() => handleSelectSingle(option)}
+                            className={cn(
+                              "w-full py-3.5 px-6 rounded-full flex items-center justify-center gap-2.5 text-center font-black text-sm sm:text-base transition-all duration-150 active:translate-y-[2px] active:shadow-none relative",
+                              cardStyle,
+                              gameState?.isPaused && "opacity-60 cursor-not-allowed"
+                            )}
+                          >
+                            {isAnswered && !showAnswerReveal && isSelected && (
+                              <span className="text-sm shrink-0">🔒</span>
+                            )}
+                            {showAnswerReveal && isCorrectAnswer && (
+                              <CheckCircle2 className="w-5 h-5 text-emerald-800 shrink-0" />
+                            )}
+                            {showAnswerReveal && isSelected && !isCorrectAnswer && (
+                              <XCircle className="w-5 h-5 text-rose-800 shrink-0" />
+                            )}
+                            <span className="leading-snug">{option}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* 2. MULTIPLE CHOICE */}
+                  {qType === "MULTIPLE" && (
+                    <div className="flex flex-col gap-2.5 w-full">
+                      {currentQ.options?.map((option, idx) => {
+                        const theme = optionThemes[idx % optionThemes.length];
+                        const isChecked = selectedMultiple.includes(option);
+                        const targetList =
+                          currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                            ? currentQ.correctAnswers
+                            : currentQ.correctAnswer.split(",").map((s) => s.trim());
+                        const isTargetAnswer = targetList.some(
+                          (t) => t.trim().toLowerCase() === option.trim().toLowerCase()
+                        );
+
+                        let cardStyle = isChecked
+                          ? `${theme.bg} ring-4 ring-white scale-[1.01]`
+                          : "bg-white/95 hover:bg-white text-slate-950 border-2 border-black shadow-[0_3px_0_#000]";
+
+                        if (isAnswered) {
+                          if (showAnswerReveal) {
+                            if (isTargetAnswer) {
+                              cardStyle =
+                                "bg-[#A8F5CF] text-slate-950 border-[2.5px] border-black ring-4 ring-emerald-300 shadow-[0_3px_0_#000]";
+                            } else if (isChecked && !isTargetAnswer) {
+                              cardStyle = "bg-[#FF8E8E] text-slate-950 border-[2.5px] border-black";
+                            } else {
+                              cardStyle = "bg-white/15 text-white/50 border-2 border-white/15 opacity-55 shadow-none";
+                            }
+                          } else {
+                            if (isChecked) {
+                              cardStyle =
+                                "bg-white text-slate-950 border-[3px] border-black ring-4 ring-[#FFE58F] shadow-[0_3px_0_#000]";
+                            } else {
+                              cardStyle = "bg-white/15 text-white/50 border-2 border-white/15 opacity-55 shadow-none";
+                            }
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={idx}
+                            disabled={isAnswered || Boolean(gameState?.isPaused)}
+                            onClick={() => handleToggleMultiple(option)}
+                            className={cn(
+                              "w-full py-3 px-5 rounded-full flex items-center gap-3 text-left font-black text-sm transition-all duration-150 active:translate-y-[2px] active:shadow-none",
+                              cardStyle,
+                              gameState?.isPaused && "opacity-60 cursor-not-allowed"
+                            )}
+                          >
+                            <div className="w-6 h-6 rounded-full bg-black/10 border border-black flex items-center justify-center text-xs font-black shrink-0">
+                              {isChecked ? "✓" : String.fromCharCode(65 + idx)}
+                            </div>
+                            <span className="flex-1 leading-snug">{option}</span>
+                          </button>
+                        );
+                      })}
+
+                      {!isAnswered && (
                         <button
                           type="button"
-                          onClick={() => setManualUnveilImage(!manualUnveilImage)}
-                          className="px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
+                          disabled={selectedMultiple.length === 0 || Boolean(gameState?.isPaused)}
+                          onClick={handleConfirmMultiple}
+                          className="mt-1 w-full py-3 rounded-full bg-[#FFE58F] hover:bg-[#ffd966] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] active:translate-y-[2px] active:shadow-none transition-all disabled:opacity-50 flex items-center justify-center gap-2"
                         >
-                          <Eye className="w-3 h-3" />
-                          {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
+                          <CheckSquare className="w-4 h-4" /> Xác nhận ({selectedMultiple.length} đã chọn)
                         </button>
-                      </div>
-                    )}
-                    {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
-                      <span className="absolute bottom-2 left-2 bg-black/75 text-white text-[10px] font-mono px-2 py-0.5 rounded">
-                        Ảnh mở rõ dần ({Math.round(timeRemaining)}s)
-                      </span>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
 
-                {/* Media 2: YouTube Video Player */}
-                {youtubeEmbed && !showAnswerReveal && (
-                  <div className="flex flex-col gap-1 w-full mx-auto">
-                    <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
+                  {/* 3. REORDER VIEW (Drag and Drop + Step-by-Step Reveal) */}
+                  {qType === "REORDER" && (
+                    <div className="w-full flex flex-col gap-2.5">
+                      <div className="text-[11px] font-black text-white/85 text-center uppercase tracking-wider flex items-center justify-center gap-1.5">
+                        {showAnswerReveal ? (
+                          <span className="text-[#A8F5CF] font-black animate-pulse flex items-center gap-1">
+                            <span className="w-2 h-2 rounded-full bg-[#A8F5CF] animate-ping inline-block" />
+                            Đang đưa về đúng thứ tự...
+                          </span>
+                        ) : isAnswered ? (
+                          <span className="text-[#FFE58F]">Đã khóa thứ tự của bạn 🔒</span>
+                        ) : (
+                          <span>Kéo & thả các thẻ theo đúng thứ tự:</span>
+                        )}
+                      </div>
+
+                      <div
+                        className="relative w-full"
+                        style={{ height: `${reorderItems.length * 58}px` }}
+                      >
+                        {reorderItems.map((item, idx) => {
+                          const isCorrectSlot = showAnswerReveal && idx <= revealedCorrectUpTo;
+                          const reorderColors = [
+                            "bg-[#A8F5CF]",
+                            "bg-[#CEEE7A]",
+                            "bg-[#FFC371]",
+                            "bg-[#FFA3A3]",
+                            "bg-[#D8B4FE]",
+                            "bg-[#9BF6FF]",
+                          ];
+                          const origSrc = currentQ.options || currentQ.correctOrder || reorderItems;
+                          const origIdx = origSrc.indexOf(item);
+                          const itemBg = reorderColors[(origIdx !== -1 ? origIdx : idx) % reorderColors.length];
+
+                          return (
+                            <div
+                              key={item}
+                              data-reorder-index={idx}
+                              draggable={!isAnswered && !gameState?.isPaused}
+                              onDragStart={(e) => handleDragStart(idx, e)}
+                              onDragOver={(e) => handleDragOver(idx, e)}
+                              onDragEnd={handleDragEnd}
+                              onTouchStart={() => handleTouchStart(idx)}
+                              onTouchMove={handleTouchMove}
+                              onTouchEnd={handleTouchEnd}
+                              style={{
+                                transform: `translateY(${idx * 58}px)`,
+                                transition:
+                                  "transform 450ms cubic-bezier(0.34, 1.25, 0.64, 1), background-color 300ms, border-color 300ms",
+                              }}
+                              className={cn(
+                                "absolute left-0 right-0 h-[50px] px-4 rounded-full border-2 border-black flex items-center justify-between gap-2.5 shadow-[0_3px_0_#000] select-none touch-none",
+                                isAnswered
+                                  ? showAnswerReveal
+                                    ? isCorrectSlot
+                                      ? "bg-[#A8F5CF] text-black border-black ring-2 ring-white z-10"
+                                      : `${itemBg} text-slate-800 border-dashed opacity-75`
+                                    : `${itemBg} text-slate-900`
+                                  : `${itemBg} text-slate-950 cursor-grab active:cursor-grabbing`,
+                                draggingIndex === idx &&
+                                  "opacity-85 scale-[1.02] shadow-[0_8px_16px_rgba(0,0,0,0.35)] ring-2 ring-white z-30"
+                              )}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <span
+                                  className={cn(
+                                    "w-6 h-6 rounded-full font-black text-xs flex items-center justify-center shrink-0 border border-black transition-colors",
+                                    isCorrectSlot
+                                      ? "bg-emerald-700 text-white border-emerald-900"
+                                      : "bg-black text-white"
+                                  )}
+                                >
+                                  {isCorrectSlot ? "✓" : idx + 1}
+                                </span>
+                                <span className="font-black text-xs sm:text-sm truncate leading-snug text-slate-950">
+                                  {item}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {showAnswerReveal ? (
+                                  isCorrectSlot ? (
+                                    <span className="text-[10px] font-black text-emerald-950 bg-white/90 px-2 py-0.5 rounded-full border border-emerald-600">
+                                      #{idx + 1} ✓
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full animate-pulse">
+                                      ...
+                                    </span>
+                                  )
+                                ) : !isAnswered ? (
+                                  <GripVertical className="w-4 h-4 text-black/70 shrink-0 cursor-grab" />
+                                ) : null}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {!isAnswered && (
+                        <button
+                          type="button"
+                          disabled={Boolean(gameState?.isPaused)}
+                          onClick={handleConfirmReorder}
+                          className="mt-1 w-full py-3 rounded-full bg-[#FFE58F] hover:bg-[#ffd966] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 4. RANGE VIEW */}
+                  {qType === "RANGE" && (() => {
+                    const tiers = getRangeTiers(currentQ);
+                    const baseRangePts = currentQ.points || 1000;
+                    const targetVal = currentQ.rangeCorrect ?? (parseInt(currentQ.correctAnswer) || 0);
+                    const currentDiff = Math.abs(sliderValue - targetVal);
+
+                    return (
+                      <div className="w-full bg-white/95 rounded-2xl p-4 sm:p-5 border-2 border-black shadow-[0_4px_0_#000] flex flex-col gap-3.5">
+                        <div className="flex flex-col items-center gap-1">
+                          <span className="text-[11px] font-black text-slate-500 uppercase">
+                            {isAnswered ? "Con số đã chọn:" : "Kéo thanh trượt chọn số:"}
+                          </span>
+                          <div className="px-6 py-1.5 rounded-full bg-[#D8B4FE] border-2 border-black shadow-[0_2px_0_#000] text-3xl font-black text-slate-950 font-mono">
+                            {sliderValue}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          <span
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-[11px] font-black border border-black",
+                              showAnswerReveal && currentDiff === 0
+                                ? "bg-[#A8F5CF] text-black ring-2 ring-emerald-600"
+                                : "bg-emerald-50 text-emerald-900"
+                            )}
+                          >
+                            Chuẩn ({showAnswerReveal ? targetVal : "?"}): {baseRangePts}đ
+                          </span>
+                          {tiers.map((tier, tIdx) => {
+                            const prevTol = tIdx === 0 ? 0 : tiers[tIdx - 1].tolerance;
+                            const isHit = showAnswerReveal && currentDiff > prevTol && currentDiff <= tier.tolerance;
+                            return (
+                              <span
+                                key={tier.tolerance}
+                                className={cn(
+                                  "px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-black/60",
+                                  isHit
+                                    ? "bg-[#FFE58F] text-black font-black border-black ring-2 ring-amber-500"
+                                    : "bg-slate-50 text-slate-700"
+                                )}
+                              >
+                                ±{tier.tolerance}: {Math.round(baseRangePts * tier.ratio)}đ
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        {!isAnswered && (
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={Boolean(gameState?.isPaused)}
+                              onClick={() => handleAdjustRange(-10)}
+                              className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs disabled:opacity-40"
+                            >
+                              -10
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(gameState?.isPaused)}
+                              onClick={() => handleAdjustRange(-1)}
+                              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs flex items-center justify-center disabled:opacity-40"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(gameState?.isPaused)}
+                              onClick={() => handleAdjustRange(1)}
+                              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs flex items-center justify-center disabled:opacity-40"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(gameState?.isPaused)}
+                              onClick={() => handleAdjustRange(10)}
+                              className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 border-2 border-black font-black text-xs disabled:opacity-40"
+                            >
+                              +10
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex flex-col gap-1">
+                          <input
+                            type="range"
+                            disabled={isAnswered || Boolean(gameState?.isPaused)}
+                            min={currentQ.rangeMin ?? 0}
+                            max={currentQ.rangeMax ?? 100}
+                            value={sliderValue}
+                            onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
+                            className="w-full h-2.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-black border border-black disabled:opacity-50"
+                          />
+                          <div className="flex justify-between text-[11px] font-black text-slate-500">
+                            <span>{currentQ.rangeMin ?? 0}</span>
+                            <span>{currentQ.rangeMax ?? 100}</span>
+                          </div>
+                        </div>
+
+                        {!isAnswered && (
+                          <button
+                            type="button"
+                            disabled={Boolean(gameState?.isPaused)}
+                            onClick={handleConfirmRange}
+                            className="w-full py-2.5 rounded-full bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                          >
+                            <Sliders className="w-4 h-4" /> Xác nhận {sliderValue}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* 5. TYPE ANSWER */}
+                  {qType === "TYPE_ANSWER" && (
+                    <form onSubmit={handleConfirmTypeAnswer} className="w-full flex flex-col gap-2.5">
+                      <input
+                        type="text"
+                        disabled={isAnswered || Boolean(gameState?.isPaused)}
+                        value={typedAnswer}
+                        onChange={(e) => setTypedAnswer(e.target.value)}
+                        autoFocus
+                        placeholder="Gõ câu trả lời của bạn..."
+                        className="w-full px-5 py-3.5 rounded-full bg-white border-2 border-black text-slate-950 font-black text-sm sm:text-base text-center focus:outline-none focus:ring-4 focus:ring-[#A8F5CF] shadow-[0_3px_0_#000] disabled:opacity-70"
+                      />
+                      {!isAnswered && (
+                        <button
+                          type="submit"
+                          disabled={!typedAnswer.trim() || Boolean(gameState?.isPaused)}
+                          className="w-full py-3 rounded-full bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] active:translate-y-[2px] active:shadow-none transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                        >
+                          <Send className="w-4 h-4" /> Gửi đáp án
+                        </button>
+                      )}
+                      {isAnswered && (
+                        <div className="text-xs font-bold text-white/90 text-center">
+                          Đáp án của bạn: <span className="font-black text-[#FFE58F] underline">{typedAnswer}</span>
+                        </div>
+                      )}
+                    </form>
+                  )}
+                </div>
+
+                {/* Sleek Inline Score / Timer Progress Bar (QUIZ.com Style below options) */}
+                <div className="w-full max-w-md pt-1">
+                  <div className="relative w-full h-3.5 bg-black/45 rounded-full border-2 border-black overflow-visible flex items-center">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all duration-1000 linear",
+                        gameState?.isPaused
+                          ? "bg-[#FFE58F]"
+                          : timeRemaining <= 5
+                          ? "bg-[#FFA3A3]"
+                          : "bg-gradient-to-r from-[#A8F5CF] via-[#FFC371] to-[#FFA3A3]"
+                      )}
+                      style={{ width: `${timePercent}%` }}
+                    />
+                    <span
+                      className="absolute inset-0 flex items-center justify-center font-mono font-black text-sm text-white select-none pointer-events-none"
+                      style={{
+                        textShadow:
+                          "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000",
+                      }}
+                    >
+                      {gameState?.isPaused
+                        ? `⏸ ${currentPotentialPoints}`
+                        : showAnswerReveal
+                        ? "0"
+                        : isAnswered && lockedMarker
+                        ? `🔒 ${lockedMarker.points}`
+                        : currentPotentialPoints}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* --- RIGHT COLUMN: LARGE CLEAN 16:9 MEDIA (Only rendered when media exists) --- */}
+              {hasActiveMedia && (
+                <div className="w-full lg:col-span-7 flex flex-col gap-3">
+                  {/* 1. EXPLANATION VIDEO / SONG LYRICS CONTINUATION PLAYER */}
+                  {showAnswerReveal && hasExplanationVideo && explanationYoutubeEmbed ? (
+                    <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-[2.5px] border-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] bg-black animate-scaleUp">
                       <iframe
-                        ref={youtubeIframeRef}
-                        src={youtubeEmbed}
-                        title="YouTube Video"
+                        ref={explanationIframeRef}
+                        src={explanationYoutubeEmbed}
+                        title="Explanation Video"
                         referrerPolicy="strict-origin-when-cross-origin"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
                       />
-                      {/* Top masking bar */}
-                      <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black via-black/90 to-transparent z-15 pointer-events-none flex items-center px-4">
-                        <span className="text-[10px] font-black tracking-widest uppercase text-white/90 flex items-center gap-1.5 drop-shadow">
-                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
-                          Clip âm thanh / Video câu hỏi
+                      <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black via-black/85 to-transparent z-15 pointer-events-none flex items-center px-4">
+                        <span className="text-[10px] font-black tracking-widest uppercase text-white/95 flex items-center gap-1.5 drop-shadow">
+                          <Music className="w-3.5 h-3.5 text-[#C7F284] animate-bounce inline-block" />
+                          {isLyricsCutPointQuestion
+                            ? "🎬 Chiếu lại đoạn bị cắt & Hát tiếp câu đúng"
+                            : "🎬 Video minh họa đáp án"}
                         </span>
                       </div>
-                      {/* Bottom masking bar */}
-                      <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
-
-                      {/* Gradual Black-to-Reveal Spoiler Overlay (when video title/lyrics may reveal answer) */}
-                      {currentQ?.youtubeSpoilerMask && !isClipPausedAtCutPoint && (
-                        <>
-                          <div
-                            className="absolute inset-0 z-18 pointer-events-none transition-all duration-700"
-                            style={{
-                              backgroundColor: `rgba(0, 0, 0, ${
-                                manualUnveilImage || isAnswered ? 0 : Math.min(0.97, Math.max(0.15, timeProgress * 0.98))
-                              })`,
-                              backdropFilter:
-                                manualUnveilImage || isAnswered
-                                  ? "none"
-                                  : `blur(${Math.round(timeProgress * 14)}px)`,
-                            }}
-                          />
-                          {!manualUnveilImage && !isAnswered && (
-                            <span className="absolute bottom-2.5 left-3 z-30 bg-black/80 text-white text-[10px] font-mono px-2.5 py-1 rounded-lg border border-white/20">
-                              🎧 Che đáp án — mở dần ({Math.round(timeRemaining)}s)
-                            </span>
-                          )}
-                          {!isAnswered && (
-                            <button
-                              type="button"
-                              onClick={() => setManualUnveilImage(!manualUnveilImage)}
-                              className="absolute bottom-2.5 right-3 z-30 px-2.5 py-1 rounded-xl bg-white/90 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
-                            >
-                              <Eye className="w-3 h-3" />
-                              {manualUnveilImage ? "Che lại" : "Mở rõ hình"}
-                            </button>
-                          )}
-                        </>
-                      )}
-
+                      <div className="absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-black/90 via-black/60 to-transparent z-15 pointer-events-none" />
                       <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
-
-                      {/* Pause at Cut-Point Overlay (Đoạn ngắt tạm dừng chỗ cần đoán) */}
-                      {isClipPausedAtCutPoint && !showAnswerReveal && (
-                        <div className="absolute inset-0 z-25 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center animate-fadeIn pointer-events-auto select-none">
-                          <div className="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl bg-[#FFE58F] border-2 border-black text-black font-black text-xs sm:text-sm shadow-[3px_3px_0px_#000] flex items-center gap-2 mb-2 animate-bounce">
-                            <Pause className="w-4 h-4 fill-black" />
-                            <span>ĐÃ ĐẾN ĐOẠN NGẮT BÀI HÁT</span>
-                          </div>
-                          <p className="text-[11px] sm:text-xs text-white/95 font-bold max-w-sm drop-shadow mb-3 leading-relaxed">
-                            Đoạn nhạc đã tạm dừng ngay trước lời cần đoán. Hãy nhanh tay chọn đáp án chính xác trước khi hết thời gian ({timeRemaining}s)!
-                          </p>
-                          <button
-                            type="button"
-                            onClick={handleReplayClip}
-                            className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-2 active:scale-95 transition-all"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Nghe lại đoạn nhạc ({Math.max(4, (currentQ?.youtubeEnd || 20) - (currentQ?.youtubeStart || 0))}s)</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Volume toggle button */}
                       <button
                         type="button"
                         onClick={toggleVideoMute}
-                        className="absolute top-2.5 right-3 z-30 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black text-white text-xs font-black border border-white/20 backdrop-blur-md flex items-center gap-1.5 shadow-md transition-all active:scale-95"
+                        className="absolute bottom-3 right-3 z-30 w-9 h-9 rounded-full bg-white/95 hover:bg-white text-slate-950 border-2 border-black flex items-center justify-center shadow-md transition-all active:scale-95"
+                        title={isMuted ? "Bật tiếng" : "Tắt tiếng"}
                       >
                         {isMuted ? (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                            <span>Bật tiếng</span>
-                          </>
+                          <VolumeX className="w-4 h-4 text-rose-600" />
                         ) : (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5 text-[#C7F284]" />
-                            <span>Đang phát</span>
-                          </>
+                          <Volume2 className="w-4 h-4 text-slate-950" />
                         )}
                       </button>
                     </div>
+                  ) : showAnswerReveal && hasExplanationImage && explanationImageUrl ? (
+                    /* 2. EXPLANATION IMAGE DISPLAY */
+                    <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-[2.5px] border-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] bg-slate-950 flex items-center justify-center animate-scaleUp">
+                      <div className="absolute top-2.5 left-2.5 z-10 bg-black/85 text-white text-[10px] font-black uppercase px-2.5 py-1 rounded-full border border-white/20 flex items-center gap-1 shadow">
+                        <ImageIcon className="w-3 h-3 text-[#C7F284]" />
+                        <span>Ảnh giải thích đáp án</span>
+                      </div>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={explanationImageUrl}
+                        alt="Explanation Illustration"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (target.src !== FALLBACK_IMAGE_URL) {
+                            target.src = FALLBACK_IMAGE_URL;
+                          }
+                        }}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    /* 3. ORIGINAL QUESTION MEDIA (Image or Video) */
+                    <>
+                      {hasQuestionImage && (
+                        <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-[2.5px] border-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] bg-slate-950 flex items-center justify-center">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={currentQ.imageUrl}
+                            alt="Question Illustration"
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              if (target.src !== FALLBACK_IMAGE_URL) {
+                                target.src = FALLBACK_IMAGE_URL;
+                              }
+                            }}
+                            className="w-full h-full object-contain transition-all duration-700 ease-out"
+                            style={{
+                              filter:
+                                imageEffect === "BLUR"
+                                  ? `blur(${dynamicBlurPx}px)`
+                                  : imageEffect === "PIXEL"
+                                  ? `blur(${Math.ceil(timeProgress * 3) * 3}px) contrast(${manualUnveilImage || isAnswered ? 100 : 150}%)`
+                                  : undefined,
+                            }}
+                          />
+                          {imageEffect !== "NONE" && !isAnswered && (
+                            <button
+                              type="button"
+                              onClick={() => setManualUnveilImage(!manualUnveilImage)}
+                              className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white/95 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
+                            >
+                              <Eye className="w-3 h-3" />
+                              {manualUnveilImage ? "Làm mờ lại" : "Mở rõ ảnh"}
+                            </button>
+                          )}
+                          {imageEffect !== "NONE" && !manualUnveilImage && !isAnswered && (
+                            <span className="absolute bottom-3 left-3 bg-black/75 text-white text-[10px] font-mono px-2.5 py-1 rounded-lg">
+                              Ảnh mở rõ dần ({Math.round(timeRemaining)}s)
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {youtubeEmbed && !showAnswerReveal && (
+                        <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-[2.5px] border-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] bg-black">
+                          <iframe
+                            ref={youtubeIframeRef}
+                            src={youtubeEmbed}
+                            title="YouTube Video"
+                            referrerPolicy="strict-origin-when-cross-origin"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] pointer-events-none select-none"
+                          />
+                          <div className="absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-black/90 via-black/60 to-transparent z-15 pointer-events-none flex items-center px-4">
+                            <span className="text-[10px] font-black tracking-widest uppercase text-white/90 flex items-center gap-1.5 drop-shadow">
+                              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping inline-block" />
+                              Video câu hỏi
+                            </span>
+                          </div>
+                          <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-black/90 via-black/50 to-transparent z-15 pointer-events-none" />
+
+                          {currentQ?.youtubeSpoilerMask && !isClipPausedAtCutPoint && (
+                            <>
+                              <div
+                                className="absolute inset-0 z-18 pointer-events-none transition-all duration-700"
+                                style={{
+                                  backgroundColor: `rgba(0, 0, 0, ${
+                                    manualUnveilImage || isAnswered ? 0 : Math.min(0.97, Math.max(0.15, timeProgress * 0.98))
+                                  })`,
+                                  backdropFilter:
+                                    manualUnveilImage || isAnswered
+                                      ? "none"
+                                      : `blur(${Math.round(timeProgress * 14)}px)`,
+                                }}
+                              />
+                              {!manualUnveilImage && !isAnswered && (
+                                <span className="absolute bottom-3 left-3 z-30 bg-black/80 text-white text-[10px] font-mono px-2.5 py-1 rounded-lg border border-white/20">
+                                  🎧 Che đáp án — mở dần ({Math.round(timeRemaining)}s)
+                                </span>
+                              )}
+                              {!isAnswered && (
+                                <button
+                                  type="button"
+                                  onClick={() => setManualUnveilImage(!manualUnveilImage)}
+                                  className="absolute bottom-3 right-14 z-30 px-2.5 py-1.5 rounded-full bg-white/95 hover:bg-white text-black text-[10px] font-black border border-black shadow flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  {manualUnveilImage ? "Che lại" : "Mở rõ hình"}
+                                </button>
+                              )}
+                            </>
+                          )}
+
+                          <div className="absolute inset-0 z-20 pointer-events-auto bg-transparent select-none" />
+
+                          {isClipPausedAtCutPoint && !showAnswerReveal && (
+                            <div className="absolute inset-0 z-25 bg-black/80 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center animate-fadeIn pointer-events-auto select-none">
+                              <div className="px-4 py-2 rounded-2xl bg-[#FFE58F] border-2 border-black text-black font-black text-xs sm:text-sm shadow-[3px_3px_0px_#000] flex items-center gap-2 mb-2 animate-bounce">
+                                <Pause className="w-4 h-4 fill-black" />
+                                <span>ĐÃ ĐẾN ĐOẠN NGẮT BÀI HÁT</span>
+                              </div>
+                              <p className="text-xs text-white/95 font-bold max-w-sm drop-shadow mb-3 leading-relaxed">
+                                Đoạn nhạc đã tạm dừng ngay trước lời cần đoán. Chọn đáp án trước khi hết giờ ({timeRemaining}s)!
+                              </p>
+                              <button
+                                type="button"
+                                onClick={handleReplayClip}
+                                className="px-4 py-2 rounded-full bg-white hover:bg-slate-100 text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-2 active:scale-95 transition-all"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Nghe lại đoạn nhạc</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Clean circular mute button at bottom-right (QUIZ.com style) */}
+                          <button
+                            type="button"
+                            onClick={toggleVideoMute}
+                            className="absolute bottom-3 right-3 z-30 w-9 h-9 rounded-full bg-white/95 hover:bg-white text-slate-950 border-2 border-black flex items-center justify-center shadow-md transition-all active:scale-95"
+                            title={isMuted ? "Bật tiếng" : "Tắt tiếng"}
+                          >
+                            {isMuted ? (
+                              <VolumeX className="w-4 h-4 text-rose-600" />
+                            ) : (
+                              <Volume2 className="w-4 h-4 text-slate-950" />
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Post-Answer Feedback & Explanation Strip (Full-width below stage content, zero clutter during play) */}
+            {showAnswerReveal && (
+              <div className="w-full max-w-6xl mx-auto flex flex-col gap-3 pt-2 relative z-10 animate-scaleUp">
+                <div
+                  className={cn(
+                    "p-4 sm:p-5 rounded-2xl border-[2.5px] border-black shadow-[3px_4px_0px_#000] flex flex-col sm:flex-row items-center justify-between gap-4",
+                    isCorrect ? "bg-[#A8F5CF] text-slate-950" : "bg-[#FFA3A3] text-slate-950"
+                  )}
+                >
+                  <div className="flex items-start gap-3">
+                    {isCorrect ? (
+                      <CheckCircle2 className="w-6 h-6 text-slate-950 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-6 h-6 text-slate-950 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <div className="text-sm font-black flex items-center gap-2">
+                        <span>{isCorrect ? "CHÍNH XÁC!" : "CHƯA CHÍNH XÁC!"}</span>
+                        {isCorrect && (
+                          <span className="text-xs bg-white text-black px-2.5 py-0.5 rounded-full border border-black font-black">
+                            +{earnedPoints} điểm
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-bold text-slate-900 mt-1 leading-relaxed">
+                        {isCorrect
+                          ? "Xuất sắc! Bạn đã trả lời hoàn toàn chính xác."
+                          : qType === "RANGE"
+                          ? `Đáp án đúng là ${currentQ.rangeCorrect ?? currentQ.correctAnswer} (sai số ±${currentQ.rangeTolerance ?? 0}).`
+                          : qType === "REORDER"
+                          ? `Thứ tự đúng: ${(currentQ.correctOrder || currentQ.options || []).join(" ➔ ")}.`
+                          : `Đáp án đúng: ${
+                              currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                                ? currentQ.correctAnswers.join(", ")
+                                : currentQ.correctAnswer
+                            }.`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {gameState ? (
+                    isHost ? (
+                      <button
+                        type="button"
+                        onClick={handleNext}
+                        className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-white hover:bg-slate-50 text-black font-black text-sm border-2 border-black shadow-[0_3px_0_#000] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
+                      >
+                        <span>Bảng xếp hạng</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-black/10 border border-black/20 text-xs font-black text-black shrink-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-700 animate-ping" />
+                        <span>Bảng điểm sau {timeRemaining}s...</span>
+                      </div>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="flex items-center gap-2 px-6 py-2.5 rounded-full bg-white text-black font-black text-sm border-2 border-black shadow-[0_3px_0_#000] active:translate-y-[1px] active:shadow-none shrink-0 transition-transform"
+                    >
+                      {currentIndex + 1 >= totalQuestions ? "Xem kết quả" : "Câu tiếp theo"}
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {currentQ.explanation && (
+                  <div className="w-full bg-[#FFF9E6] border-2 border-black rounded-2xl p-4 shadow-[2px_3px_0px_#000] flex items-start gap-2.5 text-left">
+                    <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-line">
+                      <span className="font-black text-amber-950">
+                        {isLyricsCutPointQuestion ? "🎵 Lời tiếp theo & Giải thích: " : "💡 Giải thích: "}
+                      </span>
+                      {currentQ.explanation}
+                    </p>
                   </div>
                 )}
-              </>
-            )}
-
-            {/* Question Text Prompt */}
-            <h2 className="text-lg sm:text-xl md:text-2xl font-black text-slate-900 leading-snug py-2">
-              {currentQ.prompt}
-            </h2>
-
-            {/* Answer Explanation & Song Lyrics Continuation Box */}
-            {showAnswerReveal && currentQ.explanation && (
-              <div className="w-full bg-[#FFF9E6] border-2 border-black rounded-2xl p-4 sm:p-5 shadow-[3px_4px_0px_#000] flex flex-col gap-2 text-left animate-scaleUp">
-                <div className="flex items-center gap-2 text-xs font-black uppercase text-amber-950 tracking-wider">
-                  <Sparkles className="w-4 h-4 text-amber-600 animate-spin" />
-                  <span>
-                    {isLyricsCutPointQuestion
-                      ? "🎵 Lời bài hát tiếp theo & Lời giải thích:"
-                      : "💡 Giải thích chi tiết đáp án:"}
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm font-bold text-slate-900 leading-relaxed whitespace-pre-line">
-                  {currentQ.explanation}
-                </p>
-              </div>
-            )}
-
-            {/* Answer Reveal Hint (nếu không có explanation text) */}
-            {showAnswerReveal && !currentQ.explanation && (
-              <div className="w-full bg-[#C7F284] text-black p-3 rounded-2xl border-2 border-black shadow-[2px_2px_0px_#000] text-xs font-black flex items-center justify-center gap-2 animate-scaleUp">
-                <span>📢 Đáp án đúng đang được đánh dấu bên trái!</span>
               </div>
             )}
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* --- 3. BOTTOM CONTESTANT TRAY: Minimalist Real-time Avatar & Name Bar --- */}
       {(() => {

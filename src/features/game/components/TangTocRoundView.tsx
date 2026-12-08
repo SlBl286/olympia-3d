@@ -349,10 +349,10 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
   };
 
   const optionThemes = [
-    "bg-[#FF8E8E] hover:bg-[#ff7a7a]",
-    "bg-[#70B4FF] hover:bg-[#5ca5f5]",
-    "bg-[#FFC069] hover:bg-[#ffb44d]",
-    "bg-[#C7F284] hover:bg-[#bde672]",
+    "bg-[#A8F5CF] hover:bg-[#91efc0]",
+    "bg-[#CEEE7A] hover:bg-[#c1e85e]",
+    "bg-[#FFC371] hover:bg-[#ffb552]",
+    "bg-[#FFA3A3] hover:bg-[#ff8c8c]",
   ];
 
   return (
@@ -442,228 +442,254 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
         </div>
       </div>
 
-      {/* Question Card (Prompt ABOVE Media) */}
-      <div className="bg-slate-50 p-5 rounded-2xl border-2 border-black flex flex-col gap-3">
-        <div className="flex items-center justify-between text-[11px] font-black uppercase text-slate-500">
-          <span>
-            {qType === "MULTIPLE"
-              ? "Chọn nhiều đáp án"
-              : qType === "REORDER"
-              ? "Sắp xếp thứ tự"
-              : qType === "RANGE"
-              ? "Ước lượng con số"
-              : qType === "TYPE_ANSWER"
-              ? "Gõ đáp án ngắn"
-              : "Chọn 1 đáp án"}
-          </span>
-          <span>Điểm tối đa: {basePts}đ</span>
-        </div>
-        <h3 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
-          {currentQ.prompt}
-        </h3>
-        <QuizMediaDisplay
-          question={currentQ}
-          maxDuration={totalQTime}
-          isPaused={isPaused || subPhase !== "OPEN"}
-        />
-      </div>
+      {/* Clean QUIZ.com-Style Stage (Left: Prompt + Stacked Answers | Right: Large 16:9 Media) */}
+      {(() => {
+        const hasMedia = Boolean(
+          currentQ.youtubeUrl ||
+            currentQ.imageUrl ||
+            currentQ.mediaType === "CLUE_VIDEO" ||
+            (currentQ.videoClues && currentQ.videoClues.length > 0)
+        );
+        return (
+          <div className="w-full bg-[#163C42] rounded-2xl p-5 sm:p-8 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col justify-center gap-5">
+            <div
+              className={cn(
+                "w-full mx-auto",
+                hasMedia
+                  ? "grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
+                  : "flex flex-col items-center max-w-2xl"
+              )}
+            >
+              {/* LEFT / MAIN COLUMN: Prompt + Answer Input */}
+              <div className={cn("w-full flex flex-col items-center gap-4", hasMedia ? "lg:col-span-5" : "max-w-xl")}>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 border border-white/25">
+                    {qType === "MULTIPLE"
+                      ? "Chọn nhiều đáp án"
+                      : qType === "REORDER"
+                      ? "Sắp xếp thứ tự"
+                      : qType === "RANGE"
+                      ? "Ước lượng con số"
+                      : qType === "TYPE_ANSWER"
+                      ? "Gõ đáp án ngắn"
+                      : "Chọn 1 đáp án"}
+                  </span>
+                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#FFE58F] text-slate-950 border border-black">
+                    Tối đa {basePts}đ
+                  </span>
+                </div>
 
-      {/* Answer Input Area (Self-Only) */}
-      {subPhase === "ANNOUNCE" ? (
-        <div className="p-6 rounded-2xl bg-amber-50 border-2 border-black text-center font-black text-sm animate-pulse">
-          📢 Chuẩn bị câu hỏi Tăng Tốc tiếp theo...
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {/* 1. SINGLE */}
-          {qType === "SINGLE" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {currentQ.options?.map((opt, idx) => {
-                const isSelected = selectedOption === opt || myAnswerRecord?.answer === opt;
-                const isCorrectOpt =
-                  opt.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug text-center drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]">
+                  {currentQ.prompt}
+                </h3>
 
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={isAnswered || isPaused || showAnswerReveal}
-                    onClick={() => handleSelectSingle(opt)}
-                    className={cn(
-                      "p-4 rounded-2xl border-2 border-black font-black text-sm text-left flex items-center gap-3 shadow-[2px_3px_0px_#000] transition-all",
-                      showAnswerReveal
-                        ? isCorrectOpt
-                          ? "bg-[#C7F284] ring-3 ring-emerald-600"
-                          : isSelected
-                          ? "bg-rose-200 opacity-85"
-                          : "bg-slate-100 opacity-45"
-                        : isAnswered
-                        ? isSelected
-                          ? "bg-amber-200 ring-2 ring-black"
-                          : "bg-slate-100 opacity-50"
-                        : `${optionThemes[idx % 4]} active:translate-y-0.5`
+                {/* Answer Input Area (Self-Only) */}
+                {subPhase === "ANNOUNCE" ? (
+                  <div className="w-full max-w-md p-5 rounded-2xl bg-[#FFE58F] border-2 border-black text-center font-black text-sm text-slate-950 animate-pulse">
+                    📢 Chuẩn bị câu hỏi Tăng Tốc tiếp theo...
+                  </div>
+                ) : (
+                  <div className="w-full max-w-md flex flex-col gap-3">
+                    {/* 1. SINGLE */}
+                    {qType === "SINGLE" && (
+                      <div className="flex flex-col gap-2.5">
+                        {currentQ.options?.map((opt, idx) => {
+                          const isSelected = selectedOption === opt || myAnswerRecord?.answer === opt;
+                          const isCorrectOpt =
+                            opt.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={isAnswered || isPaused || showAnswerReveal}
+                              onClick={() => handleSelectSingle(opt)}
+                              className={cn(
+                                "w-full py-3.5 px-6 rounded-full border-2 border-black font-black text-sm sm:text-base text-center flex items-center justify-center gap-2 shadow-[0_3px_0_#000] transition-all text-slate-950",
+                                showAnswerReveal
+                                  ? isCorrectOpt
+                                    ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
+                                    : isSelected
+                                    ? "bg-[#FFA3A3] opacity-90"
+                                    : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                  : isAnswered
+                                  ? isSelected
+                                    ? "bg-white ring-4 ring-[#FFE58F]"
+                                    : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                  : `${optionThemes[idx % 4]} active:translate-y-[2px] active:shadow-none`
+                              )}
+                            >
+                              {showAnswerReveal && isCorrectOpt && (
+                                <CheckCircle2 className="w-5 h-5 text-emerald-800 shrink-0" />
+                              )}
+                              <span className="leading-snug">{opt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     )}
-                  >
-                    <span className="w-7 h-7 rounded-xl bg-black text-white text-xs flex items-center justify-center shrink-0">
-                      {String.fromCharCode(65 + idx)}
-                    </span>
-                    <span className="flex-1">{opt}</span>
-                    {showAnswerReveal && isCorrectOpt && (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-800 shrink-0" />
+
+                    {/* 2. MULTIPLE */}
+                    {qType === "MULTIPLE" && (
+                      <div className="flex flex-col gap-2.5">
+                        {currentQ.options?.map((opt, idx) => {
+                          const isChecked = selectedMultiple.includes(opt);
+                          const isCorrectOpt = (currentQ.correctAnswers || [currentQ.correctAnswer]).some(
+                            (a) => a.trim().toLowerCase() === opt.trim().toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={isAnswered || isPaused || showAnswerReveal}
+                              onClick={() => handleToggleMultiple(opt)}
+                              className={cn(
+                                "w-full py-3 px-5 rounded-full border-2 border-black font-black text-sm text-left flex items-center gap-3 shadow-[0_3px_0_#000] transition-all text-slate-950",
+                                showAnswerReveal
+                                  ? isCorrectOpt
+                                    ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
+                                    : isChecked
+                                    ? "bg-[#FFA3A3]"
+                                    : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                  : isChecked
+                                  ? `${optionThemes[idx % optionThemes.length]} ring-4 ring-white scale-[1.01]`
+                                  : "bg-white/95 hover:bg-white"
+                              )}
+                            >
+                              <span className="w-6 h-6 rounded-full border-2 border-black flex items-center justify-center bg-white shrink-0">
+                                {isChecked && <Check className="w-4 h-4 text-black" />}
+                              </span>
+                              <span className="flex-1 leading-snug">{opt}</span>
+                            </button>
+                          );
+                        })}
+                        {!isAnswered && !showAnswerReveal && (
+                          <button
+                            type="button"
+                            disabled={selectedMultiple.length === 0 || isPaused}
+                            onClick={handleConfirmMultiple}
+                            className="mt-1 w-full py-3 rounded-full bg-[#FFE58F] hover:bg-[#ffd966] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] disabled:opacity-50"
+                          >
+                            Xác nhận ({selectedMultiple.length} đã chọn)
+                          </button>
+                        )}
+                      </div>
                     )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
 
-          {/* 2. MULTIPLE */}
-          {qType === "MULTIPLE" && (
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {currentQ.options?.map((opt, idx) => {
-                  const isChecked = selectedMultiple.includes(opt);
-                  const isCorrectOpt = (currentQ.correctAnswers || [currentQ.correctAnswer]).some(
-                    (a) => a.trim().toLowerCase() === opt.trim().toLowerCase()
-                  );
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      disabled={isAnswered || isPaused || showAnswerReveal}
-                      onClick={() => handleToggleMultiple(opt)}
-                      className={cn(
-                        "p-3.5 rounded-2xl border-2 border-black font-black text-sm text-left flex items-center gap-3 shadow-[2px_2px_0px_#000] transition-all",
-                        showAnswerReveal
-                          ? isCorrectOpt
-                            ? "bg-[#C7F284] ring-2 ring-emerald-600"
-                            : isChecked
-                            ? "bg-rose-200"
-                            : "bg-slate-100 opacity-45"
-                          : isChecked
-                          ? `${optionThemes[idx % optionThemes.length]} ring-2 ring-black scale-[1.01]`
-                          : `${optionThemes[idx % optionThemes.length]} opacity-85`
-                      )}
-                    >
-                      <span className="w-6 h-6 rounded-lg border-2 border-black flex items-center justify-center bg-white shrink-0">
-                        {isChecked && <Check className="w-4 h-4 text-black" />}
-                      </span>
-                      <span className="flex-1">{opt}</span>
-                    </button>
-                  );
-                })}
+                    {/* 3. REORDER (Colorful Drag & Drop) */}
+                    {qType === "REORDER" && (
+                      <div className="flex flex-col gap-3">
+                        <ReorderDragList
+                          items={reorderItems}
+                          originalItems={currentQ.options || currentQ.correctOrder}
+                          canInteract={!isAnswered && !showAnswerReveal && !isPaused}
+                          showReveal={showAnswerReveal}
+                          revealedUpTo={revealedCorrectUpTo}
+                          onReorder={setReorderItems}
+                        />
+                        {!isAnswered && !showAnswerReveal && (
+                          <button
+                            type="button"
+                            disabled={isPaused}
+                            onClick={handleConfirmReorder}
+                            className="w-full py-3 rounded-full bg-[#FFE58F] hover:bg-[#ffd966] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] flex items-center justify-center gap-1.5"
+                          >
+                            <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 4. RANGE */}
+                    {qType === "RANGE" && (
+                      <div className="p-4 rounded-2xl bg-white/95 border-2 border-black flex flex-col gap-3 items-center shadow-[0_4px_0_#000]">
+                        <div className="px-5 py-1.5 rounded-full bg-[#D8B4FE] border-2 border-black text-2xl font-black font-mono">
+                          {sliderValue}
+                        </div>
+                        <div className="w-full flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isAnswered || isPaused || showAnswerReveal}
+                            onClick={() =>
+                              setSliderValue((v) => Math.max(currentQ.rangeMin ?? 0, v - 1))
+                            }
+                            className="w-8 h-8 rounded-full bg-slate-100 border-2 border-black flex items-center justify-center"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            type="range"
+                            disabled={isAnswered || isPaused || showAnswerReveal}
+                            min={currentQ.rangeMin ?? 0}
+                            max={currentQ.rangeMax ?? 100}
+                            value={sliderValue}
+                            onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
+                            className="flex-1 accent-black"
+                          />
+                          <button
+                            type="button"
+                            disabled={isAnswered || isPaused || showAnswerReveal}
+                            onClick={() =>
+                              setSliderValue((v) => Math.min(currentQ.rangeMax ?? 100, v + 1))
+                            }
+                            className="w-8 h-8 rounded-full bg-slate-100 border-2 border-black flex items-center justify-center"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        {!isAnswered && !showAnswerReveal && (
+                          <button
+                            type="button"
+                            disabled={isPaused}
+                            onClick={handleConfirmRange}
+                            className="w-full py-2.5 rounded-full bg-[#A8F5CF] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] flex items-center justify-center gap-1.5"
+                          >
+                            <Sliders className="w-4 h-4" /> Xác nhận {sliderValue}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 5. TYPE_ANSWER */}
+                    {qType === "TYPE_ANSWER" && (
+                      <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col gap-2.5">
+                        <input
+                          type="text"
+                          disabled={isAnswered || isPaused || showAnswerReveal}
+                          value={typedAnswer}
+                          onChange={(e) => setTypedAnswer(e.target.value)}
+                          placeholder="Gõ đáp án của bạn..."
+                          className="w-full px-5 py-3.5 rounded-full bg-white border-2 border-black font-black text-sm sm:text-base text-center text-slate-950 focus:outline-none focus:ring-4 focus:ring-[#A8F5CF] shadow-[0_3px_0_#000] disabled:opacity-70"
+                        />
+                        {!isAnswered && !showAnswerReveal && (
+                          <button
+                            type="submit"
+                            disabled={!typedAnswer.trim() || isPaused}
+                            className="w-full py-3 rounded-full bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            <Send className="w-4 h-4" /> Gửi đáp án
+                          </button>
+                        )}
+                      </form>
+                    )}
+                  </div>
+                )}
               </div>
-              {!isAnswered && !showAnswerReveal && (
-                <button
-                  type="button"
-                  disabled={selectedMultiple.length === 0 || isPaused}
-                  onClick={handleConfirmMultiple}
-                  className="self-center px-6 py-2.5 rounded-full bg-black text-[#C7F284] font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] disabled:opacity-50"
-                >
-                  Xác nhận các đáp án đã chọn
-                </button>
+
+              {/* RIGHT COLUMN: Large Crisp 16:9 Media (Only shown if media exists) */}
+              {hasMedia && (
+                <div className="lg:col-span-7 w-full">
+                  <QuizMediaDisplay
+                    question={currentQ}
+                    maxDuration={totalQTime}
+                    isPaused={isPaused || subPhase !== "OPEN"}
+                  />
+                </div>
               )}
             </div>
-          )}
-
-          {/* 3. REORDER (Colorful Drag & Drop) */}
-          {qType === "REORDER" && (
-            <div className="flex flex-col gap-3">
-              <ReorderDragList
-                items={reorderItems}
-                originalItems={currentQ.options || currentQ.correctOrder}
-                canInteract={!isAnswered && !showAnswerReveal && !isPaused}
-                showReveal={showAnswerReveal}
-                revealedUpTo={revealedCorrectUpTo}
-                onReorder={setReorderItems}
-              />
-              {!isAnswered && !showAnswerReveal && (
-                <button
-                  type="button"
-                  disabled={isPaused}
-                  onClick={handleConfirmReorder}
-                  className="self-center px-6 py-2.5 rounded-full bg-[#FFB74D] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-1.5"
-                >
-                  <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* 4. RANGE */}
-          {qType === "RANGE" && (
-            <div className="p-4 rounded-2xl bg-slate-50 border-2 border-black flex flex-col gap-3 items-center">
-              <div className="px-5 py-1.5 rounded-xl bg-[#E0BBE4] border-2 border-black text-2xl font-black font-mono">
-                {sliderValue}
-              </div>
-              <div className="w-full flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={isAnswered || isPaused || showAnswerReveal}
-                  onClick={() =>
-                    setSliderValue((v) => Math.max(currentQ.rangeMin ?? 0, v - 1))
-                  }
-                  className="w-8 h-8 rounded-lg bg-white border-2 border-black flex items-center justify-center"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <input
-                  type="range"
-                  disabled={isAnswered || isPaused || showAnswerReveal}
-                  min={currentQ.rangeMin ?? 0}
-                  max={currentQ.rangeMax ?? 100}
-                  value={sliderValue}
-                  onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
-                  className="flex-1 accent-black"
-                />
-                <button
-                  type="button"
-                  disabled={isAnswered || isPaused || showAnswerReveal}
-                  onClick={() =>
-                    setSliderValue((v) => Math.min(currentQ.rangeMax ?? 100, v + 1))
-                  }
-                  className="w-8 h-8 rounded-lg bg-white border-2 border-black flex items-center justify-center"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {!isAnswered && !showAnswerReveal && (
-                <button
-                  type="button"
-                  disabled={isPaused}
-                  onClick={handleConfirmRange}
-                  className="px-6 py-2 rounded-full bg-[#E0BBE4] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center gap-1.5"
-                >
-                  <Sliders className="w-4 h-4" /> Xác nhận {sliderValue}
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* 5. TYPE_ANSWER */}
-          {qType === "TYPE_ANSWER" && (
-            <form onSubmit={handleConfirmTypeAnswer} className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                type="text"
-                disabled={isAnswered || isPaused || showAnswerReveal}
-                value={typedAnswer}
-                onChange={(e) => setTypedAnswer(e.target.value)}
-                placeholder="Gõ đáp án của bạn..."
-                className="flex-1 px-4 py-3 rounded-xl border-2 border-black font-black text-sm focus:outline-none focus:ring-2 focus:ring-black disabled:bg-slate-100"
-              />
-              {!isAnswered && !showAnswerReveal && (
-                <button
-                  type="submit"
-                  disabled={!typedAnswer.trim() || isPaused}
-                  className="px-5 py-3 rounded-xl bg-[#C7F284] text-black font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" /> Gửi đáp án
-                </button>
-              )}
-            </form>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* Reveal Feedback + Explanation */}
       {showAnswerReveal && (

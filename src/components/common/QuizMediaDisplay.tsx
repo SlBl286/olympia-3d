@@ -116,6 +116,8 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
     ? question.videoClues.filter((c) => typeof c === "string" && c.trim().length > 0)
     : [];
   const isClueVideo = question.mediaType === "CLUE_VIDEO" || clues.length > 0;
+  const isImageClueSlideshow = isClueVideo && clues.length > 0 && clues.every((c) => isValidImageUrl(c));
+  const imageEffect = question.imageEffect || "NONE";
 
   const [clueElapsed, setClueElapsed] = useState(0);
 
@@ -124,12 +126,12 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
   }, [question.id]);
 
   useEffect(() => {
-    if (!isClueVideo || isPaused) return;
+    if ((!isClueVideo && imageEffect === "NONE") || isPaused) return;
     const iv = setInterval(() => {
       setClueElapsed((prev) => (prev < maxDuration ? prev + 0.5 : maxDuration));
     }, 500);
     return () => clearInterval(iv);
-  }, [isClueVideo, isPaused, maxDuration, question.id]);
+  }, [isClueVideo, imageEffect, isPaused, maxDuration, question.id]);
 
   if (!youtubeEmbed && !hasImage && !isClueVideo) return null;
 
@@ -137,12 +139,13 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
   const stageDuration = maxDuration / totalStages;
   const activeStage = Math.min(totalStages - 1, Math.floor(clueElapsed / Math.max(1, stageDuration)));
   const progressPct = Math.min(100, Math.round((clueElapsed / Math.max(1, maxDuration)) * 100));
+  const remainingRatio = Math.max(0, Math.min(1, 1 - clueElapsed / Math.max(1, maxDuration)));
   const blurPx = Math.max(1, Math.round(18 - (activeStage / Math.max(1, totalStages - 1)) * 16));
   const scaleVal = (1.5 - (activeStage / Math.max(1, totalStages - 1)) * 0.45).toFixed(2);
   const brightnessVal = (0.4 + (activeStage / Math.max(1, totalStages - 1)) * 0.45).toFixed(2);
 
   return (
-    <div className={cn("flex flex-col gap-1.5 w-full max-w-2xl mx-auto", className)}>
+    <div className={cn("flex flex-col gap-1.5 w-full mx-auto", className)}>
       {/* YouTube Video Player with Hidden Controls and Hidden Title Bar */}
       {youtubeEmbed ? (
         <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black group">
@@ -200,8 +203,48 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
             </button>
           </div>
         </div>
+      ) : isImageClueSlideshow ? (
+        <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[0_8px_24px_rgba(0,0,0,0.4)] bg-slate-950 flex flex-col justify-between select-none">
+          {/* Progressive Image Clue Slideshow */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            key={clues[activeStage]}
+            src={clues[activeStage]}
+            alt={`Gợi ý hình ảnh ${activeStage + 1}/${totalStages}`}
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (target.src !== FALLBACK_IMAGE_URL) target.src = FALLBACK_IMAGE_URL;
+            }}
+            className="absolute inset-0 w-full h-full object-cover transition-all duration-700"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-2 p-3 bg-gradient-to-b from-black/75 to-transparent">
+            <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 border border-white/20 shadow">
+              <Film className="w-3.5 h-3.5 animate-pulse" />
+              <span>ĐÂY LÀ GÌ? • GỢI Ý {activeStage + 1}/{totalStages}</span>
+            </span>
+            <div className="flex items-center gap-1">
+              {clues.map((_, idx) => (
+                <span
+                  key={idx}
+                  className={cn(
+                    "w-2.5 h-2.5 rounded-full border border-white/50 transition-all",
+                    idx <= activeStage ? "bg-[#C7F284] scale-110" : "bg-white/25"
+                  )}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="relative z-10 p-3 bg-gradient-to-t from-black/80 to-transparent">
+            <div className="w-full h-2 rounded-full bg-white/25 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#A8F5CF] via-[#CEEE7A] to-[#FFA3A3] transition-all duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
       ) : isClueVideo ? (
-        <div className="relative w-full aspect-video min-h-[210px] sm:min-h-[240px] rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-slate-950 flex flex-col justify-between p-3.5 sm:p-4 select-none">
+        <div className="relative w-full aspect-video min-h-[210px] sm:min-h-[240px] rounded-2xl overflow-hidden border-2 border-black shadow-[0_8px_24px_rgba(0,0,0,0.4)] bg-slate-950 flex flex-col justify-between p-3.5 sm:p-4 select-none">
           {/* Progressive unblur & zoom-out background */}
           {hasImage && (
             <img
@@ -279,7 +322,8 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
           </div>
         </div>
       ) : hasImage ? (
-        <div className="relative w-full max-h-60 sm:max-h-72 aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[3px_3px_0px_#000] bg-black flex items-center justify-center">
+        <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-black shadow-[0_8px_24px_rgba(0,0,0,0.4)] bg-slate-950 flex items-center justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={question.imageUrl}
             alt="Minh họa câu hỏi"
@@ -289,8 +333,21 @@ export const QuizMediaDisplay: React.FC<QuizMediaDisplayProps> = ({
                 target.src = FALLBACK_IMAGE_URL;
               }
             }}
-            className="w-full h-full object-contain"
+            style={{
+              filter:
+                imageEffect === "BLUR"
+                  ? `blur(${Math.round(remainingRatio * 18)}px)`
+                  : imageEffect === "PIXEL"
+                  ? `blur(${Math.ceil(remainingRatio * 3) * 3}px) contrast(${remainingRatio > 0.05 ? 145 : 100}%)`
+                  : undefined,
+            }}
+            className="w-full h-full object-contain transition-all duration-700 ease-out"
           />
+          {imageEffect !== "NONE" && remainingRatio > 0.05 && (
+            <span className="absolute bottom-2.5 left-3 bg-black/75 text-white text-[10px] font-mono px-2.5 py-1 rounded-lg border border-white/15">
+              Ảnh đang mở rõ dần...
+            </span>
+          )}
         </div>
       ) : null}
     </div>

@@ -420,14 +420,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
         })()}
       </div>
 
-      {/* Question Prompt Banner (Always ABOVE answers & media) */}
-      <div className="bg-slate-50 px-5 py-3.5 rounded-2xl border-2 border-black shadow-inner">
-        <h3 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
-          {currentQ.prompt}
-        </h3>
-      </div>
-
-      {/* Arena Grid: Answers on Left (or full width if no media), Media on Right */}
+      {/* Clean QUIZ.com-Style Question Stage (Left: Prompt + Buzzer + Stacked Pill Options | Right: Large 16:9 Media) */}
       {(() => {
         const hasMedia = Boolean(
           currentQ.youtubeUrl ||
@@ -436,151 +429,160 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
             (currentQ.videoClues && currentQ.videoClues.length > 0)
         );
         return (
-          <div className={cn("grid grid-cols-1 gap-5 items-center", hasMedia && "lg:grid-cols-12")}>
-            {/* LEFT / MAIN COLUMN: Big Buzzer + Status + 4 Options */}
-            <div className={cn("flex flex-col gap-3.5", hasMedia ? "lg:col-span-6" : "w-full")}>
-          {(() => {
-            const selfId = currentPlayerId || players[0]?.id || "";
-            const iAmAttempted = attemptedPlayerIds.includes(selfId);
-            const iAmAnswering = answeringPlayerId === selfId;
-            const iAmWinner = winnerPlayerId === selfId;
-            const canBuzz =
-              Boolean(selfId) &&
-              !isPaused &&
-              !isAnnouncingNext &&
-              !isQuestionFinished &&
-              !iAmAttempted &&
-              answeringPlayerId === null;
-
-            return (
-              <button
-                type="button"
-                disabled={!canBuzz}
-                onClick={() => selfId && handleContestantBuzzer(selfId)}
-                className={cn(
-                  "w-full py-3.5 px-5 rounded-2xl border-[2.5px] border-black font-black text-sm sm:text-base uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all shadow-[3px_4px_0px_#000]",
-                  canBuzz
-                    ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-x-[1px] active:translate-y-[1px] active:shadow-none animate-pulse"
-                    : iAmAnswering
-                    ? "bg-amber-300 text-black cursor-default"
-                    : iAmWinner
-                    ? "bg-[#C7F284] text-black cursor-default"
-                    : "bg-slate-200 text-slate-500 border-slate-400 shadow-none cursor-not-allowed"
-                )}
-              >
-                <Bell className={cn("w-5 h-5", canBuzz && "animate-bounce")} />
-                <span>
-                  {isPaused
-                    ? "⏸ Trận đấu đang tạm dừng"
-                    : isAnnouncingNext
-                    ? "📢 Đang chuẩn bị câu hỏi..."
-                    : iAmWinner
-                    ? "🎉 Bạn đã trả lời chính xác!"
-                    : iAmAnswering
-                    ? `⚡ LƯỢT CỦA BẠN — CHỌN ĐÁP ÁN (${displayAnswerTime}s)`
-                    : iAmAttempted
-                    ? "🔒 Bạn đã mất quyền câu này"
-                    : answeringPlayerId
-                    ? `⏳ ${activeContestant?.name || "Thí sinh khác"} đang trả lời (${displayAnswerTime}s)`
-                    : isQuestionFinished
-                    ? "Đã kết thúc câu hỏi"
-                    : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
-                </span>
-              </button>
-            );
-          })()}
-
-          {/* Compact Status Banner */}
-          {statusMessage && (
+          <div className="w-full bg-[#163C42] rounded-2xl p-5 sm:p-8 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col justify-center gap-5">
             <div
               className={cn(
-                "px-3 py-2 rounded-xl border-2 border-black text-[11px] font-black flex items-center gap-2",
-                winnerPlayerId
-                  ? "bg-[#C7F284] text-black"
-                  : answeringPlayerId
-                  ? "bg-amber-100 text-amber-950"
-                  : isQuestionFinished
-                  ? "bg-slate-100 text-slate-800"
-                  : "bg-rose-100 text-rose-950"
+                "w-full mx-auto",
+                hasMedia
+                  ? "grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
+                  : "flex flex-col items-center max-w-2xl"
               )}
             >
-              {winnerPlayerId ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-800" />
-              ) : isQuestionFinished ? (
-                <AlertCircle className="w-4 h-4 shrink-0 text-slate-700" />
-              ) : (
-                <Bell className="w-4 h-4 shrink-0 text-red-600" />
-              )}
-              <span>{statusMessage}</span>
-            </div>
-          )}
+              {/* LEFT / MAIN COLUMN: Question Prompt + Buzzer + Stacked Pill Options */}
+              <div className={cn("w-full flex flex-col items-center gap-4", hasMedia ? "lg:col-span-5" : "max-w-xl")}>
+                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug text-center drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]">
+                  {currentQ.prompt}
+                </h3>
 
-          {/* Answer Options Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {currentQ.options?.map((option, idx) => {
-            const letter = String.fromCharCode(65 + idx);
-            const isSelected = selectedOption === option;
-            const isCorrectAnswer =
-              option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+                <div className="w-full max-w-md flex flex-col gap-3">
+                  {(() => {
+                    const selfId = currentPlayerId || players[0]?.id || "";
+                    const iAmAttempted = attemptedPlayerIds.includes(selfId);
+                    const iAmAnswering = answeringPlayerId === selfId;
+                    const iAmWinner = winnerPlayerId === selfId;
+                    const canBuzz =
+                      Boolean(selfId) &&
+                      !isPaused &&
+                      !isAnnouncingNext &&
+                      !isQuestionFinished &&
+                      !iAmAttempted &&
+                      answeringPlayerId === null;
 
-            const optPalette = [
-              "bg-[#FFADAD] hover:bg-[#ff9999] text-slate-950",
-              "bg-[#9BF6FF] hover:bg-[#82effc] text-slate-950",
-              "bg-[#FFD6A5] hover:bg-[#ffc887] text-slate-950",
-              "bg-[#BDB2FF] hover:bg-[#ab9eff] text-slate-950",
-            ];
-            let btnStyle = `${optPalette[idx % optPalette.length]} border-black`;
+                    return (
+                      <button
+                        type="button"
+                        disabled={!canBuzz}
+                        onClick={() => selfId && handleContestantBuzzer(selfId)}
+                        className={cn(
+                          "w-full py-3 px-5 rounded-full border-2 border-black font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-[0_3px_0_#000]",
+                          canBuzz
+                            ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-y-[2px] active:shadow-none animate-pulse"
+                            : iAmAnswering
+                            ? "bg-[#FFE58F] text-black cursor-default"
+                            : iAmWinner
+                            ? "bg-[#A8F5CF] text-black cursor-default"
+                            : "bg-white/15 text-white/60 border-white/20 shadow-none cursor-not-allowed"
+                        )}
+                      >
+                        <Bell className={cn("w-4 h-4", canBuzz && "animate-bounce")} />
+                        <span>
+                          {isPaused
+                            ? "⏸ Trận đấu đang tạm dừng"
+                            : isAnnouncingNext
+                            ? "📢 Đang chuẩn bị câu hỏi..."
+                            : iAmWinner
+                            ? "🎉 Bạn đã trả lời chính xác!"
+                            : iAmAnswering
+                            ? `⚡ LƯỢT CỦA BẠN — CHỌN ĐÁP ÁN (${displayAnswerTime}s)`
+                            : iAmAttempted
+                            ? "🔒 Bạn đã mất quyền câu này"
+                            : answeringPlayerId
+                            ? `⏳ ${activeContestant?.name || "Thí sinh khác"} đang trả lời (${displayAnswerTime}s)`
+                            : isQuestionFinished
+                            ? "Đã kết thúc câu hỏi"
+                            : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
+                        </span>
+                      </button>
+                    );
+                  })()}
 
-            if (isQuestionFinished) {
-              if (isCorrectAnswer) {
-                btnStyle = "bg-[#C7F284] border-black text-black ring-2 ring-black font-black";
-              } else if (isSelected) {
-                btnStyle = "bg-rose-200 border-black text-rose-950 opacity-80";
-              } else {
-                btnStyle = `${optPalette[idx % optPalette.length]} opacity-35 border-slate-400`;
-              }
-            } else if (!answeringPlayerId) {
-              btnStyle = `${optPalette[idx % optPalette.length]} opacity-70 border-black cursor-not-allowed`;
-            }
+                  {/* Compact Status Banner */}
+                  {statusMessage && (
+                    <div
+                      className={cn(
+                        "px-3.5 py-2 rounded-2xl border-2 border-black text-xs font-black flex items-center gap-2 shadow-[0_2px_0_#000]",
+                        winnerPlayerId
+                          ? "bg-[#A8F5CF] text-black"
+                          : answeringPlayerId
+                          ? "bg-[#FFE58F] text-amber-950"
+                          : isQuestionFinished
+                          ? "bg-white text-slate-900"
+                          : "bg-[#FFA3A3] text-rose-950"
+                      )}
+                    >
+                      {winnerPlayerId ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-800" />
+                      ) : isQuestionFinished ? (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-slate-700" />
+                      ) : (
+                        <Bell className="w-4 h-4 shrink-0 text-red-700" />
+                      )}
+                      <span>{statusMessage}</span>
+                    </div>
+                  )}
 
-            const canClickOption =
-              !isPaused &&
-              Boolean(answeringPlayerId) &&
-              (!isMultiplayer || !currentPlayerId || answeringPlayerId === currentPlayerId) &&
-              !isQuestionFinished;
+                  {/* Vertically Stacked Pastel Pill Options */}
+                  <div className="flex flex-col gap-2.5 w-full">
+                    {currentQ.options?.map((option, idx) => {
+                      const isSelected = selectedOption === option;
+                      const isCorrectAnswer =
+                        option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
 
-            return (
-              <button
-                key={idx}
-                type="button"
-                disabled={!canClickOption}
-                onClick={() => handleSelectOption(option)}
-                className={cn(
-                  "flex items-center gap-3 p-4 sm:p-4.5 rounded-2xl border-2 transition-all font-bold text-sm sm:text-base text-left shadow-[2px_2px_0px_#000] active:translate-y-0.5",
-                  btnStyle
-                )}
-              >
-                <div className="w-7 h-7 rounded-xl bg-black text-white flex items-center justify-center font-black text-xs shrink-0">
-                  {letter}
-                </div>
-                <span className="flex-1 font-extrabold">{option}</span>
-                {isQuestionFinished && isCorrectAnswer && (
-                  <CheckCircle2 className="w-4 h-4 text-black shrink-0" />
-                )}
-              </button>
-            );
-          })}
-          </div>
-        </div>
+                      const optPalette = [
+                        "bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950",
+                        "bg-[#CEEE7A] hover:bg-[#c1e85e] text-slate-950",
+                        "bg-[#FFC371] hover:bg-[#ffb552] text-slate-950",
+                        "bg-[#FFA3A3] hover:bg-[#ff8c8c] text-slate-950",
+                      ];
+                      let btnStyle = `${optPalette[idx % optPalette.length]} border-black shadow-[0_3px_0_#000]`;
 
-            {/* RIGHT COLUMN (Only shown if media exists) + Explanation */}
-            {hasMedia && (
-              <div className="lg:col-span-6 flex flex-col gap-3.5">
-                <div className="bg-slate-50 p-3 rounded-2xl border-2 border-black shadow-inner">
-                  <QuizMediaDisplay question={currentQ} />
+                      if (isQuestionFinished) {
+                        if (isCorrectAnswer) {
+                          btnStyle = "bg-[#A8F5CF] border-black text-slate-950 ring-4 ring-emerald-300 font-black shadow-[0_3px_0_#000]";
+                        } else if (isSelected) {
+                          btnStyle = "bg-[#FFA3A3] border-black text-rose-950 opacity-90";
+                        } else {
+                          btnStyle = "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none";
+                        }
+                      } else if (!answeringPlayerId) {
+                        btnStyle = `${optPalette[idx % optPalette.length]} opacity-85 border-black cursor-not-allowed shadow-[0_3px_0_#000]`;
+                      }
+
+                      const canClickOption =
+                        !isPaused &&
+                        Boolean(answeringPlayerId) &&
+                        (!isMultiplayer || !currentPlayerId || answeringPlayerId === currentPlayerId) &&
+                        !isQuestionFinished;
+
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={!canClickOption}
+                          onClick={() => handleSelectOption(option)}
+                          className={cn(
+                            "w-full py-3.5 px-6 rounded-full border-2 transition-all font-black text-sm sm:text-base text-center flex items-center justify-center gap-2 active:translate-y-[2px] active:shadow-none",
+                            btnStyle
+                          )}
+                        >
+                          {isQuestionFinished && isCorrectAnswer && (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-800 shrink-0" />
+                          )}
+                          <span className="leading-snug">{option}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            )}
+
+              {/* RIGHT COLUMN: Large Crisp 16:9 Media (Only shown if media exists) */}
+              {hasMedia && (
+                <div className="lg:col-span-7 w-full">
+                  <QuizMediaDisplay question={currentQ} />
+                </div>
+              )}
+            </div>
           </div>
         );
       })()}
