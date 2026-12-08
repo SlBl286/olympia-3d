@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0",
     "lint": "next lint",
-    "db:migrate": "node scripts/migrate-db.mjs"
+    "db:migrate": "node scripts/migrate-db.mjs",
+    "db:seed-pro": "node scripts/seed-pro-quiz.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.6",
