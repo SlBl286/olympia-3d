@@ -125,9 +125,15 @@ async function main() {
   const schemaOnly = args.includes("--schema-only");
   const cliTarget = args.find((a) => !a.startsWith("--"));
 
-  const targetUrl = cliTarget || process.env.TARGET_DB_URL || process.env.DB_URL || process.env.DATABASE_URL;
+  const targetUrl = (
+    cliTarget ||
+    process.env.TARGET_DB_URL ||
+    process.env.DB_URL ||
+    process.env.DATABASE_URL ||
+    ""
+  ).trim();
   if (!targetUrl) {
-    console.error("❌ Missing target DB URL. Pass it as an argument or set DB_URL / TARGET_DB_URL in .env");
+    console.error("❌ Missing DB_URL (or DATABASE_URL). Please set DB_URL in Portainer Environment Variables or .env!");
     process.exit(1);
   }
 
