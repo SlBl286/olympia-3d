@@ -24,6 +24,30 @@ function loadEnvFile() {
   }
 }
 
+async function ensureDatabaseExists(targetUrl) {
+  try {
+    const parsed = new URL(targetUrl);
+    const dbName = parsed.pathname.replace(/^\//, "");
+    if (!dbName || dbName === "postgres") return;
+
+    const adminUrlObj = new URL(targetUrl);
+    adminUrlObj.pathname = "/postgres";
+    const adminPool = new Pool({ connectionString: adminUrlObj.toString() });
+    try {
+      const res = await adminPool.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName]);
+      if (res.rowCount === 0) {
+        const safeDbName = dbName.replace(/"/g, '""');
+        await adminPool.query(`CREATE DATABASE "${safeDbName}"`);
+        console.log(`✓ Created database '${dbName}' automatically.`);
+      }
+    } finally {
+      await adminPool.end();
+    }
+  } catch (err) {
+    console.warn(`⚠️ Could not auto-create database (${err?.message || err}); proceeding to connect directly...`);
+  }
+}
+
 async function ensureSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -137,6 +161,7 @@ async function main() {
     process.exit(1);
   }
 
+  await ensureDatabaseExists(targetUrl);
   const targetPool = new Pool({ connectionString: targetUrl });
   console.log("🔧 Ensuring schema on target database...");
   await ensureSchema(targetPool);
