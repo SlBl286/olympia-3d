@@ -30,5 +30,5 @@ COPY --from=builder /app/scripts ./scripts
 
 EXPOSE 3000
 
-# Ensure tables exist on DB_URL / DATABASE_URL before starting Next.js server
-CMD ["sh", "-c", "node scripts/migrate-db.mjs --schema-only && node server.js"]
+# Ensure tables exist and seed featured Olympia quiz on DB_URL / DATABASE_URL before starting Next.js server
+CMD ["sh", "-c", "node scripts/migrate-db.mjs --schema-only && node scripts/seed-pro-quiz.mjs && node server.js"]
