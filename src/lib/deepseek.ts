@@ -33,6 +33,8 @@ export interface AIGenerateRequest {
   provider?: AIProvider;
   apiKey?: string;
   model?: string;
+  excludeAnswers?: string[];
+  excludeKeywords?: string[];
 }
 
 export interface AIGenerateResponse {
@@ -104,7 +106,7 @@ async function callDeepSeekAPI(
         { role: "system", content: systemPrompt },
         { role: "user", content: prompt },
       ],
-      temperature: 0.45,
+      temperature: 0.85,
       max_tokens: 8192,
       response_format: { type: "json_object" },
     }),
@@ -168,7 +170,7 @@ async function callGeminiAPI(
         },
       ],
       generationConfig: {
-        temperature: 0.45,
+        temperature: 0.85,
         maxOutputTokens: 8192,
         responseMimeType: "application/json",
       },
@@ -301,28 +303,53 @@ async function enrichMusicQuestionsWithYouTube(questions: Question[]): Promise<v
   );
 }
 
-function deduplicateQuestions(questions: Question[]): Question[] {
+const DIVERSITY_ANGLES = [
+  "Thiên văn học & Khám phá vũ trụ",
+  "Sinh học biển & Động thực vật quý hiếm",
+  "Văn hóa dân gian & Di sản UNESCO",
+  "Phát minh khoa học & Công nghệ hiện đại",
+  "Lịch sử thế giới cổ - trung đại",
+  "Lịch sử & Danh nhân Việt Nam ít người biết",
+  "Kiến trúc, Hội họa & Điêu khắc thế giới",
+  "Hóa học đời sống & Vật liệu mới",
+  "Địa lý nhân văn, Sông ngòi & Kỳ quan",
+  "Âm nhạc Việt Nam & Quốc tế",
+  "Điện ảnh, Sân khấu & Văn học kinh điển",
+  "Thể thao Olympic, Kỷ lục & Luật thi đấu",
+  "Toán học ứng dụng, Logic & Mật mã",
+  "Ẩm thực truyền thống & Nông nghiệp",
+  "Năng lượng, Khí tượng & Môi trường",
+  "Ngôn ngữ học, Thành ngữ & Điển tích",
+];
+
+function pickRandomAngles(count: number = 5): string[] {
+  return shuffleArray(DIVERSITY_ANGLES).slice(0, count);
+}
+
+function normalizeDedupText(str: string): string {
+  return (str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function deduplicateQuestions(questions: Question[], excludeAnswers?: string[]): Question[] {
   const seenPrompts = new Set<string>();
   const seenAnswers = new Set<string>();
+  const excludedSet = new Set<string>(
+    (excludeAnswers || []).map((a) => normalizeDedupText(a)).filter((a) => a.length > 2)
+  );
   const result: Question[] = [];
 
   for (const q of questions) {
-    const normPrompt = (q.prompt || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim();
-    const normAns = (q.correctAnswer || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim();
+    const normPrompt = normalizeDedupText(q.prompt || "");
+    const normAns = normalizeDedupText(q.correctAnswer || "");
 
     if (!normPrompt || seenPrompts.has(normPrompt)) continue;
-    // Avoid asking two questions with the exact same answer across the entire set
-    if (normAns.length > 2 && seenAnswers.has(normAns)) {
+    // Avoid asking two questions with the exact same answer across the entire set or recent DB history
+    if (normAns.length > 2 && (seenAnswers.has(normAns) || excludedSet.has(normAns))) {
       continue;
     }
 
@@ -697,7 +724,7 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
           };
         });
 
-        const questions = shuffleQuestionOptions(deduplicateQuestions(rawQuestions));
+        const questions = shuffleQuestionOptions(deduplicateQuestions(rawQuestions, req.excludeAnswers));
 
         // 1. Automatically fetch and attach real YouTube links for music questions
         await enrichMusicQuestionsWithYouTube(questions);
@@ -825,6 +852,9 @@ QUY TẮC BẮT BUỘC:
 7. Chỉ trả về JSON thuần túy, không kèm markdown hay bình luận.`;
 
       const sessionNonce = `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+      const sampledAngles = pickRandomAngles(6);
+      const blacklistAns = (req.excludeAnswers || []).slice(0, 60).join(", ");
+      const blacklistKw = (req.excludeKeywords || []).slice(0, 15).join(", ");
       const roundTopicsText = req.roundTopics
         ? [
             req.roundTopics.khoiDong ? `- Chủ đề/yêu cầu riêng Vòng 1 (Khởi động): ${req.roundTopics.khoiDong}` : "",
@@ -847,9 +877,10 @@ SỐ LƯỢNG CHÍNH XÁC CHO TỪNG VÒNG:
 - Vòng 4 (veDich): ĐÚNG ${firstBatchVd} câu hỏi chuyên sâu (xen kẽ gói 20 điểm/20 giây và 30 điểm/30 giây).
 ${roundTopicsText ? `\nCHỦ ĐỀ RIÊNG TỪNG VÒNG:\n${roundTopicsText}\n` : ""}
 
-YÊU CẦU NỘI DUNG:
-- Đây là gói đề hoàn toàn mới, tránh trùng lặp các câu hỏi sáo rỗng.
-- Phân bổ đa dạng các lĩnh vực xoay quanh chủ đề (nếu chủ đề là kiến thức tổng hợp thì trải đều Lịch sử, Khoa học, Vũ trụ, Địa lý, Văn học, Âm nhạc, Điện ảnh, Thể thao, Công nghệ).
+HƯỚNG KHAI THÁC MỚI CHO PHIÊN NÀY (Ưu tiên các góc nhìn này để KHÔNG lặp câu hỏi cũ):
+- Gợi ý mảng kiến thức trọng tâm: ${sampledAngles.join(" • ")}.
+- Từ khóa CNV mới lạ, KHÔNG trùng với các từ khóa đã dùng gần đây${blacklistKw ? `: [${blacklistKw}]` : ""}.
+${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể đã xuất hiện ở các đề trước: [${blacklistAns}].\n` : ""}- Tránh các câu hỏi kinh điển quá quen thuộc (Fansipan 3143m, Chiếu dời đô 1010, Sông Nile, Tiến quân ca, Bình Ngô đại cáo...).
 - Nếu có câu hỏi Âm nhạc, đặt "mediaType": "YOUTUBE" và cung cấp "musicQuery" dạng "[Tên bài hát] [Ca sĩ] official audio".`;
 
       // If vdCount > 10, split remaining Về Đích into parallel batch calls (max 12 per call) so token limits never truncate!
@@ -864,8 +895,9 @@ YÊU CẦU NỘI DUNG:
       const mainPromise = callAIProvider(userPrompt, systemPrompt, provider, apiKey, model);
       const extraVdPromises = extraVdBatches.map((batchSize, bIdx) => {
         const vdTopic = req.roundTopics?.veDich || topic;
+        const batchAngles = pickRandomAngles(4).join(", ");
         const vdSys = `Bạn là ban cố vấn Olympia. Hãy tạo ĐÚNG ${batchSize} câu hỏi Vòng 4 (Về Đích) hoàn toàn khác nhau, bằng Tiếng Việt, trả về JSON thuần túy dạng: { "veDich": [ ... ] } với cấu trúc mỗi phần tử giống hệt schema veDich (prompt, category, type: SINGLE/MULTIPLE/REORDER/RANGE/TYPE_ANSWER, mediaType, imageQuery, options, correctAnswer, correctAnswers, acceptedAnswers, correctOrder, rangeMin, rangeMax, rangeCorrect, rangeTolerance, timeLimit: 20 hoặc 30, points: 20 hoặc 30, explanation).`;
-        const vdPrompt = `Tạo ĐÚNG ${batchSize} câu hỏi Về Đích mới lạ (lô #${bIdx + 2}, Session #${sessionNonce}-${bIdx}) cho chủ đề: "${vdTopic}". Độ khó: ${difficulty}. Đa dạng lĩnh vực (Lịch sử, Địa lý, Khoa học, Văn học, Nghệ thuật, Công nghệ, Thể thao, Đời sống) và đa dạng dạng câu hỏi.`;
+        const vdPrompt = `Tạo ĐÚNG ${batchSize} câu hỏi Về Đích mới lạ (lô #${bIdx + 2}, Session #${sessionNonce}-${bIdx}) cho chủ đề: "${vdTopic}". Độ khó: ${difficulty}. Ưu tiên góc tiếp cận: ${batchAngles}. Đa dạng dạng câu hỏi.${blacklistAns ? ` CẤM lặp lại các đáp án: [${blacklistAns}].` : ""}`;
         return callAIProvider(vdPrompt, vdSys, provider, apiKey, model).catch(() => null);
       });
 
@@ -1056,12 +1088,11 @@ YÊU CẦU NỘI DUNG:
           normalizeOlympiaQuestion(q, "VE_DICH", "ai-vd", i, i % 2 === 0 ? 20 : 30, i % 2 === 0 ? 20 : 30)
         );
 
-        // Deduplicate across all rounds first
-        let questions: Question[] = deduplicateQuestions([
-          ...kdQuestions,
-          ...ttQuestions,
-          ...vdQuestions,
-        ]);
+        // Deduplicate across all rounds AND against recent DB history
+        let questions: Question[] = deduplicateQuestions(
+          [...kdQuestions, ...ttQuestions, ...vdQuestions],
+          req.excludeAnswers
+        );
 
         const countRound = (r: string) => questions.filter((q) => q.round === r).length;
         const missingKd = Math.max(0, kdCount - countRound("KHOI_DONG"));
@@ -1071,7 +1102,12 @@ YÊU CẦU NỘI DUNG:
         // If any round is short after deduplication, do 1 focused AI top-up call excluding existing answers
         if (missingKd > 0 || missingTt > 0 || missingVd > 0) {
           try {
-            const existingAnswers = questions.map((q) => q.correctAnswer).slice(0, 40).join(", ");
+            const existingAnswers = [
+              ...questions.map((q) => q.correctAnswer),
+              ...(req.excludeAnswers || []),
+            ]
+              .slice(0, 80)
+              .join(", ");
             const topUpSys = `Tạo bổ sung câu hỏi Olympia còn thiếu bằng Tiếng Việt, trả về JSON thuần túy { "khoiDong": [...], "tangToc": [...], "veDich": [...] }. TUYỆT ĐỐI KHÔNG lặp lại các đáp án sau: ${existingAnswers}`;
             const topUpPrompt = `Chủ đề: "${topic}", độ khó: ${difficulty}. Tạo bổ sung ĐÚNG: khoiDong=${missingKd} câu, tangToc=${missingTt} câu, veDich=${missingVd} câu.`;
             const { raw: topUpRaw } = await callAIProvider(topUpPrompt, topUpSys, provider, apiKey, model);
@@ -1093,7 +1129,7 @@ YÊU CẦU NỘI DUNG:
                   )
                 : []),
             ];
-            questions = deduplicateQuestions([...questions, ...extraAll]);
+            questions = deduplicateQuestions([...questions, ...extraAll], req.excludeAnswers);
           } catch {}
         }
 
