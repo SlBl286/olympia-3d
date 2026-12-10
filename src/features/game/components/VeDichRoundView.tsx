@@ -53,7 +53,8 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const selfId = currentPlayerId || players[0]?.id || "";
 
   const roundQuestions = questions.filter((q) => q.round === "VE_DICH");
-  const totalTurns = Math.max(1, players.length) * 2;
+  const questionsPerPlayer = Math.max(1, Number(oly?.veDichPerPlayer ?? gameState?.veDichPerPlayer ?? 2));
+  const totalTurns = Math.max(1, players.length) * questionsPerPlayer;
 
   // Solo state
   const [localTurnIdx, setLocalTurnIdx] = useState(0);
@@ -62,7 +63,9 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   >("STAR_CHOICE");
   const [localTimeRem, setLocalTimeRem] = useState(10);
   const [localStarActive, setLocalStarActive] = useState(false);
+  const [localStarsUsedByPlayer, setLocalStarsUsedByPlayer] = useState<Record<string, number>>({});
   const [localStealerId, setLocalStealerId] = useState<string | null>(null);
+  const [localStealAnswers, setLocalStealAnswers] = useState<Record<string, { answer: string; isCorrect: boolean }>>({});
   const [localSelectedOption, setLocalSelectedOption] = useState<string | null>(null);
   const [localStealerOption, setLocalStealerOption] = useState<string | null>(null);
   const [localResultMsg, setLocalResultMsg] = useState<string | null>(null);
@@ -75,10 +78,22 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const subPhase: "STAR_CHOICE" | "MAIN_ANSWER" | "STEAL_OPEN" | "STEAL_ANSWER" | "REVEAL" =
     isMultiplayer ? (vd?.subPhase || "STAR_CHOICE") : localSubPhase;
   const activePlayerId: string = isMultiplayer
-    ? (vd?.activePlayerId || players[Math.floor(turnIdx / 2) % Math.max(1, players.length)]?.id || "")
-    : (players[Math.floor(turnIdx / 2) % Math.max(1, players.length)]?.id || "");
+    ? (vd?.activePlayerId || players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id || "")
+    : (players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id || "");
   const starActive: boolean = isMultiplayer ? Boolean(vd?.starActive) : localStarActive;
+  const starsUsedByPlayer: Record<string, number> = isMultiplayer
+    ? (vd?.starsUsedByPlayer || {})
+    : localStarsUsedByPlayer;
+  const activePlayerStarsUsed = starsUsedByPlayer[activePlayerId] || 0;
+  const starsRemaining = Math.max(0, 2 - activePlayerStarsUsed);
+  const canUseStar = starsRemaining > 0;
   const stealerId: string | null = isMultiplayer ? (vd?.stealerId ?? null) : localStealerId;
+  const stealAnswers: Record<string, { answer: string; isCorrect: boolean }> = isMultiplayer
+    ? (vd?.stealAnswers || {})
+    : localStealAnswers;
+  const otherPlayers = players.filter((p) => p.id !== activePlayerId);
+  const stealAnsweredCount = Object.keys(stealAnswers).length;
+  const hasAlreadyStolen = Boolean(selfId && stealAnswers[selfId]);
   const selectedOption: string | null = isMultiplayer
     ? (vd?.selectedOption ?? null)
     : localSelectedOption;
@@ -95,7 +110,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const qType = currentQ?.type || "SINGLE";
   const activePlayer = players.find((p) => p.id === activePlayerId);
   const stealerPlayer = players.find((p) => p.id === stealerId);
-  const questionNumForPlayer = (turnIdx % 2) + 1;
+  const questionNumForPlayer = (turnIdx % questionsPerPlayer) + 1;
 
   // Input states for MULTIPLE / REORDER / RANGE / TYPE_ANSWER
   const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]);
@@ -210,21 +225,22 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             }
             if (players.length > 1) {
               setLocalSubPhase("STEAL_OPEN");
+              setLocalStealAnswers({});
               setLocalResultMsg(
-                `⏰ Hết giờ! Quyền bấm chuông cướp điểm (50% = ${Math.round(basePts * 0.5)}đ) đã mở!`
+                `⏰ Hết giờ! Tất cả thí sinh khác có 30 giây trả lời cướp điểm (50% = ${Math.round(basePts * 0.5)}đ, mỗi người 1 lần)!`
               );
-              return 5;
+              return 30;
             } else {
               setLocalSubPhase("REVEAL");
               setLocalResultMsg(`⏰ Hết giờ! Đáp án đúng là: ${currentQ.correctAnswer}`);
-              return 3;
+              return 6;
             }
           } else if (localSubPhase === "STEAL_OPEN") {
             setLocalSubPhase("REVEAL");
             setLocalResultMsg(
               `Không có thí sinh nào bấm chuông cướp điểm. Đáp án đúng: ${currentQ.correctAnswer}`
             );
-            return 3;
+            return 6;
           } else if (localSubPhase === "STEAL_ANSWER") {
             const stealPts = Math.round(basePts * 0.5);
             if (localStealerId) updatePlayerScore(localStealerId, -stealPts);
@@ -232,7 +248,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             setLocalResultMsg(
               `⏰ Hết 15 giây cướp điểm, bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
             );
-            return 3;
+            return 6;
           } else if (localSubPhase === "REVEAL") {
             const nextT = localTurnIdx + 1;
             if (nextT >= totalTurns) {
@@ -242,6 +258,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
               setLocalSubPhase("STAR_CHOICE");
               setLocalStarActive(false);
               setLocalStealerId(null);
+              setLocalStealAnswers({});
               setLocalSelectedOption(null);
               setLocalStealerOption(null);
               setLocalResultMsg(null);
@@ -273,7 +290,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         <Sparkles className="w-12 h-12 text-amber-500 mb-2 animate-bounce" />
         <h3 className="text-xl font-black text-slate-900 mb-1">ĐÃ HOÀN THÀNH VÒNG VỀ ĐÍCH!</h3>
         <p className="text-sm text-slate-600 mb-5">
-          Tất cả thí sinh đã hoàn thành trọn vẹn 2 câu hỏi Về Đích của mình.
+          Tất cả thí sinh đã hoàn thành trọn vẹn {questionsPerPlayer} câu hỏi Về Đích của mình.
         </p>
         <button
           onClick={() => {
@@ -300,17 +317,24 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const canIClickSteal =
     !isPaused &&
     subPhase === "STEAL_OPEN" &&
-    (!isMultiplayer || (Boolean(currentPlayerId) && currentPlayerId !== activePlayerId));
+    (!isMultiplayer || Boolean(currentPlayerId && currentPlayerId !== activePlayerId && !stealAnswers[currentPlayerId]));
 
   // Handlers
   const handleChooseStar = async (useStar: boolean) => {
     if (isPaused || subPhase !== "STAR_CHOICE" || !isMyMainTurn) return;
+    if (useStar && !canUseStar) return;
     sound.playClick();
     if (isMultiplayer && onOlympiaAction) {
       await onOlympiaAction("VD_CHOOSE_STAR", { useStar });
       return;
     }
     setLocalStarActive(useStar);
+    if (useStar && activePlayerId) {
+      setLocalStarsUsedByPlayer((prev) => ({
+        ...prev,
+        [activePlayerId]: (prev[activePlayerId] || 0) + 1,
+      }));
+    }
     setLocalSubPhase("MAIN_ANSWER");
     setLocalTimeRem(currentQ.timeLimit || 20);
     setLocalResultMsg(
@@ -337,19 +361,20 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         updatePlayerScore(activePlayerId, pts);
         setLocalResultMsg(`🎉 CHÍNH XÁC! ${activePlayer?.name} giành được +${pts}đ!`);
         setLocalSubPhase("REVEAL");
-        setLocalTimeRem(3);
+        setLocalTimeRem(6);
       } else {
         sound.playWrong();
         if (localStarActive) updatePlayerScore(activePlayerId, -basePts);
         if (players.length > 1) {
           setLocalSubPhase("STEAL_OPEN");
-          setLocalTimeRem(5);
+          setLocalStealAnswers({});
+          setLocalTimeRem(30);
           setLocalResultMsg(
-            `❌ Chưa chính xác! Chuông cướp điểm (50% = ${stealPts}đ) ĐÃ MỞ trong 5 giây!`
+            `❌ Chưa chính xác! Tất cả thí sinh khác có 30 giây trả lời cướp điểm (50% = ${stealPts}đ, mỗi người 1 lần)!`
           );
         } else {
           setLocalSubPhase("REVEAL");
-          setLocalTimeRem(3);
+          setLocalTimeRem(6);
           setLocalResultMsg(`❌ Chưa chính xác! Đáp án đúng là: ${currentQ.correctAnswer}`);
         }
       }
@@ -361,23 +386,31 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         await onOlympiaAction("VD_STEAL_ANSWER", { answer: answerVal, isCorrect });
         return;
       }
-      setLocalStealerOption(typeof answerVal === "string" ? answerVal : JSON.stringify(answerVal));
-      if (isCorrect && localStealerId) {
-        sound.playCorrect();
-        updatePlayerScore(localStealerId, stealPts);
-        updatePlayerScore(activePlayerId, -stealPts);
-        setLocalResultMsg(
-          `⚡ CƯỚP ĐIỂM THÀNH CÔNG! ${stealerPlayer?.name} lấy +${stealPts}đ từ ${activePlayer?.name}!`
-        );
-      } else if (localStealerId) {
-        sound.playWrong();
-        updatePlayerScore(localStealerId, -stealPts);
-        setLocalResultMsg(
-          `❌ CƯỚP ĐIỂM THẤT BẠI! ${stealerPlayer?.name} bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
-        );
+      const soloStealer = players.find((p) => p.id !== activePlayerId) || players[0];
+      const ansStr = typeof answerVal === "string" ? answerVal : JSON.stringify(answerVal);
+      setLocalStealerOption(ansStr);
+      if (soloStealer) {
+        setLocalStealAnswers((prev) => ({
+          ...prev,
+          [soloStealer.id]: { answer: ansStr, isCorrect },
+        }));
+        if (isCorrect) {
+          sound.playCorrect();
+          updatePlayerScore(soloStealer.id, stealPts);
+          updatePlayerScore(activePlayerId, -stealPts);
+          setLocalResultMsg(
+            `⚡ CƯỚP ĐIỂM THÀNH CÔNG! ${soloStealer.name} lấy +${stealPts}đ từ ${activePlayer?.name}!`
+          );
+        } else {
+          sound.playWrong();
+          updatePlayerScore(soloStealer.id, -stealPts);
+          setLocalResultMsg(
+            `❌ CƯỚP ĐIỂM THẤT BẠI! ${soloStealer.name} bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
+          );
+        }
       }
       setLocalSubPhase("REVEAL");
-      setLocalTimeRem(3);
+      setLocalTimeRem(6);
     }
   };
 
@@ -422,7 +455,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             </span>
           </div>
           <p className="text-[11px] font-bold text-slate-500 mt-1">
-            ⭐ Mỗi thí sinh có 2 câu hỏi ưu tiên. Có thể chọn Ngôi sao hy vọng (x2 điểm). Nếu sai, thí sinh khác bấm chuông cướp 50% điểm ({stealPts}đ)!
+            ⭐ Mỗi thí sinh có {questionsPerPlayer} câu hỏi ưu tiên (tối đa 2 Ngôi sao hy vọng). Nếu sai, tất cả thí sinh khác có 30s trả lời cướp 50% điểm ({stealPts}đ), mỗi người 1 lần!
           </p>
         </div>
 
@@ -450,10 +483,10 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             : subPhase === "MAIN_ANSWER"
             ? currentQ.timeLimit || 20
             : subPhase === "STEAL_OPEN"
-            ? 5
+            ? 30
             : subPhase === "STEAL_ANSWER"
             ? 15
-            : 3;
+            : 6;
         const pct = Math.max(0, Math.min(100, Math.round((timeRemaining / Math.max(1, phaseTotal)) * 100)));
         return (
           <div className="w-full h-3 rounded-full bg-slate-200 border border-black overflow-hidden">
@@ -478,7 +511,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
           <AvatarDisplay avatar={activePlayer?.avatar} size="sm" />
           <div>
             <div className="text-[10px] font-black uppercase text-indigo-700">
-              Thí sinh đang Về Đích (Câu {questionNumForPlayer}/2)
+              Thí sinh đang Về Đích (Câu {questionNumForPlayer}/{questionsPerPlayer})
             </div>
             <div className="text-sm font-black text-slate-900">
               {activePlayer?.name} ({activePlayer?.score}đ)
@@ -506,6 +539,11 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             </h3>
             <p className="text-xs font-bold text-slate-600 mt-1">
               Đặt Ngôi sao hy vọng: Trả lời đúng được <strong>+{basePts * 2}đ (x2)</strong>, trả lời sai bị trừ <strong>-{basePts}đ</strong>!
+              <span className="block mt-1 text-amber-800">
+                {canUseStar
+                  ? `Còn ${starsRemaining}/2 lượt Ngôi sao hy vọng cho thí sinh này.`
+                  : "Thí sinh này đã dùng hết tối đa 2 Ngôi sao hy vọng!"}
+              </span>
             </p>
           </div>
 
@@ -513,11 +551,12 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                disabled={isPaused}
+                disabled={isPaused || !canUseStar}
                 onClick={() => handleChooseStar(true)}
-                className="px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-500 text-black font-black text-xs sm:text-sm border-2 border-black shadow-[3px_3px_0px_#000] flex items-center gap-2 active:translate-y-0.5 disabled:opacity-50"
+                className="px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-500 text-black font-black text-xs sm:text-sm border-2 border-black shadow-[3px_3px_0px_#000] flex items-center gap-2 active:translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Star className="w-4 h-4 fill-black" /> Đặt Ngôi sao hy vọng (x2)
+                <Star className="w-4 h-4 fill-black" />{" "}
+                {canUseStar ? "Đặt Ngôi sao hy vọng (x2)" : "Đã hết Ngôi sao (tối đa 2)"}
               </button>
               <button
                 type="button"
@@ -545,20 +584,25 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
               ((subPhase === "MAIN_ANSWER" && isMyMainTurn) ||
                 (subPhase === "STEAL_ANSWER" && isMyStealTurn));
 
+            const showRightCard = hasMedia || subPhase === "REVEAL";
+
             return (
-              <div className="w-full bg-[#163C42] rounded-2xl p-5 sm:p-8 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col justify-center gap-5">
+              <div
+                className={cn(
+                  "w-full",
+                  showRightCard ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch" : "flex flex-col"
+                )}
+              >
+                {/* CARD 1: Prompt + Status + Answers */}
                 <div
                   className={cn(
-                    "w-full mx-auto",
-                    hasMedia
-                      ? "grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
-                      : "flex flex-col items-center max-w-2xl"
+                    "w-full bg-[#FFFDF9] rounded-2xl p-5 sm:p-6 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col items-center justify-center gap-4",
+                    showRightCard ? "lg:col-span-6" : ""
                   )}
                 >
-                  {/* LEFT / MAIN COLUMN: Prompt + Status + Answers */}
-                  <div className={cn("w-full flex flex-col items-center gap-4", hasMedia ? "lg:col-span-5" : "max-w-xl")}>
+                  <div className="w-full max-w-xl flex flex-col items-center gap-4">
                     <div className="flex items-center justify-center gap-2 flex-wrap">
-                      <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 border border-white/25">
+                      <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-black/25">
                         {currentQ.category || "Tổng hợp"}
                       </span>
                       <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#FFE58F] text-slate-950 border border-black">
@@ -566,7 +610,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                       </span>
                     </div>
 
-                    <h3 className="text-xl sm:text-2xl font-black text-white leading-snug text-center drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]">
+                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug text-center">
                       {currentQ.prompt}
                     </h3>
 
@@ -583,7 +627,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                         </div>
                       )}
 
-                      {/* STEAL BUZZER BUTTON (Only during STEAL_OPEN for other players!) */}
+                      {/* STEAL BUZZER BUTTON (30s window, each other player can buzz & answer 1 time) */}
                       {subPhase === "STEAL_OPEN" && (
                         <button
                           type="button"
@@ -593,16 +637,29 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                             "w-full py-3.5 px-6 rounded-full border-2 border-black font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-[0_3px_0_#000]",
                             canIClickSteal
                               ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer animate-pulse active:translate-y-[2px]"
-                              : "bg-white/15 text-white/60 border-white/20 shadow-none cursor-not-allowed"
+                              : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
                           )}
                         >
                           <Bell className={cn("w-5 h-5", canIClickSteal && "animate-bounce")} />
                           <span>
                             {currentPlayerId === activePlayerId
-                              ? `⏳ Chờ cướp điểm (${timeRemaining}s)...`
-                              : `🔔 CƯỚP ĐIỂM (+${stealPts}đ) — ${timeRemaining}s`}
+                              ? `⏳ Chờ thí sinh khác bấm chuông (${timeRemaining}s) — ${stealAnsweredCount}/${otherPlayers.length}`
+                              : hasAlreadyStolen
+                              ? `✅ Bạn đã sử dụng lượt cướp điểm (${timeRemaining}s)`
+                              : `🔔 BẤM CHUÔNG CƯỚP ĐIỂM (+${stealPts}đ) — ${timeRemaining}s`}
                           </span>
                         </button>
+                      )}
+
+                      {subPhase === "STEAL_ANSWER" && stealerPlayer && (
+                        <div className="w-full py-2.5 px-4 rounded-2xl bg-[#FFE58F] border-2 border-black text-black font-black text-xs sm:text-sm text-center flex items-center justify-center gap-2 shadow-[0_2px_0_#000]">
+                          <Bell className="w-4 h-4 text-rose-600 animate-bounce shrink-0" />
+                          <span>
+                            {isMyStealTurn
+                              ? `⚡ LƯỢT CỦA BẠN (${stealerPlayer.name}) — TRẢ LỜI CƯỚP ĐIỂM (${timeRemaining}s)`
+                              : `⏳ ${stealerPlayer.name} đã bấm chuông và đang trả lời (${timeRemaining}s)...`}
+                          </span>
+                        </div>
                       )}
 
                       {/* Answer Input Area (Supports all 5 Quiz formats) */}
@@ -639,7 +696,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                                       ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
                                       : isChecked
                                       ? "bg-[#FFA3A3]"
-                                      : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                      : "bg-slate-100 text-slate-600 border-slate-300 opacity-85 shadow-none"
                                     : isChecked
                                     ? `${optColor} ring-4 ring-white scale-[1.01]`
                                     : canInteractNow
@@ -811,7 +868,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                                       ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
                                       : isPicked
                                       ? "bg-[#FFA3A3]"
-                                      : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                      : "bg-slate-100 text-slate-600 border-slate-300 opacity-85 shadow-none"
                                     : canInteractNow
                                     ? `${optColor} cursor-pointer active:translate-y-[2px] active:shadow-none`
                                     : `${optColor} opacity-80 cursor-not-allowed`
@@ -831,25 +888,32 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                       )}
                     </div>
                   </div>
-
-                  {/* RIGHT COLUMN: Large Crisp 16:9 Media (Only shown if media exists) */}
-                  {hasMedia && (
-                    <div className="lg:col-span-7 w-full">
-                      <QuizMediaDisplay question={currentQ} />
-                    </div>
-                  )}
                 </div>
+
+                {/* CARD 2: Media / Illustration with Explanation Overlay */}
+                {showRightCard && (
+                  <div className="lg:col-span-6 w-full min-h-[260px] bg-[#FFFDF9] rounded-2xl p-4 sm:p-5 border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-center relative overflow-hidden">
+                    {hasMedia && (
+                      <div className="w-full">
+                        <QuizMediaDisplay question={currentQ} />
+                      </div>
+                    )}
+                    {subPhase === "REVEAL" && (
+                      <div className="absolute inset-0 z-20 bg-black/75 backdrop-blur-md p-5 sm:p-7 flex flex-col items-center justify-center text-center gap-3 animate-scaleUp">
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE58F] text-black border-2 border-black shadow-[2px_2px_0px_#000] text-xs font-black uppercase tracking-wider">
+                          <Lightbulb className="w-4 h-4 text-amber-700" />
+                          <span>Giải thích đáp án</span>
+                        </div>
+                        <p className="text-lg sm:text-xl md:text-2xl font-bold text-white leading-relaxed max-w-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                          {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })()}
-
-          {/* Explanation on REVEAL */}
-          {subPhase === "REVEAL" && currentQ.explanation && (
-            <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border-2 border-black text-xs font-bold text-slate-900 flex items-start gap-2">
-              <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <span>{currentQ.explanation}</span>
-            </div>
-          )}
         </>
       )}
     </div>

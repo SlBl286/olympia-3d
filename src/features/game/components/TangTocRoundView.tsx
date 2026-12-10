@@ -450,20 +450,24 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
             currentQ.mediaType === "CLUE_VIDEO" ||
             (currentQ.videoClues && currentQ.videoClues.length > 0)
         );
+        const showRightCard = hasMedia || showAnswerReveal;
         return (
-          <div className="w-full bg-[#163C42] rounded-2xl p-5 sm:p-8 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col justify-center gap-5">
+          <div
+            className={cn(
+              "w-full",
+              showRightCard ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch" : "flex flex-col"
+            )}
+          >
+            {/* CARD 1: Prompt + Answer Input */}
             <div
               className={cn(
-                "w-full mx-auto",
-                hasMedia
-                  ? "grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
-                  : "flex flex-col items-center max-w-2xl"
+                "w-full bg-[#FFFDF9] rounded-2xl p-5 sm:p-6 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col items-center justify-center gap-4",
+                showRightCard ? "lg:col-span-6" : ""
               )}
             >
-              {/* LEFT / MAIN COLUMN: Prompt + Answer Input */}
-              <div className={cn("w-full flex flex-col items-center gap-4", hasMedia ? "lg:col-span-5" : "max-w-xl")}>
+              <div className="w-full max-w-xl flex flex-col items-center gap-4">
                 <div className="flex items-center justify-center gap-2 flex-wrap">
-                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 border border-white/25">
+                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-black/25">
                     {qType === "MULTIPLE"
                       ? "Chọn nhiều đáp án"
                       : qType === "REORDER"
@@ -479,7 +483,7 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
                   </span>
                 </div>
 
-                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug text-center drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]">
+                <h3 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug text-center">
                   {currentQ.prompt}
                 </h3>
 
@@ -511,11 +515,11 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
                                     ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
                                     : isSelected
                                     ? "bg-[#FFA3A3] opacity-90"
-                                    : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                    : "bg-slate-100 text-slate-600 border-slate-300 opacity-85 shadow-none"
                                   : isAnswered
                                   ? isSelected
                                     ? "bg-white ring-4 ring-[#FFE58F]"
-                                    : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                    : "bg-slate-100 text-slate-500 border-slate-300 opacity-80 shadow-none"
                                   : `${optionThemes[idx % 4]} active:translate-y-[2px] active:shadow-none`
                               )}
                             >
@@ -550,7 +554,7 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
                                     ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
                                     : isChecked
                                     ? "bg-[#FFA3A3]"
-                                    : "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none"
+                                    : "bg-slate-100 text-slate-600 border-slate-300 opacity-85 shadow-none"
                                   : isChecked
                                   ? `${optionThemes[idx % optionThemes.length]} ring-4 ring-white scale-[1.01]`
                                   : "bg-white/95 hover:bg-white"
@@ -675,23 +679,38 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* RIGHT COLUMN: Large Crisp 16:9 Media (Only shown if media exists) */}
-              {hasMedia && (
-                <div className="lg:col-span-7 w-full">
-                  <QuizMediaDisplay
-                    question={currentQ}
-                    maxDuration={totalQTime}
-                    isPaused={isPaused || subPhase !== "OPEN"}
-                  />
-                </div>
-              )}
             </div>
+
+            {/* CARD 2: Media / Illustration with Explanation Overlay */}
+            {showRightCard && (
+              <div className="lg:col-span-6 w-full min-h-[260px] bg-[#FFFDF9] rounded-2xl p-4 sm:p-5 border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-center relative overflow-hidden">
+                {hasMedia && (
+                  <div className="w-full">
+                    <QuizMediaDisplay
+                      question={currentQ}
+                      maxDuration={totalQTime}
+                      isPaused={isPaused || subPhase !== "OPEN"}
+                    />
+                  </div>
+                )}
+                {showAnswerReveal && (
+                  <div className="absolute inset-0 z-20 bg-black/75 backdrop-blur-md p-5 sm:p-7 flex flex-col items-center justify-center text-center gap-3 animate-scaleUp">
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE58F] text-black border-2 border-black shadow-[2px_2px_0px_#000] text-xs font-black uppercase tracking-wider">
+                      <Lightbulb className="w-4 h-4 text-amber-700" />
+                      <span>Giải thích đáp án</span>
+                    </div>
+                    <p className="text-lg sm:text-xl md:text-2xl font-bold text-white leading-relaxed max-w-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                      {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}
 
-      {/* Reveal Feedback + Explanation */}
+      {/* Reveal Feedback Banner */}
       {showAnswerReveal && (
         <div className="flex flex-col gap-2.5 animate-scaleUp">
           <div
@@ -713,13 +732,6 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
               </span>
             </div>
           </div>
-
-          {currentQ.explanation && (
-            <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border-2 border-black text-xs font-bold text-slate-900 flex items-start gap-2">
-              <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <span>{currentQ.explanation}</span>
-            </div>
-          )}
         </div>
       )}
     </div>

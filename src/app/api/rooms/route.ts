@@ -3,6 +3,130 @@ import { query } from "@/lib/db";
 import { DEFAULT_ROOMS } from "@/data/defaultRooms";
 import { normalizeCnvAnswer, isVietnameseAnswerMatch, shuffleQuestionOptions } from "@/lib/utils";
 
+const ROOM_EMPTY_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const PLAYER_REJOIN_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function saveMatchToLeaderboard(room: any, players: any[], gameState: any, questions: any[]) {
+  if (!room || !Array.isArray(players) || gameState?.leaderboardSaved) return;
+  gameState.leaderboardSaved = true;
+
+  try {
+    await query("ALTER TABLE leaderboard ADD COLUMN IF NOT EXISTS correct_count INTEGER DEFAULT 0");
+    await query("ALTER TABLE leaderboard ADD COLUMN IF NOT EXISTS total_questions INTEGER DEFAULT 0");
+  } catch {}
+
+  const candidatePlayers = players.filter((p: any) => {
+    const pid = String(p?.id || "");
+    return (
+      pid.length > 0 &&
+      !pid.startsWith("bot-") &&
+      !pid.startsWith("guest-") &&
+      !pid.startsWith("p-") &&
+      !pid.startsWith("host-")
+    );
+  });
+
+  if (candidatePlayers.length === 0) return;
+
+  try {
+    const candidateIds = candidatePlayers.map((p: any) => String(p.id));
+    const userRes = await query("SELECT id, username FROM users WHERE id = ANY($1)", [candidateIds]);
+    const verifiedUsers = new Map<string, string>();
+    for (const u of userRes.rows || []) {
+      verifiedUsers.set(String(u.id), String(u.username));
+    }
+
+    const totalQuestions = Array.isArray(questions) ? questions.length : 0;
+
+    for (const p of candidatePlayers) {
+      const pid = String(p.id);
+      const dbUsername = verifiedUsers.get(pid);
+      if (!dbUsername) continue;
+
+      const correctCount = Math.max(0, Number(p.correctCount || 0));
+      const accuracy = totalQuestions > 0 ? Math.min(100, Math.round((correctCount / totalQuestions) * 100)) : 0;
+      const entryId = `lb-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
+      await query(
+        `INSERT INTO leaderboard (id, user_id, username, room_id, room_title, format, score, accuracy, highest_streak, correct_count, total_questions)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          entryId,
+          pid,
+          String(p.name || dbUsername).trim(),
+          room.id || "default-room",
+          room.title || "Trận đấu",
+          room.format || "STANDARD",
+          Number(p.score || 0),
+          accuracy,
+          Number(p.highestStreak || 0),
+          correctCount,
+          totalQuestions,
+        ]
+      );
+    }
+  } catch (err) {
+    console.warn("Auto-save leaderboard failed:", err);
+  }
+}
+
+function pruneExpiredLeftPlayers(gameState: any, now: number = Date.now()) {
+  if (!gameState?.leftPlayers || typeof gameState.leftPlayers !== "object") return;
+  for (const [pid, entry] of Object.entries<any>(gameState.leftPlayers)) {
+    if (!entry || typeof entry.leftAt !== "number" || now - entry.leftAt > PLAYER_REJOIN_TTL_MS) {
+      delete gameState.leftPlayers[pid];
+    }
+  }
+}
+
+async function handlePlayerLeave(roomId: string, playerId?: string) {
+  const roomRes = await query("SELECT players, game_state, status FROM live_rooms WHERE id = $1", [roomId]);
+  if (!roomRes.rowCount || roomRes.rowCount === 0) {
+    return { found: false, deleted: false, players: [] };
+  }
+
+  const row = roomRes.rows[0];
+  let players = typeof row.players === "string" ? JSON.parse(row.players) : row.players || [];
+  const gameState = row.game_state
+    ? typeof row.game_state === "string"
+      ? JSON.parse(row.game_state)
+      : row.game_state
+    : { phase: "WAITING", questionIndex: 0, answers: {} };
+
+  const now = Date.now();
+  pruneExpiredLeftPlayers(gameState, now);
+
+  if (playerId) {
+    const leavingPlayer = players.find((p: any) => p.id === playerId);
+    if (leavingPlayer && row.status !== "WAITING" && !String(leavingPlayer.id).startsWith("bot-")) {
+      if (!gameState.leftPlayers || typeof gameState.leftPlayers !== "object") {
+        gameState.leftPlayers = {};
+      }
+      gameState.leftPlayers[leavingPlayer.id] = {
+        player: { ...leavingPlayer },
+        leftAt: now,
+      };
+    }
+    players = players.filter((p: any) => p.id !== playerId);
+  }
+
+  const humanPlayers = players.filter((p: any) => !String(p.id).startsWith("bot-"));
+  if (humanPlayers.length === 0) {
+    // Keep room alive for 5 minutes when empty so players can rejoin
+    gameState.emptySince = gameState.emptySince || now;
+  } else {
+    delete gameState.emptySince;
+  }
+
+  await query("UPDATE live_rooms SET players = $1, game_state = $2 WHERE id = $3", [
+    JSON.stringify(players),
+    JSON.stringify(gameState),
+    roomId,
+  ]);
+
+  return { found: true, deleted: false, players };
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -19,6 +143,20 @@ export async function GET(request: Request) {
 
       if (res.rowCount && res.rowCount > 0) {
         const row = res.rows[0];
+        const parsedState = row.game_state
+          ? typeof row.game_state === "string"
+            ? JSON.parse(row.game_state)
+            : row.game_state
+          : { phase: "WAITING", questionIndex: 0 };
+
+        if (parsedState?.emptySince && Date.now() - Number(parsedState.emptySince) >= ROOM_EMPTY_TTL_MS) {
+          await query("DELETE FROM live_rooms WHERE id = $1", [row.id]).catch(() => {});
+          return NextResponse.json(
+            { success: false, message: "Phòng thi đã đóng do không có người chơi trong 5 phút!" },
+            { status: 404 }
+          );
+        }
+
         return NextResponse.json({
           success: true,
           serverTime: Date.now(),
@@ -34,11 +172,7 @@ export async function GET(request: Request) {
             isPublic: row.is_public,
             status: row.status,
             players: typeof row.players === "string" ? JSON.parse(row.players) : row.players,
-            gameState: row.game_state
-              ? typeof row.game_state === "string"
-                ? JSON.parse(row.game_state)
-                : row.game_state
-              : { phase: "WAITING", questionIndex: 0 },
+            gameState: parsedState,
             questions:
               typeof row.questions === "string" ? JSON.parse(row.questions) : row.questions,
             cnvData: row.cnv_data
@@ -80,13 +214,25 @@ export async function GET(request: Request) {
       );
     }
 
-    // Auto clean up empty or abandoned rooms (khi không còn ai trong phòng hoặc phòng quá 3 tiếng)
+    // Auto clean up rooms empty for > 5 minutes or older than 3 hours
     try {
-      await query(`
+      const emptyCutoff = Date.now() - ROOM_EMPTY_TTL_MS;
+      await query(
+        `
         DELETE FROM live_rooms 
-        WHERE (jsonb_array_length(CASE WHEN jsonb_typeof(players) = 'array' THEN players ELSE '[]'::jsonb END) = 0)
-           OR created_at < NOW() - INTERVAL '3 hours'
-      `);
+        WHERE (
+          game_state->>'emptySince' IS NOT NULL
+          AND (game_state->>'emptySince')::bigint < $1
+        )
+        OR (
+          game_state->>'emptySince' IS NULL
+          AND jsonb_array_length(CASE WHEN jsonb_typeof(players) = 'array' THEN players ELSE '[]'::jsonb END) = 0
+          AND created_at < NOW() - INTERVAL '5 minutes'
+        )
+        OR created_at < NOW() - INTERVAL '3 hours'
+        `,
+        [emptyCutoff]
+      );
     } catch {}
 
     // Return list of live rooms
@@ -130,27 +276,13 @@ export async function POST(request: Request) {
           await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
           return NextResponse.json({ success: true, action: "CLOSE_ROOM", deleted: true });
         }
-        const roomRes = await query("SELECT players FROM live_rooms WHERE id = $1", [roomId]);
-        if (roomRes.rowCount && roomRes.rowCount > 0) {
-          let players = typeof roomRes.rows[0].players === "string" 
-            ? JSON.parse(roomRes.rows[0].players) 
-            : roomRes.rows[0].players;
-          if (playerId) {
-            players = players.filter((p: any) => p.id !== playerId);
-          }
-          const humanPlayers = players.filter((p: any) => !String(p.id).startsWith("bot-"));
-          if (humanPlayers.length === 0) {
-            // Không còn ai trong phòng -> Phòng tự huỷ ngay lập tức!
-            await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
-            return NextResponse.json({ success: true, action: "LEAVE", deleted: true, players: [] });
-          } else {
-            await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
-              JSON.stringify(players),
-              roomId,
-            ]);
-            return NextResponse.json({ success: true, action: "LEAVE", deleted: false, players });
-          }
-        }
+        const leaveRes = await handlePlayerLeave(roomId, playerId);
+        return NextResponse.json({
+          success: true,
+          action: "LEAVE",
+          deleted: leaveRes.deleted,
+          players: leaveRes.players,
+        });
       }
       return NextResponse.json({ success: true, action });
     }
@@ -166,6 +298,7 @@ export async function POST(request: Request) {
       isPublic = true,
       questions,
       cnvData,
+      veDichPerPlayer,
     } = body;
 
     if (!title || !questions || !Array.isArray(questions)) {
@@ -195,6 +328,8 @@ export async function POST(request: Request) {
 
     const randomizedQuestions = shuffleQuestionOptions(questions);
 
+    const resolvedVdPerPlayer = Math.max(1, Math.floor(Number(veDichPerPlayer) || 2));
+
     await query(
       `INSERT INTO live_rooms (id, code, quiz_id, host_id, host_name, title, topic, format, is_public, status, players, game_state, questions, cnv_data)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
@@ -210,7 +345,7 @@ export async function POST(request: Request) {
         isPublic,
         "WAITING", // Lobby mode!
         JSON.stringify(initialPlayers),
-        JSON.stringify({ phase: "WAITING", questionIndex: 0, answers: {} }),
+        JSON.stringify({ phase: "WAITING", questionIndex: 0, answers: {}, veDichPerPlayer: resolvedVdPerPlayer }),
         JSON.stringify(randomizedQuestions),
         cnvData ? JSON.stringify(cnvData) : null,
       ]
@@ -270,6 +405,7 @@ export async function PUT(request: Request) {
 
     // 1. HOST STARTS GAME (Synchronized Countdown for all players)
     if (action === "START_GAME" || action === "STARTING") {
+      const vdPerPlayer = Math.max(1, Number(gameState?.veDichPerPlayer || 2));
       const initialGameState: any = {
         phase: "COUNTDOWN",
         phaseStartTime: Date.now(),
@@ -277,6 +413,7 @@ export async function PUT(request: Request) {
         questionIndex: 0,
         answers: {},
         isPaused: false,
+        veDichPerPlayer: vdPerPlayer,
       };
       if (room.format === "OLYMPIA") {
         initialGameState.olympia = {
@@ -292,6 +429,7 @@ export async function PUT(request: Request) {
           selectedOption: null,
           statusMessage: null,
           isPaused: false,
+          veDichPerPlayer: vdPerPlayer,
         };
       }
       // Reset player scores at beginning of match
@@ -438,6 +576,7 @@ export async function PUT(request: Request) {
             const pIdx = players.findIndex((p: any) => p.id === activeId);
             if (pIdx !== -1) {
               players[pIdx].score = (players[pIdx].score || 0) + pts;
+              players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
             }
             const winner = players.find((p: any) => p.id === activeId);
             oly.selectedOption = option;
@@ -445,7 +584,7 @@ export async function PUT(request: Request) {
             oly.answeringPlayerId = null;
             oly.subPhase = "REVEAL";
             oly.phaseStartTime = Date.now();
-            oly.phaseDuration = 2.5;
+            oly.phaseDuration = 6;
             oly.statusMessage = `🎉 CHÍNH XÁC! ${winner?.name || "Thí sinh"} giành được +${pts} điểm!`;
           } else {
             const pIdx = players.findIndex((p: any) => p.id === activeId);
@@ -462,7 +601,7 @@ export async function PUT(request: Request) {
             if (attempted.length >= players.length || mainRem <= 0) {
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 2.5;
+              oly.phaseDuration = 6;
               oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else {
               oly.subPhase = "OPEN";
@@ -484,9 +623,23 @@ export async function PUT(request: Request) {
               oly.mainRemainingOnBuzz = 20;
               oly.statusMessage = "⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!";
             } else if (oly.subPhase === "OPEN") {
+              if (!oly.tangToc?.scoresApplied) {
+                const ttAnsMap = oly.tangToc?.answers || {};
+                for (const [pid, rec] of Object.entries<any>(ttAnsMap)) {
+                  if (rec?.isCorrect && rec?.points > 0) {
+                    const pIdx = players.findIndex((p: any) => p.id === pid);
+                    if (pIdx !== -1) {
+                      players[pIdx].score = (players[pIdx].score || 0) + rec.points;
+                      players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+                    }
+                  }
+                }
+                if (!oly.tangToc) oly.tangToc = { answers: {} };
+                oly.tangToc.scoresApplied = true;
+              }
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 2.5;
+              oly.phaseDuration = 6;
               oly.statusMessage = `⏰ Hết 20 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else if (oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
               const activeId = oly.answeringPlayerId;
@@ -502,7 +655,7 @@ export async function PUT(request: Request) {
               if (attempted.length >= players.length || mainRem <= 0) {
                 oly.subPhase = "REVEAL";
                 oly.phaseStartTime = Date.now();
-                oly.phaseDuration = 2.5;
+                oly.phaseDuration = 6;
                 oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ)! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               } else {
                 oly.subPhase = "OPEN";
@@ -559,9 +712,23 @@ export async function PUT(request: Request) {
               oly.phaseDuration = currentQ?.timeLimit || 30;
               oly.tangToc = { answers: {} };
             } else if (oly.subPhase === "OPEN") {
+              if (!oly.tangToc?.scoresApplied) {
+                const ttAnsMap = oly.tangToc?.answers || {};
+                for (const [pid, rec] of Object.entries<any>(ttAnsMap)) {
+                  if (rec?.isCorrect && rec?.points > 0) {
+                    const pIdx = players.findIndex((p: any) => p.id === pid);
+                    if (pIdx !== -1) {
+                      players[pIdx].score = (players[pIdx].score || 0) + rec.points;
+                      players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+                    }
+                  }
+                }
+                if (!oly.tangToc) oly.tangToc = { answers: {} };
+                oly.tangToc.scoresApplied = true;
+              }
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 3.5;
+              oly.phaseDuration = 6;
             } else if (oly.subPhase === "REVEAL") {
               const nextIdx = (oly.questionIndex || 0) + 1;
               if (nextIdx >= ttQuestions.length) {
@@ -575,7 +742,10 @@ export async function PUT(request: Request) {
                   subPhase: "STAR_CHOICE",
                   activePlayerId: players[0]?.id || null,
                   starActive: false,
+                  starsUsedByPlayer: {},
                   stealerId: null,
+                  stealAnswers: {},
+                  mainPlayerStealDeducted: false,
                   selectedOption: null,
                   stealerOption: null,
                   resultMessage: null,
@@ -591,13 +761,17 @@ export async function PUT(request: Request) {
           }
         } else if (oly.round === "VE_DICH") {
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
-          const totalTurns = Math.max(1, players.length) * 2;
+          const questionsPerPlayer = Math.max(1, Number(oly.veDichPerPlayer ?? gameState.veDichPerPlayer ?? 2));
+          const totalTurns = Math.max(1, players.length) * questionsPerPlayer;
           const vd = oly.veDich || {
             turnIdx: 0,
             subPhase: "STAR_CHOICE",
             activePlayerId: players[0]?.id || null,
             starActive: false,
+            starsUsedByPlayer: {},
             stealerId: null,
+            stealAnswers: {},
+            mainPlayerStealDeducted: false,
             selectedOption: null,
             stealerOption: null,
             resultMessage: null,
@@ -605,7 +779,7 @@ export async function PUT(request: Request) {
           const turnIdx = vd.turnIdx || 0;
           const currentQ = vdQuestions.length > 0 ? vdQuestions[turnIdx % vdQuestions.length] : null;
           const basePts = currentQ?.points || 20;
-          const activeId = vd.activePlayerId || players[Math.floor(turnIdx / 2) % Math.max(1, players.length)]?.id;
+          const activeId = vd.activePlayerId || players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id;
           const activePlayer = players.find((p: any) => p.id === activeId);
 
           const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
@@ -624,42 +798,105 @@ export async function PUT(request: Request) {
               }
               if (players.length > 1) {
                 vd.subPhase = "STEAL_OPEN";
+                vd.stealAnswers = {};
+                vd.mainPlayerStealDeducted = false;
                 oly.subPhase = "STEAL_OPEN";
                 oly.phaseStartTime = Date.now();
-                oly.phaseDuration = 5;
-                vd.resultMessage = `⏰ Hết giờ! Quyền bấm chuông cướp điểm (50% = ${Math.round(basePts * 0.5)}đ) mở cho các thí sinh khác!`;
+                oly.phaseDuration = 30;
+                vd.resultMessage = `⏰ Hết giờ! Tất cả thí sinh khác có 30 giây trả lời cướp điểm (50% = ${Math.round(basePts * 0.5)}đ, mỗi người 1 lần)!`;
               } else {
                 vd.subPhase = "REVEAL";
                 oly.subPhase = "REVEAL";
                 oly.phaseStartTime = Date.now();
-                oly.phaseDuration = 3;
+                oly.phaseDuration = 6;
                 vd.resultMessage = `⏰ Hết giờ! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               }
             } else if (vd.subPhase === "STEAL_OPEN") {
+              const stealEntries = Object.entries<any>(vd.stealAnswers || {});
+              let correctStealers = 0;
+              if (!vd.stealScoresApplied) {
+                for (const [pid, entry] of stealEntries) {
+                  if (entry?.isCorrect) correctStealers++;
+                  const pIdx = players.findIndex((p: any) => p.id === pid);
+                  if (pIdx !== -1 && typeof entry?.pointsDelta === "number") {
+                    players[pIdx].score = (players[pIdx].score || 0) + entry.pointsDelta;
+                  }
+                }
+                if (correctStealers > 0 && !vd.mainPlayerStealDeducted && vd.activePlayerId) {
+                  const mIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
+                  if (mIdx !== -1) players[mIdx].score = (players[mIdx].score || 0) - Math.round(basePts * 0.5);
+                  vd.mainPlayerStealDeducted = true;
+                }
+                vd.stealScoresApplied = true;
+              } else {
+                correctStealers = stealEntries.filter(([, e]) => e?.isCorrect).length;
+              }
               vd.subPhase = "REVEAL";
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 3;
-              vd.resultMessage = `Không có thí sinh nào bấm chuông cướp điểm. Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+              oly.phaseDuration = 6;
+              vd.resultMessage =
+                stealEntries.length === 0
+                  ? `Hết 30s! Không có thí sinh nào trả lời cướp điểm. Đáp án đúng: ${currentQ?.correctAnswer || ""}`
+                  : `Hết 30s cướp điểm! Có ${correctStealers}/${stealEntries.length} thí sinh trả lời đúng. Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
             } else if (vd.subPhase === "STEAL_ANSWER") {
               const stealPts = Math.round(basePts * 0.5);
-              if (vd.stealerId) {
-                const sIdx = players.findIndex((p: any) => p.id === vd.stealerId);
-                if (sIdx !== -1) players[sIdx].score = (players[sIdx].score || 0) - stealPts;
+              const timedOutStealerId = vd.stealerId;
+              const stealer = players.find((p: any) => p.id === timedOutStealerId);
+              if (!vd.stealAnswers) vd.stealAnswers = {};
+              if (timedOutStealerId && !vd.stealAnswers[timedOutStealerId]) {
+                vd.stealAnswers[timedOutStealerId] = {
+                  answer: "",
+                  isCorrect: false,
+                  pointsDelta: -stealPts,
+                };
               }
-              const stealer = players.find((p: any) => p.id === vd.stealerId);
-              vd.subPhase = "REVEAL";
-              oly.subPhase = "REVEAL";
-              oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 3;
-              vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 15 giây cướp điểm và bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
+              vd.stealerId = null;
+
+              const otherPlayers = players.filter(
+                (p: any) => p.id !== vd.activePlayerId && !String(p.id).startsWith("bot-")
+              );
+              const allOtherAnswered =
+                otherPlayers.length > 0 && otherPlayers.every((p: any) => Boolean(vd.stealAnswers[p.id]));
+              const remSec = vd.stealRemainingOnBuzz ?? 0;
+
+              if (allOtherAnswered || remSec <= 0) {
+                let correctStealers = 0;
+                if (!vd.stealScoresApplied) {
+                  for (const [pid, entry] of Object.entries<any>(vd.stealAnswers)) {
+                    if (entry?.isCorrect) correctStealers++;
+                    const pIdx = players.findIndex((p: any) => p.id === pid);
+                    if (pIdx !== -1 && typeof entry?.pointsDelta === "number") {
+                      players[pIdx].score = (players[pIdx].score || 0) + entry.pointsDelta;
+                      if (entry.isCorrect) players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+                    }
+                  }
+                  if (correctStealers > 0 && !vd.mainPlayerStealDeducted && vd.activePlayerId) {
+                    const mIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
+                    if (mIdx !== -1) players[mIdx].score = (players[mIdx].score || 0) - stealPts;
+                    vd.mainPlayerStealDeducted = true;
+                  }
+                  vd.stealScoresApplied = true;
+                }
+                vd.subPhase = "REVEAL";
+                oly.subPhase = "REVEAL";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 6;
+                vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 15 giây cướp điểm! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
+              } else {
+                vd.subPhase = "STEAL_OPEN";
+                oly.subPhase = "STEAL_OPEN";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = remSec;
+                vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 15 giây cướp điểm! Chuông mở lại (${remSec}s) cho các thí sinh khác!`;
+              }
             } else if (vd.subPhase === "REVEAL") {
               const nextTurn = turnIdx + 1;
               if (nextTurn >= totalTurns || vdQuestions.length === 0) {
                 oly.round = "FINISHED";
                 oly.questionIndex = 0;
               } else {
-                const nextPlayer = players[Math.floor(nextTurn / 2) % Math.max(1, players.length)];
+                const nextPlayer = players[Math.floor(nextTurn / questionsPerPlayer) % Math.max(1, players.length)];
                 oly.questionIndex = nextTurn % vdQuestions.length;
                 oly.subPhase = "STAR_CHOICE";
                 oly.phaseStartTime = Date.now();
@@ -669,7 +906,10 @@ export async function PUT(request: Request) {
                   subPhase: "STAR_CHOICE",
                   activePlayerId: nextPlayer?.id || null,
                   starActive: false,
+                  starsUsedByPlayer: vd.starsUsedByPlayer || {},
                   stealerId: null,
+                  stealAnswers: {},
+                  mainPlayerStealDeducted: false,
                   selectedOption: null,
                   stealerOption: null,
                   resultMessage: null,
@@ -687,7 +927,7 @@ export async function PUT(request: Request) {
           oly.answeringPlayerId = null;
           oly.subPhase = "REVEAL";
           oly.phaseStartTime = Date.now();
-          oly.phaseDuration = 2.5;
+          oly.phaseDuration = 6;
           oly.statusMessage = `Đã đóng câu hỏi. Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
         }
       } else if (subAction === "SET_ROUND" && targetRound) {
@@ -708,7 +948,10 @@ export async function PUT(request: Request) {
             subPhase: "STAR_CHOICE",
             activePlayerId: players[0]?.id || null,
             starActive: false,
+            starsUsedByPlayer: {},
             stealerId: null,
+            stealAnswers: {},
+            mainPlayerStealDeducted: false,
             selectedOption: null,
             stealerOption: null,
             resultMessage: null,
@@ -742,7 +985,21 @@ export async function PUT(request: Request) {
           }
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
           const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
-          vd.starActive = Boolean(body.useStar);
+          const starsUsedByPlayer: Record<string, number> = { ...(vd.starsUsedByPlayer || {}) };
+          const activePid = vd.activePlayerId || "";
+          const usedCount = starsUsedByPlayer[activePid] || 0;
+          const wantsStar = Boolean(body.useStar);
+          if (wantsStar && usedCount >= 2) {
+            return NextResponse.json(
+              { success: false, message: "Mỗi thí sinh chỉ được đặt tối đa 2 Ngôi sao hy vọng!" },
+              { status: 400 }
+            );
+          }
+          vd.starActive = wantsStar;
+          if (wantsStar && activePid) {
+            starsUsedByPlayer[activePid] = usedCount + 1;
+          }
+          vd.starsUsedByPlayer = starsUsedByPlayer;
           vd.subPhase = "MAIN_ANSWER";
           oly.subPhase = "MAIN_ANSWER";
           oly.phaseStartTime = Date.now();
@@ -775,11 +1032,14 @@ export async function PUT(request: Request) {
           if (isCorrect) {
             const pts = vd.starActive ? basePts * 2 : basePts;
             const pIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
-            if (pIdx !== -1) players[pIdx].score = (players[pIdx].score || 0) + pts;
+            if (pIdx !== -1) {
+              players[pIdx].score = (players[pIdx].score || 0) + pts;
+              players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+            }
             vd.subPhase = "REVEAL";
             oly.subPhase = "REVEAL";
             oly.phaseStartTime = Date.now();
-            oly.phaseDuration = 3;
+            oly.phaseDuration = 6;
             vd.resultMessage = `🎉 CHÍNH XÁC! ${activePlayer?.name || "Thí sinh"} giành được +${pts}đ!`;
           } else {
             if (vd.starActive) {
@@ -788,15 +1048,17 @@ export async function PUT(request: Request) {
             }
             if (players.length > 1) {
               vd.subPhase = "STEAL_OPEN";
+              vd.stealAnswers = {};
+              vd.mainPlayerStealDeducted = false;
               oly.subPhase = "STEAL_OPEN";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 5;
-              vd.resultMessage = `❌ ${activePlayer?.name || "Thí sinh"} trả lời sai! Chuông cướp điểm (50% = ${Math.round(basePts * 0.5)}đ) ĐÃ MỞ trong 5 giây!`;
+              oly.phaseDuration = 30;
+              vd.resultMessage = `❌ ${activePlayer?.name || "Thí sinh"} trả lời sai! Tất cả thí sinh khác có 30 giây trả lời cướp điểm (50% = ${Math.round(basePts * 0.5)}đ, mỗi người 1 lần)!`;
             } else {
               vd.subPhase = "REVEAL";
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 3;
+              oly.phaseDuration = 6;
               vd.resultMessage = `❌ Chưa chính xác! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             }
           }
@@ -811,22 +1073,36 @@ export async function PUT(request: Request) {
           !oly.isPaused &&
           !gameState.isPaused &&
           actorId &&
-          actorId !== vd.activePlayerId
+          actorId !== vd.activePlayerId &&
+          !(vd.stealAnswers && vd.stealAnswers[actorId])
         ) {
+          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          vd.stealRemainingOnBuzz = Math.max(1, Math.ceil((oly.phaseDuration || 30) - elapsed));
           vd.stealerId = actorId;
           vd.subPhase = "STEAL_ANSWER";
           oly.subPhase = "STEAL_ANSWER";
           oly.phaseStartTime = Date.now();
           oly.phaseDuration = 15;
           const stealer = players.find((p: any) => p.id === actorId);
-          vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã bấm chuông cướp điểm! (Có 15 giây chọn đáp án)`;
+          vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã bấm chuông cướp điểm! (Có 15 giây trả lời)`;
         }
       } else if (subAction === "VD_STEAL_ANSWER") {
         const vd = oly.veDich;
-        if (oly.round === "VE_DICH" && vd && vd.subPhase === "STEAL_ANSWER" && !oly.isPaused && !gameState.isPaused) {
-          if (actorId && vd.stealerId && actorId !== vd.stealerId) {
+        if (
+          oly.round === "VE_DICH" &&
+          vd &&
+          vd.subPhase === "STEAL_ANSWER" &&
+          !oly.isPaused &&
+          !gameState.isPaused
+        ) {
+          if (!actorId || (vd.stealerId && actorId !== vd.stealerId) || actorId === vd.activePlayerId) {
             return NextResponse.json({ success: false, message: "Không phải lượt cướp điểm của bạn" }, { status: 403 });
           }
+          if (!vd.stealAnswers) vd.stealAnswers = {};
+          if (vd.stealAnswers[actorId]) {
+            return NextResponse.json({ success: false, message: "Bạn đã trả lời cướp điểm cho câu này rồi!" }, { status: 400 });
+          }
+
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
           const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
           const basePts = currentQ?.points || 20;
@@ -839,26 +1115,53 @@ export async function PUT(request: Request) {
                   currentQ &&
                     isVietnameseAnswerMatch(String(opt), String(currentQ.correctAnswer || ""), currentQ.acceptedAnswers)
                 );
-          vd.stealerOption = typeof opt === "string" ? opt : JSON.stringify(opt);
+          const answerStr = typeof opt === "string" ? opt : JSON.stringify(opt);
+          vd.stealerOption = answerStr;
 
-          const stealer = players.find((p: any) => p.id === vd.stealerId);
-          const mainPlayer = players.find((p: any) => p.id === vd.activePlayerId);
+          const stealer = players.find((p: any) => p.id === actorId);
+          vd.stealAnswers[actorId] = {
+            answer: answerStr,
+            isCorrect,
+            pointsDelta: isCorrect ? stealPts : -stealPts,
+          };
+          vd.stealerId = null;
 
-          if (isCorrect) {
-            const sIdx = players.findIndex((p: any) => p.id === vd.stealerId);
-            const mIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
-            if (sIdx !== -1) players[sIdx].score = (players[sIdx].score || 0) + stealPts;
-            if (mIdx !== -1) players[mIdx].score = (players[mIdx].score || 0) - stealPts;
-            vd.resultMessage = `⚡ CƯỚP ĐIỂM THÀNH CÔNG! ${stealer?.name || "Thí sinh"} lấy +${stealPts}đ từ ${mainPlayer?.name || "thí sinh chính"}!`;
+          const otherPlayers = players.filter((p: any) => p.id !== vd.activePlayerId && !String(p.id).startsWith("bot-"));
+          const answeredCount = Object.keys(vd.stealAnswers).length;
+          const allOtherAnswered =
+            otherPlayers.length > 0 && otherPlayers.every((p: any) => Boolean(vd.stealAnswers[p.id]));
+          const remSec = vd.stealRemainingOnBuzz ?? 0;
+
+          if (allOtherAnswered || remSec <= 0) {
+            let correctStealers = 0;
+            if (!vd.stealScoresApplied) {
+              for (const [pid, entry] of Object.entries<any>(vd.stealAnswers)) {
+                if (entry?.isCorrect) correctStealers++;
+                const pIdx = players.findIndex((p: any) => p.id === pid);
+                if (pIdx !== -1 && typeof entry?.pointsDelta === "number") {
+                  players[pIdx].score = (players[pIdx].score || 0) + entry.pointsDelta;
+                  if (entry.isCorrect) players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+                }
+              }
+              if (correctStealers > 0 && !vd.mainPlayerStealDeducted && vd.activePlayerId) {
+                const mIdx = players.findIndex((p: any) => p.id === vd.activePlayerId);
+                if (mIdx !== -1) players[mIdx].score = (players[mIdx].score || 0) - stealPts;
+                vd.mainPlayerStealDeducted = true;
+              }
+              vd.stealScoresApplied = true;
+            }
+            vd.subPhase = "REVEAL";
+            oly.subPhase = "REVEAL";
+            oly.phaseStartTime = Date.now();
+            oly.phaseDuration = 6;
+            vd.resultMessage = `⚡ Đã hoàn tất cướp điểm (${correctStealers}/${answeredCount} đúng)! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
           } else {
-            const sIdx = players.findIndex((p: any) => p.id === vd.stealerId);
-            if (sIdx !== -1) players[sIdx].score = (players[sIdx].score || 0) - stealPts;
-            vd.resultMessage = `❌ CƯỚP ĐIỂM THẤT BẠI! ${stealer?.name || "Thí sinh"} bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
+            vd.subPhase = "STEAL_OPEN";
+            oly.subPhase = "STEAL_OPEN";
+            oly.phaseStartTime = Date.now();
+            oly.phaseDuration = remSec;
+            vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã trả lời! Chuông cướp điểm mở lại (${remSec}s) — (${answeredCount}/${otherPlayers.length} đã trả lời)`;
           }
-          vd.subPhase = "REVEAL";
-          oly.subPhase = "REVEAL";
-          oly.phaseStartTime = Date.now();
-          oly.phaseDuration = 3;
         }
       } else if (subAction === "TT_SUBMIT_ANSWER") {
         if (oly.round === "TANG_TOC" && oly.subPhase === "OPEN" && !oly.isPaused && !gameState.isPaused && actorId) {
@@ -889,18 +1192,29 @@ export async function PUT(request: Request) {
               points: pts,
             };
 
-            if (isCorrect && pts > 0) {
-              const pIdx = players.findIndex((p: any) => p.id === actorId);
-              if (pIdx !== -1) {
-                players[pIdx].score = (players[pIdx].score || 0) + pts;
-              }
-            }
+            const humanPlayers = players.filter((p: any) => !String(p.id).startsWith("bot-"));
+            const allHumansAnswered =
+              humanPlayers.length > 0
+                ? humanPlayers.every((p: any) => Boolean(oly.tangToc.answers[p.id]))
+                : Object.keys(oly.tangToc.answers).length >= Math.max(1, players.length);
 
-            // Auto-reveal if all players have submitted
-            if (Object.keys(oly.tangToc.answers).length >= Math.max(1, players.length)) {
+            // Only apply scores & reveal once all players have submitted (or when timer expires in ADVANCE)
+            if (allHumansAnswered) {
+              if (!oly.tangToc.scoresApplied) {
+                for (const [pid, rec] of Object.entries<any>(oly.tangToc.answers)) {
+                  if (rec?.isCorrect && rec?.points > 0) {
+                    const pIdx = players.findIndex((p: any) => p.id === pid);
+                    if (pIdx !== -1) {
+                      players[pIdx].score = (players[pIdx].score || 0) + rec.points;
+                      players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
+                    }
+                  }
+                }
+                oly.tangToc.scoresApplied = true;
+              }
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 3.5;
+              oly.phaseDuration = 6;
             }
           }
         }
@@ -977,6 +1291,7 @@ export async function PUT(request: Request) {
                 if (targetAns.length > 0 && pAns === targetAns) {
                   correctIds.push(p.id);
                   players[pIdx].score = (players[pIdx].score || 0) + 10;
+                  players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
                 }
               });
             }
@@ -1066,7 +1381,12 @@ export async function PUT(request: Request) {
               cnvState.activeRowIndex = null;
               cnvState.submittedAnswers = {};
               cnvState.rowGradingResult = null;
-              if (played.length >= rowsCount) {
+              if (Array.isArray(cnvState.queuedCnvPlayerIds) && cnvState.queuedCnvPlayerIds.length > 0 && !cnvState.isCnvSolved) {
+                cnvState.subPhase = "QUEUED_SOLVE";
+                cnvState.activeCnvBuzzPlayerId = cnvState.queuedCnvPlayerIds[0];
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 20;
+              } else if (played.length >= rowsCount) {
                 cnvState.subPhase = "FINAL_GUESS";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 50;
@@ -1074,6 +1394,38 @@ export async function PUT(request: Request) {
                 cnvState.subPhase = "PICKING";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 10;
+              }
+            } else if (cnvState.subPhase === "QUEUED_SOLVE") {
+              const timedOutId = cnvState.activeCnvBuzzPlayerId;
+              const queue: string[] = Array.isArray(cnvState.queuedCnvPlayerIds)
+                ? cnvState.queuedCnvPlayerIds.filter((id: string) => id !== timedOutId)
+                : [];
+              cnvState.queuedCnvPlayerIds = queue;
+              if (timedOutId && !(cnvState.guessedPlayerIds || []).includes(timedOutId)) {
+                cnvState.guessedPlayerIds = [...(cnvState.guessedPlayerIds || []), timedOutId];
+              }
+              const failed = players.find((p: any) => p.id === timedOutId);
+              cnvState.lastGuessFeedback = `⏰ ${failed?.name || "Thí sinh"} hết 20s trả lời CNV và mất lượt giải CNV!`;
+
+              if (queue.length > 0) {
+                cnvState.activeCnvBuzzPlayerId = queue[0];
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 20;
+              } else {
+                cnvState.activeCnvBuzzPlayerId = null;
+                if ((cnvState.guessedPlayerIds || []).length >= Math.max(1, players.length)) {
+                  cnvState.subPhase = "DONE";
+                  oly.phaseStartTime = Date.now();
+                  oly.phaseDuration = 0;
+                } else if ((cnvState.playedRowIndices || []).length >= rowsCount) {
+                  cnvState.subPhase = "FINAL_GUESS";
+                  oly.phaseStartTime = Date.now();
+                  oly.phaseDuration = 50;
+                } else {
+                  cnvState.subPhase = "PICKING";
+                  oly.phaseStartTime = Date.now();
+                  oly.phaseDuration = 10;
+                }
               }
             } else if (cnvState.subPhase === "FINAL_GUESS") {
               cnvState.subPhase = "DONE";
@@ -1124,6 +1476,16 @@ export async function PUT(request: Request) {
         if (players.length > 0) {
           oly.cnv.currentTurnIdx = ((oly.cnv.currentTurnIdx || 0) + 1) % players.length;
         }
+      } else if (subAction === "CNV_QUEUE_BUZZ") {
+        if (oly.round === "VUOT_CNV" && oly.cnv && !oly.cnv.isCnvSolved && oly.cnv.subPhase !== "DONE" && actorId) {
+          if (!Array.isArray(oly.cnv.queuedCnvPlayerIds)) oly.cnv.queuedCnvPlayerIds = [];
+          if (
+            !(oly.cnv.guessedPlayerIds || []).includes(actorId) &&
+            !oly.cnv.queuedCnvPlayerIds.includes(actorId)
+          ) {
+            oly.cnv.queuedCnvPlayerIds.push(actorId);
+          }
+        }
       } else if (subAction === "CNV_SOLVE") {
         const cnvData = typeof room.cnv_data === "string" ? JSON.parse(room.cnv_data) : room.cnv_data;
         const guess = normalizeCnvAnswer(String(body.guess || ""));
@@ -1140,6 +1502,8 @@ export async function PUT(request: Request) {
             submittedAnswers: {},
             rowGradingResult: null,
             guessedPlayerIds: [],
+            queuedCnvPlayerIds: [],
+            activeCnvBuzzPlayerId: null,
             isCnvSolved: false,
             cnvWinnerPlayerId: null,
           };
@@ -1147,6 +1511,15 @@ export async function PUT(request: Request) {
 
         if (oly.cnv.isCnvSolved || oly.cnv.subPhase === "DONE") {
           // Already solved or ended
+        } else if (
+          oly.cnv.subPhase === "QUEUED_SOLVE" &&
+          oly.cnv.activeCnvBuzzPlayerId &&
+          actorId !== oly.cnv.activeCnvBuzzPlayerId
+        ) {
+          return NextResponse.json(
+            { success: false, message: "Đang tới lượt thí sinh khác trả lời CNV!" },
+            { status: 403 }
+          );
         } else if (actorId && (oly.cnv.guessedPlayerIds || []).includes(actorId)) {
           // Player already used their 1 CNV guess
         } else {
@@ -1157,22 +1530,48 @@ export async function PUT(request: Request) {
           if (actorId && !oly.cnv.guessedPlayerIds.includes(actorId)) {
             oly.cnv.guessedPlayerIds.push(actorId);
           }
+          if (Array.isArray(oly.cnv.queuedCnvPlayerIds) && actorId) {
+            oly.cnv.queuedCnvPlayerIds = oly.cnv.queuedCnvPlayerIds.filter((id: string) => id !== actorId);
+          }
 
           if (targetKeyword && guess === targetKeyword && actorId) {
             const pIdx = players.findIndex((p: any) => p.id === actorId);
             if (pIdx !== -1) {
               players[pIdx].score = (players[pIdx].score || 0) + pts;
+              players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
             }
             const winner = players.find((p: any) => p.id === actorId);
             oly.cnv.isCnvSolved = true;
             oly.cnv.cnvWinnerPlayerId = actorId;
+            oly.cnv.activeCnvBuzzPlayerId = null;
             oly.cnv.subPhase = "DONE";
             oly.cnv.lastGuessFeedback = `🎉 ${winner?.name || "Thí sinh"} đã giải thành công CNV (+${pts}đ)!`;
           } else {
             const failed = players.find((p: any) => p.id === actorId);
             oly.cnv.lastGuessFeedback = `❌ ${failed?.name || "Thí sinh"} đoán sai CNV và đã hết lượt giải CNV!`;
             if ((oly.cnv.guessedPlayerIds || []).length >= Math.max(1, players.length)) {
+              oly.cnv.activeCnvBuzzPlayerId = null;
               oly.cnv.subPhase = "DONE";
+            } else if (oly.cnv.subPhase === "QUEUED_SOLVE") {
+              const queue: string[] = oly.cnv.queuedCnvPlayerIds || [];
+              if (queue.length > 0) {
+                oly.cnv.activeCnvBuzzPlayerId = queue[0];
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 20;
+              } else {
+                oly.cnv.activeCnvBuzzPlayerId = null;
+                const playedCount = (oly.cnv.playedRowIndices || []).length;
+                const rowsCount = cnvData?.rows?.length || 4;
+                if (playedCount >= rowsCount) {
+                  oly.cnv.subPhase = "FINAL_GUESS";
+                  oly.phaseStartTime = Date.now();
+                  oly.phaseDuration = 50;
+                } else {
+                  oly.cnv.subPhase = "PICKING";
+                  oly.phaseStartTime = Date.now();
+                  oly.phaseDuration = 10;
+                }
+              }
             }
           }
         }
@@ -1181,6 +1580,10 @@ export async function PUT(request: Request) {
         if (pIdx !== -1) {
           players[pIdx].score = (players[pIdx].score || 0) + delta;
         }
+      }
+
+      if (oly.round === "FINISHED") {
+        await saveMatchToLeaderboard(room, players, gameState, questions);
       }
 
       await query("UPDATE live_rooms SET game_state = $1, players = $2 WHERE id = $3", [
@@ -1244,6 +1647,7 @@ export async function PUT(request: Request) {
             phaseStartTime: Date.now(),
             phaseDuration: 0,
           };
+          await saveMatchToLeaderboard(room, players, nextGameState, questions);
           await query(
             "UPDATE live_rooms SET status = 'FINISHED', game_state = $1 WHERE id = $2",
             [JSON.stringify(nextGameState), roomId]
@@ -1382,6 +1786,7 @@ export async function PUT(request: Request) {
             phaseDuration: 0,
             isPaused: false,
           };
+          await saveMatchToLeaderboard(room, players, nextGameState, questions);
           await query(
             "UPDATE live_rooms SET status = 'FINISHED', game_state = $1 WHERE id = $2",
             [JSON.stringify(nextGameState), roomId]
@@ -1470,9 +1875,13 @@ export async function PUT(request: Request) {
     }
 
     if (action === "JOIN") {
-      // Player joins lobby
+      // Player joins or rejoins within 5-minute window
+      const now = Date.now();
+      delete gameState.emptySince;
+      pruneExpiredLeftPlayers(gameState, now);
+
       const newPlayer = {
-        id: player?.id || `p-${Date.now()}`,
+        id: player?.id || `p-${now}`,
         name: player?.name || "Người chơi",
         school: player?.school || "Thí sinh",
         avatar: player?.avatar || "⚡",
@@ -1482,20 +1891,66 @@ export async function PUT(request: Request) {
         isHost: false,
       };
 
+      // Check if player was in leftPlayers within 5 minutes (restore score & host status)
+      let restoredPlayer: any = null;
+      if (gameState.leftPlayers && typeof gameState.leftPlayers === "object") {
+        const directEntry = gameState.leftPlayers[newPlayer.id];
+        if (directEntry?.player && now - directEntry.leftAt <= PLAYER_REJOIN_TTL_MS) {
+          restoredPlayer = directEntry.player;
+          delete gameState.leftPlayers[newPlayer.id];
+        } else {
+          for (const [k, entry] of Object.entries<any>(gameState.leftPlayers)) {
+            if (
+              entry?.player &&
+              now - entry.leftAt <= PLAYER_REJOIN_TTL_MS &&
+              entry.player.name === newPlayer.name &&
+              newPlayer.name !== "Người chơi" &&
+              newPlayer.name !== "Thí sinh mới"
+            ) {
+              restoredPlayer = entry.player;
+              delete gameState.leftPlayers[k];
+              break;
+            }
+          }
+        }
+      }
+
       // Check if player already in room
       const existingIdx = players.findIndex((p: any) => p.id === newPlayer.id || p.name === newPlayer.name);
       if (existingIdx === -1) {
-        players.push(newPlayer);
+        if (restoredPlayer) {
+          players.push({
+            ...restoredPlayer,
+            id: newPlayer.id,
+            name: player?.name || restoredPlayer.name,
+            avatar: player?.avatar || restoredPlayer.avatar,
+          });
+        } else {
+          players.push(newPlayer);
+        }
       } else {
-        players[existingIdx] = { ...players[existingIdx], ...newPlayer };
+        players[existingIdx] = {
+          ...players[existingIdx],
+          ...newPlayer,
+          score: players[existingIdx].score ?? 0,
+          isHost: players[existingIdx].isHost ?? false,
+        };
       }
 
-      await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
+      await query("UPDATE live_rooms SET players = $1, game_state = $2 WHERE id = $3", [
         JSON.stringify(players),
+        JSON.stringify(gameState),
         roomId,
       ]);
 
-      return NextResponse.json({ success: true, action: "JOIN", players, status: room.status });
+      return NextResponse.json({
+        success: true,
+        action: "JOIN",
+        players,
+        gameState,
+        rejoined: Boolean(restoredPlayer),
+        status: room.status,
+      });
     }
 
     if (action === "ADD_BOT") {
@@ -1550,29 +2005,13 @@ export async function PUT(request: Request) {
 
     if (action === "LEAVE") {
       const { playerId } = body;
-      if (playerId) {
-        players = players.filter((p: any) => p.id !== playerId);
-      }
-      // Lọc danh sách người chơi thật (loại trừ bot)
-      const humanPlayers = players.filter((p: any) => !String(p.id).startsWith("bot-"));
-
-      // KHI KHÔNG CÒN AI TRONG PHÒNG -> PHÒNG TỰ HUỶ NGAY LẬP TỨC!
-      if (humanPlayers.length === 0) {
-        await query("DELETE FROM live_rooms WHERE id = $1", [roomId]);
-        return NextResponse.json({
-          success: true,
-          action: "LEAVE",
-          deleted: true,
-          message: "Phòng đã tự huỷ do không còn người chơi!",
-          players: [],
-        });
-      } else {
-        await query("UPDATE live_rooms SET players = $1 WHERE id = $2", [
-          JSON.stringify(players),
-          roomId,
-        ]);
-        return NextResponse.json({ success: true, action: "LEAVE", deleted: false, players });
-      }
+      const leaveRes = await handlePlayerLeave(roomId, playerId);
+      return NextResponse.json({
+        success: true,
+        action: "LEAVE",
+        deleted: leaveRes.deleted,
+        players: leaveRes.players,
+      });
     }
 
     if (action === "CLOSE_ROOM") {

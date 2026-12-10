@@ -51,18 +51,20 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
   }, [isMultiplayer, remoteCnv?.turnOrderPlayerIds, players.length]);
 
   const [localTurnIdx, setLocalTurnIdx] = useState(0);
-  const [localSubPhase, setLocalSubPhase] = useState<"PICKING" | "ANSWERING" | "RESULT" | "FINAL_GUESS" | "DONE">("PICKING");
+  const [localSubPhase, setLocalSubPhase] = useState<"PICKING" | "ANSWERING" | "RESULT" | "QUEUED_SOLVE" | "FINAL_GUESS" | "DONE">("PICKING");
   const [localTimerSec, setLocalTimerSec] = useState(10);
   const [localPlayedRows, setLocalPlayedRows] = useState<number[]>([]);
   const [localOpenedPieces, setLocalOpenedPieces] = useState<number[]>([]);
   const [localRevealedAnswerRows, setLocalRevealedAnswerRows] = useState<number[]>([]);
   const [localActiveRowIdx, setLocalActiveRowIdx] = useState<number | null>(null);
+  const [localQueuedCnvPlayerIds, setLocalQueuedCnvPlayerIds] = useState<string[]>([]);
+  const [localActiveCnvBuzzPlayerId, setLocalActiveCnvBuzzPlayerId] = useState<string | null>(null);
 
   const [syncedTimerSec, setSyncedTimerSec] = useState(10);
   const advanceLockRef = React.useRef(false);
 
   const currentTurnIdx = isMultiplayer ? (remoteCnv?.currentTurnIdx ?? 0) : localTurnIdx;
-  const subPhase: "PICKING" | "ANSWERING" | "RESULT" | "FINAL_GUESS" | "DONE" = isMultiplayer
+  const subPhase: "PICKING" | "ANSWERING" | "RESULT" | "QUEUED_SOLVE" | "FINAL_GUESS" | "DONE" = isMultiplayer
     ? (remoteCnv?.subPhase || "PICKING")
     : localSubPhase;
   const playedRowIndices: number[] = isMultiplayer ? (remoteCnv?.playedRowIndices || []) : localPlayedRows;
@@ -72,6 +74,8 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
   const isCnvSolved = isMultiplayer ? Boolean(remoteCnv?.isCnvSolved) : storeIsCnvSolved;
   const cnvWinnerPlayerId = isMultiplayer ? (remoteCnv?.cnvWinnerPlayerId ?? null) : storeCnvWinnerPlayerId;
   const cnvGuessedPlayerIds: string[] = isMultiplayer ? (remoteCnv?.guessedPlayerIds || []) : storeCnvGuessedPlayerIds;
+  const queuedCnvPlayerIds: string[] = isMultiplayer ? (remoteCnv?.queuedCnvPlayerIds || []) : localQueuedCnvPlayerIds;
+  const activeCnvBuzzPlayerId: string | null = isMultiplayer ? (remoteCnv?.activeCnvBuzzPlayerId ?? null) : localActiveCnvBuzzPlayerId;
 
   const displayTimer = isMultiplayer ? syncedTimerSec : localTimerSec;
   const activeTurnPlayer = turnOrderPlayers[currentTurnIdx % Math.max(1, turnOrderPlayers.length)];
@@ -79,6 +83,7 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
   // Self-only row answering state
   const selfId = currentPlayerId || players[0]?.id || "";
   const [myRowAnswer, setMyRowAnswer] = useState("");
+  const finalGuessInputRef = useRef<HTMLInputElement>(null);
   const rowInputRef = useRef<HTMLInputElement>(null);
   const obstacleInputRef = useRef<HTMLInputElement>(null);
   const [localRowGradingResult, setLocalRowGradingResult] = useState<{
@@ -194,7 +199,14 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
             setLocalSubPhase("RESULT");
             return 3;
           } else if (subPhase === "RESULT") {
-            if (localPlayedRows.length >= cnv.rows.length) {
+            if (localQueuedCnvPlayerIds.length > 0 && !isCnvSolved) {
+              setLocalTurnIdx((t) => (t + 1) % Math.max(1, turnOrderPlayers.length));
+              setLocalActiveRowIdx(null);
+              setLocalRowGradingResult(null);
+              setLocalActiveCnvBuzzPlayerId(localQueuedCnvPlayerIds[0]);
+              setLocalSubPhase("QUEUED_SOLVE");
+              return 20;
+            } else if (localPlayedRows.length >= cnv.rows.length) {
               setLocalSubPhase("FINAL_GUESS");
               return 50;
             } else {
@@ -204,6 +216,20 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
               setLocalSubPhase("PICKING");
               return 10;
             }
+          } else if (subPhase === "QUEUED_SOLVE") {
+            const nextQueue = localQueuedCnvPlayerIds.filter((id) => id !== localActiveCnvBuzzPlayerId);
+            setLocalQueuedCnvPlayerIds(nextQueue);
+            if (nextQueue.length > 0) {
+              setLocalActiveCnvBuzzPlayerId(nextQueue[0]);
+              return 20;
+            }
+            setLocalActiveCnvBuzzPlayerId(null);
+            if (localPlayedRows.length >= cnv.rows.length) {
+              setLocalSubPhase("FINAL_GUESS");
+              return 50;
+            }
+            setLocalSubPhase("PICKING");
+            return 10;
           } else if (subPhase === "FINAL_GUESS") {
             setLocalSubPhase("DONE");
             return 0;
@@ -315,6 +341,23 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
       });
     } else {
       solveCnvObstacle(actor, obstacleGuessInput);
+      if (subPhase === "QUEUED_SOLVE") {
+        const nextQueue = localQueuedCnvPlayerIds.filter((id) => id !== actor);
+        setLocalQueuedCnvPlayerIds(nextQueue);
+        if (nextQueue.length > 0) {
+          setLocalActiveCnvBuzzPlayerId(nextQueue[0]);
+          setLocalTimerSec(20);
+        } else {
+          setLocalActiveCnvBuzzPlayerId(null);
+          if (localPlayedRows.length >= cnv.rows.length) {
+            setLocalSubPhase("FINAL_GUESS");
+            setLocalTimerSec(50);
+          } else {
+            setLocalSubPhase("PICKING");
+            setLocalTimerSec(10);
+          }
+        }
+      }
     }
     setShowObstacleModal(false);
     setObstacleGuessInput("");
@@ -323,8 +366,70 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
   // Eligible players who haven't guessed CNV yet
   const eligiblePlayers = players.filter((p) => !cnvGuessedPlayerIds.includes(p.id));
   const haveIGuessedCnv = Boolean(selfId && cnvGuessedPlayerIds.includes(selfId));
-  const canIGuessCnv = !isCnvSolved && subPhase !== "DONE" && (isMultiplayer ? !haveIGuessedCnv : eligiblePlayers.length > 0);
+  const haveIQueuedCnv = Boolean(selfId && queuedCnvPlayerIds.includes(selfId));
+  const isMidRowQuestion = subPhase === "ANSWERING" || subPhase === "RESULT";
+  const canIGuessCnv =
+    !isCnvSolved &&
+    subPhase !== "DONE" &&
+    (subPhase === "QUEUED_SOLVE"
+      ? !isMultiplayer || activeCnvBuzzPlayerId === selfId
+      : isMultiplayer
+      ? !haveIGuessedCnv && !haveIQueuedCnv
+      : eligiblePlayers.length > 0);
+  const queuedBuzzPlayer = players.find((p) => p.id === activeCnvBuzzPlayerId);
   const mainKeywordLetterCount = (cnv.mainKeyword || "").replace(/\s+/g, "").length;
+
+  const renderMainKeywordBoxes = (interactive: boolean, onFocusInput?: () => void) => {
+    const words = (cnv.mainKeyword || "").trim().split(/\s+/).filter(Boolean);
+    const totalLetters = words.reduce((acc, w) => acc + Array.from(w).length, 0);
+    const typedChars = Array.from(obstacleGuessInput.replace(/\s+/g, "").toUpperCase());
+    let globalIdx = 0;
+    const boxSizeClass =
+      totalLetters >= 16
+        ? "w-6 h-6 sm:w-7 sm:h-7 text-[11px] sm:text-xs"
+        : totalLetters >= 12
+        ? "w-7 h-7 sm:w-8 sm:h-8 text-xs sm:text-sm"
+        : "w-8 h-8 sm:w-9 sm:h-9 text-sm sm:text-base";
+    const letterGapClass = totalLetters >= 16 ? "gap-0.5" : totalLetters >= 12 ? "gap-1" : "gap-1.5";
+    const wordGapClass = totalLetters >= 16 ? "gap-2" : totalLetters >= 12 ? "gap-2.5" : "gap-3";
+
+    return (
+      <div
+        onClick={() => interactive && onFocusInput?.()}
+        className={cn(
+          "flex flex-nowrap items-center overflow-x-auto px-1.5 py-2 max-w-full",
+          wordGapClass,
+          interactive && "cursor-text"
+        )}
+      >
+        {words.map((word, wIdx) => (
+          <div key={wIdx} className={cn("flex items-center shrink-0", letterGapClass)}>
+            {Array.from(word).map((_, cIdx) => {
+              const idx = globalIdx++;
+              const typedCh = typedChars[idx] || "";
+              const isCursor = interactive && idx === typedChars.length;
+              return (
+                <span
+                  key={cIdx}
+                  className={cn(
+                    "rounded-lg border-2 font-black flex items-center justify-center uppercase transition-all select-none shrink-0",
+                    boxSizeClass,
+                    typedCh
+                      ? "bg-[#FFE58F] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
+                      : isCursor
+                      ? "bg-white border-rose-600 ring-2 ring-rose-400 text-slate-400 shadow-[1px_1px_0px_#000]"
+                      : "bg-white border-black text-slate-400 shadow-[1px_1px_0px_#000]"
+                  )}
+                >
+                  {typedCh}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   return (
     <div className="w-full bg-white rounded-2xl p-3.5 sm:p-4 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col gap-3.5">
@@ -379,6 +484,8 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                   ? `Chọn: ${displayTimer}s`
                   : subPhase === "ANSWERING"
                   ? `${displayTimer}s`
+                  : subPhase === "QUEUED_SOLVE"
+                  ? `CNV: ${displayTimer}s`
                   : subPhase === "FINAL_GUESS"
                   ? `Cuối: ${displayTimer}s`
                   : `${displayTimer}s`}
@@ -388,9 +495,17 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
 
           {!isCnvSolved && subPhase !== "DONE" ? (
             <button
-              disabled={!canIGuessCnv || isPaused}
-              onClick={() => {
+              disabled={!canIGuessCnv || isPaused || (subPhase === "QUEUED_SOLVE" && activeCnvBuzzPlayerId !== selfId)}
+              onClick={async () => {
                 sound.playBuzzer();
+                if (isMidRowQuestion) {
+                  if (isMultiplayer && onOlympiaAction) {
+                    await onOlympiaAction("CNV_QUEUE_BUZZ", { playerId: selfId });
+                  } else if (selfId) {
+                    setLocalQueuedCnvPlayerIds((prev) => (prev.includes(selfId) ? prev : [...prev, selfId]));
+                  }
+                  return;
+                }
                 setGuessingPlayerId(isMultiplayer ? selfId : (eligiblePlayers[0]?.id || selfId));
                 setShowObstacleModal(true);
               }}
@@ -405,6 +520,10 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
               <span>
                 {haveIGuessedCnv && isMultiplayer
                   ? "Đã hết lượt CNV"
+                  : haveIQueuedCnv
+                  ? "Đã bấm chuông (chờ hết câu)"
+                  : isMidRowQuestion
+                  ? `Bấm chuông CNV (+${currentCnvPoints}đ)`
                   : `Giải CNV (+${currentCnvPoints}đ)`}
               </span>
             </button>
@@ -487,6 +606,66 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
         </div>
       )}
 
+      {/* Queued CNV Buzzer Notice during row question */}
+      {isMidRowQuestion && queuedCnvPlayerIds.length > 0 && !isCnvSolved && (
+        <div className="px-4 py-2.5 rounded-xl bg-amber-100 border-2 border-black text-xs font-black text-amber-950 flex items-center gap-2 shadow-[2px_2px_0px_#000]">
+          <Bell className="w-4 h-4 text-rose-600 animate-bounce shrink-0" />
+          <span>
+            {queuedCnvPlayerIds
+              .map((id) => players.find((p) => p.id === id)?.name || "Thí sinh")
+              .join(", ")}{" "}
+            đã bấm chuông giải CNV — sẽ mở nhập đáp án ngay sau khi xong câu hàng ngang này!
+          </span>
+        </div>
+      )}
+
+      {/* Queued CNV Solve Panel (after row question ends for buzzer player) */}
+      {subPhase === "QUEUED_SOLVE" && !isCnvSolved && (
+        <form
+          onSubmit={handleObstacleSubmit}
+          className="p-5 rounded-2xl bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 border-[2.5px] border-black shadow-[4px_4px_0px_#000] flex flex-col gap-3 animate-scaleUp"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-black text-rose-950">
+              <Bell className="w-5 h-5 text-rose-600 animate-bounce" />
+              <span>
+                {!isMultiplayer || activeCnvBuzzPlayerId === selfId
+                  ? `ĐẾN LƯỢT BẠN (${queuedBuzzPlayer?.name || "Thí sinh"}) GIẢI CHƯỚNG NGẠI VẬT!`
+                  : `⏳ ${queuedBuzzPlayer?.name || "Thí sinh"} đang trả lời Chướng Ngại Vật...`}
+              </span>
+            </div>
+            <span className="px-3 py-1 rounded-xl bg-black text-[#FFE58F] font-mono text-xs font-black">
+              ⏱️ Còn {displayTimer}s
+            </span>
+          </div>
+          {renderMainKeywordBoxes(
+            !isPaused && (!isMultiplayer || activeCnvBuzzPlayerId === selfId),
+            () => finalGuessInputRef.current?.focus()
+          )}
+          {(!isMultiplayer || activeCnvBuzzPlayerId === selfId) && (
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                ref={finalGuessInputRef}
+                type="text"
+                autoFocus
+                disabled={isPaused}
+                value={obstacleGuessInput}
+                onChange={(e) => setObstacleGuessInput(e.target.value)}
+                placeholder="Nhập từ khóa Chướng Ngại Vật..."
+                className="flex-1 px-4 py-2.5 rounded-xl border-2 border-black bg-white text-sm font-black uppercase focus:outline-none focus:ring-2 focus:ring-black"
+              />
+              <button
+                type="submit"
+                disabled={!obstacleGuessInput.trim() || isPaused}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] disabled:opacity-50 shrink-0"
+              >
+                Gửi đáp án CNV (+{currentCnvPoints}đ)
+              </button>
+            </div>
+          )}
+        </form>
+      )}
+
       {/* 50-Second Final CNV Guess Panel (after all rows are answered & nobody solved yet) */}
       {subPhase === "FINAL_GUESS" && !isCnvSolved && (
         <form
@@ -502,13 +681,13 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
               ⏱️ Còn {displayTimer}s
             </span>
           </div>
-          <p className="text-xs font-bold text-slate-700">
-            Tất cả mảnh ghép đã được trả lời nhưng chưa có thí sinh nào giải được CNV. Từ khóa Chướng Ngại Vật có{" "}
-            <strong className="text-rose-700">{mainKeywordLetterCount} chữ cái</strong> — mỗi người có đúng{" "}
-            <strong>1 lần</strong> nhập!
-          </p>
+          {renderMainKeywordBoxes(
+            canIGuessCnv && !isPaused,
+            () => finalGuessInputRef.current?.focus()
+          )}
           <div className="flex flex-col sm:flex-row gap-2.5">
             <input
+              ref={finalGuessInputRef}
               type="text"
               disabled={!canIGuessCnv || isPaused}
               value={obstacleGuessInput}
@@ -635,50 +814,59 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                 const typedChars = Array.from(activeValue.replace(/\s+/g, "").toUpperCase());
                 let globalIdx = 0;
 
+                const words = currentRow.answer.trim().split(/\s+/).filter(Boolean);
+                const totalLetters = words.reduce((acc, w) => acc + Array.from(w).length, 0);
+                const boxSizeClass =
+                  totalLetters >= 16
+                    ? "w-6 h-6 sm:w-7 sm:h-7 text-[11px] sm:text-xs"
+                    : totalLetters >= 12
+                    ? "w-7 h-7 sm:w-8 sm:h-8 text-xs sm:text-sm"
+                    : "w-8 h-8 sm:w-9 sm:h-9 text-sm sm:text-base";
+                const letterGapClass = totalLetters >= 16 ? "gap-0.5" : totalLetters >= 12 ? "gap-1" : "gap-1.5";
+                const wordGapClass = totalLetters >= 16 ? "gap-2" : totalLetters >= 12 ? "gap-2.5" : "gap-3";
+
                 return (
                   <div
                     onClick={() => !isRowRevealed && !hasISubmittedRow && rowInputRef.current?.focus()}
                     className={cn(
-                      "flex flex-wrap items-center gap-3 py-1",
+                      "flex flex-nowrap items-center overflow-x-auto px-1.5 py-2 max-w-full",
+                      wordGapClass,
                       !isRowRevealed && !hasISubmittedRow && "cursor-text"
                     )}
                     title={!isRowRevealed ? "Bấm vào ô chữ để nhập trực tiếp" : undefined}
                   >
-                    {currentRow.answer
-                      .trim()
-                      .split(/\s+/)
-                      .filter(Boolean)
-                      .map((word, wIdx) => (
-                        <div key={wIdx} className="flex items-center gap-1.5">
-                          {Array.from(word).map((ch, cIdx) => {
-                            const idx = globalIdx++;
-                            const typedCh = typedChars[idx] || "";
-                            const isCursor =
-                              !isRowRevealed &&
-                              !hasISubmittedRow &&
-                              idx === typedChars.length;
-                            const displayCh = isRowRevealed ? ch : typedCh;
+                    {words.map((word, wIdx) => (
+                      <div key={wIdx} className={cn("flex items-center shrink-0", letterGapClass)}>
+                        {Array.from(word).map((ch, cIdx) => {
+                          const idx = globalIdx++;
+                          const typedCh = typedChars[idx] || "";
+                          const isCursor =
+                            !isRowRevealed &&
+                            !hasISubmittedRow &&
+                            idx === typedChars.length;
+                          const displayCh = isRowRevealed ? ch : typedCh;
 
-                            return (
-                              <span
-                                key={cIdx}
-                                className={cn(
-                                  "w-8 h-8 sm:w-9 sm:h-9 rounded-lg border-2 font-black text-sm sm:text-base flex items-center justify-center uppercase transition-all select-none",
-                                  isRowRevealed
-                                    ? "bg-[#C7F284] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
-                                    : typedCh
-                                    ? "bg-[#FFE58F] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
-                                    : isCursor
-                                    ? "bg-white border-indigo-600 ring-2 ring-indigo-400 text-slate-400 shadow-[1px_1px_0px_#000]"
-                                    : "bg-white border-black text-slate-400 shadow-[1px_1px_0px_#000]"
-                                )}
-                              >
-                                {displayCh}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ))}
+                          return (
+                            <span
+                              key={cIdx}
+                              className={cn(
+                                "rounded-lg border-2 font-black flex items-center justify-center uppercase transition-all select-none shrink-0",
+                                boxSizeClass,
+                                isRowRevealed
+                                  ? "bg-[#C7F284] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
+                                  : typedCh
+                                  ? "bg-[#FFE58F] border-black text-black shadow-[1.5px_1.5px_0px_#000]"
+                                  : isCursor
+                                  ? "bg-white border-indigo-600 ring-2 ring-indigo-400 text-slate-400 shadow-[1px_1px_0px_#000]"
+                                  : "bg-white border-black text-slate-400 shadow-[1px_1px_0px_#000]"
+                              )}
+                            >
+                              {displayCh}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 );
               })()}
@@ -1007,15 +1195,16 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
                             </span>
                           </div>
 
-                          {/* Mini crossword letter cells preview */}
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          {/* Mini crossword letter cells preview (single-line) */}
+                          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto max-w-full">
                             {words.map((word, wIdx) => (
-                              <div key={wIdx} className="flex items-center gap-0.5">
+                              <div key={wIdx} className="flex items-center gap-0.5 shrink-0">
                                 {Array.from(word).map((ch, cIdx) => (
                                   <span
                                     key={cIdx}
                                     className={cn(
-                                      "w-4 h-4 rounded-[4px] border text-[9px] font-black flex items-center justify-center uppercase",
+                                      "rounded-[4px] border font-black flex items-center justify-center uppercase shrink-0",
+                                      letterCount >= 14 ? "w-3.5 h-3.5 text-[8px]" : "w-4 h-4 text-[9px]",
                                       isRevealed
                                         ? "bg-[#C7F284] border-black text-black"
                                         : isPlayed

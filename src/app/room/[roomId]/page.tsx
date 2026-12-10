@@ -283,16 +283,23 @@ export default function ActiveRoomPage() {
           setRoomStatus(liveRoom.status);
         }
 
-        // 2. Auto-join guest if visiting the direct URL and not in room yet
-        if (
-          !hasJoinedRef.current &&
-          currentPlayerId &&
-          (liveRoom.status === "WAITING" || liveRoom.status === "STARTING")
-        ) {
+        // 2. Auto-join guest or returning player/host within 5-minute rejoin window
+        const hasPendingRejoin = Boolean(
+          liveRoom.gameState?.leftPlayers?.[currentPlayerId] ||
+            Object.values<any>(liveRoom.gameState?.leftPlayers || {}).some(
+              (e) => e?.player?.name && e.player.name === currentPlayerName
+            )
+        );
+        const canAutoJoin =
+          liveRoom.status === "WAITING" ||
+          liveRoom.status === "STARTING" ||
+          (liveRoom.status === "PLAYING" && (isHost || hasPendingRejoin));
+
+        if (!hasJoinedRef.current && currentPlayerId && canAutoJoin) {
           const alreadyIn = livePlayers.some(
             (p: any) => p.id === currentPlayerId || (p.name === currentPlayerName && p.name !== "Thí sinh")
           );
-          if (!alreadyIn && !isHost) {
+          if (!alreadyIn && (!isHost || liveRoom.status !== "WAITING" || hasPendingRejoin)) {
             hasJoinedRef.current = true;
             try {
               const joinRes = await fetch("/api/rooms", {
@@ -410,7 +417,7 @@ export default function ActiveRoomPage() {
       if (hasLeftRef.current || !roomId) return;
       const targetRoomId = room?.id || roomId;
       const payload = JSON.stringify({
-        action: isHost ? "CLOSE_ROOM" : "LEAVE",
+        action: "LEAVE",
         roomId: targetRoomId,
         playerId: currentPlayerId,
       });
@@ -510,7 +517,7 @@ export default function ActiveRoomPage() {
     const targetRoomId = room?.id || roomId;
 
     try {
-      if (isHost) {
+      if (isHost && roomStatus === "WAITING") {
         await fetch("/api/rooms", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -527,6 +534,22 @@ export default function ActiveRoomPage() {
           }),
         });
       }
+    } catch {}
+    router.push("/rooms");
+  };
+
+  // Host permanently cancels/deletes current room so nobody can join/re-enter
+  const handleCancelRoom = async () => {
+    if (!isHost) return;
+    sound.playClick();
+    hasLeftRef.current = true;
+    const targetRoomId = room?.id || roomId;
+    try {
+      await fetch("/api/rooms", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CLOSE_ROOM", roomId: targetRoomId }),
+      });
     } catch {}
     router.push("/rooms");
   };
@@ -605,6 +628,7 @@ export default function ActiveRoomPage() {
             gameState={gameState}
             serverOffset={serverOffsetRef.current}
             onTogglePause={handleTogglePause}
+            onCancelRoom={isHost ? handleCancelRoom : undefined}
             onOlympiaAction={handleOlympiaAction}
           />
         )}

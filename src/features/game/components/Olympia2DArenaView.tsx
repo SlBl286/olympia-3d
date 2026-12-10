@@ -8,7 +8,7 @@ import { KhoiDongRoundView } from "@/features/game/components/KhoiDongRoundView"
 import { VuotCNVRoundView } from "@/features/game/components/VuotCNVRoundView";
 import { TangTocRoundView } from "@/features/game/components/TangTocRoundView";
 import { VeDichRoundView } from "@/features/game/components/VeDichRoundView";
-import { Trophy, RotateCcw, CheckCircle2, ShieldAlert, Pause, Play, Crown, X, ArrowLeft } from "lucide-react";
+import { Trophy, RotateCcw, CheckCircle2, ShieldAlert, Pause, Play, Crown, X, ArrowLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { sound } from "@/lib/sound";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,7 @@ interface Olympia2DArenaViewProps {
   gameState?: any;
   serverOffset?: number;
   onTogglePause?: () => void;
+  onCancelRoom?: () => void;
   onOlympiaAction?: (subAction: string, extra?: Record<string, any>) => Promise<any>;
 }
 
@@ -35,6 +36,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
   gameState,
   serverOffset = 0,
   onTogglePause,
+  onCancelRoom,
   onOlympiaAction,
 }) => {
   const currentRound = useGameStore((s) => s.currentRound);
@@ -88,7 +90,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
   };
 
   return (
-    <div className="w-full min-h-[calc(100vh-14px)] flex flex-col gap-2 pb-2">
+    <div className="w-full min-h-[calc(100vh-14px)] flex flex-col gap-2.5 px-2 sm:px-4 pb-4 relative">
       {/* --- MERGED COMPACT TOP HEADER BAR (Exit + PIN + Title + Round + Controls) --- */}
       <div className="bg-[#FFFDF9] rounded-2xl border-2 border-black px-3 py-1.5 shadow-[2px_2px_0px_#000] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -148,7 +150,20 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
             </button>
           )}
 
-          {(!gameState || isHost) && (
+          {isHost && onCancelRoom ? (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                if (confirm("Huỷ phòng hiện tại? Phòng sẽ bị xoá và mọi người không thể vào lại!")) {
+                  onCancelRoom();
+                }
+              }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-500 hover:bg-rose-600 text-white border-2 border-black text-[11px] font-black transition-colors shadow-[1.5px_1.5px_0px_#000] active:translate-y-[1px]"
+            >
+              <Trash2 className="w-3 h-3" /> <span className="hidden sm:inline">Huỷ phòng</span>
+            </button>
+          ) : !gameState ? (
             <button
               onClick={() => {
                 if (confirm("Đặt lại điểm số trận đấu?")) {
@@ -160,7 +175,7 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
             >
               <RotateCcw className="w-3 h-3" /> <span className="hidden sm:inline">Làm mới</span>
             </button>
-          )}
+          ) : null}
 
           <button
             type="button"
@@ -184,11 +199,8 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
         </div>
       )}
 
-      {/* --- CONTESTANT STATUS CARDS (1 compact row) --- */}
-      <PlayerCardsBar />
-
-      {/* --- ACTIVE ROUND VIEW (Centered vertically in remaining viewport) --- */}
-      <div className="w-full flex-1 flex items-center justify-center py-2">
+      {/* --- ACTIVE ROUND VIEW (Centered 80% width on desktop) --- */}
+      <div className="w-full lg:w-[80%] mx-auto flex-1 flex flex-col justify-start pt-1">
         {currentRound === "KHOI_DONG" && (
           <KhoiDongRoundView
             isHost={isHost}
@@ -376,6 +388,11 @@ export const Olympia2DArenaView: React.FC<Olympia2DArenaViewProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      {/* --- CONTESTANT AVATARS BAR (Bottom circular strip) --- */}
+      <div className="w-full pt-1">
+        <PlayerCardsBar gameState={gameState} />
       </div>
 
       {/* --- LIVE ROOM LEADERBOARD POPUP MODAL --- */}

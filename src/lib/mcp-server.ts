@@ -37,7 +37,7 @@ Workflow for creating high-quality quizzes without touching code:
 5. Call 'create_quiz' (or 'update_quiz') to save directly to the user's account in PostgreSQL.
 
 Formats:
-- OLYMPIA: 4 rounds -> KHOI_DONG (10-12 fast questions, 10pts), VUOT_CNV (defined in cnvData: 4-5 rows + 1 mainKeyword + master imageUrl), TANG_TOC (4 questions: logic/pattern, REORDER, BLUR/PIXEL image, CLUE_VIDEO with 4-5 progressive videoClues, 40pts), VE_DICH (6-9 questions: 20pt/30pt deeper questions, TYPE_ANSWER / SINGLE / RANGE / MULTIPLE).
+- OLYMPIA: 4 rounds -> KHOI_DONG (10-12 fast questions, 10pts), VUOT_CNV (defined in cnvData: 4-5 rows + 1 mainKeyword + master imageUrl), TANG_TOC (4 questions: logic/pattern, REORDER, BLUR/PIXEL image, CLUE_VIDEO with 4-5 progressive videoClues, 40pts), VE_DICH (default 14 questions for 4-7 players × 2 questions/player; or maxPlayers × questionsPerPlayer if specified; 20pt/30pt deeper questions, TYPE_ANSWER / SINGLE / RANGE / MULTIPLE).
 - STANDARD: Kahoot-style mixed rounds (round: "STANDARD") with rich question types: SINGLE, MULTIPLE, TYPE_ANSWER, REORDER, RANGE, plus IMAGE (NONE/BLUR/PIXEL) and YOUTUBE media.`;
 
 const QUIZ_SCHEMA_DOC = `# Olympia 3D Quiz Schema Reference
@@ -1095,7 +1095,7 @@ Quy trình bắt buộc:
    - Vòng 1 (KHOI_DONG): 12 câu nhanh gọn (10 điểm, 15–20s), đa dạng lĩnh vực, pha trộn câu SINGLE và 1–2 câu có ảnh/âm nhạc (dùng 'search_youtube' hoặc 'search_image' để lấy link thật).
    - Vòng 2 (VUOT_CNV / cnvData): 1 từ khóa chính ấn tượng (2–4 tiếng), 5 hàng ngang suy luận 3 tầng (hàng 1–2 gián tiếp, KHÔNG trùng bất kỳ từ nào với từ khóa chính) + 1 ảnh bối cảnh tìm qua 'search_image'.
    - Vòng 3 (TANG_TOC): 4 câu (40 điểm, 30s) gồm đủ 4 dạng đặc sản: (1) Tư duy/Quy luật TYPE_ANSWER, (2) Sắp xếp REORDER, (3) Ảnh mờ/pixel BLUR/PIXEL tìm qua 'search_image', (4) Video/Chuỗi gợi ý "Đây là gì?" CLUE_VIDEO (4–5 ảnh từ mờ đến rõ tìm qua 'search_image').
-   - Vòng 4 (VE_DICH): 6 câu (gồm gói 20 điểm và 30 điểm, 25–30s) với đa dạng TYPE_ANSWER (kèm acceptedAnswers), MULTIPLE, RANGE (kèm rangeTiers), có giải thích "À há!" 1–2 câu.
+   - Vòng 4 (VE_DICH): Mặc định 14 câu (đủ cho 4–7 người chơi, mỗi người 2 câu; hoặc số người tối đa × số câu/người nếu người dùng yêu cầu riêng), gồm gói 20 điểm và 30 điểm, 20–30s, đa dạng TYPE_ANSWER (kèm acceptedAnswers), MULTIPLE, RANGE (kèm rangeTiers), có giải thích "À há!" 1–2 câu.
 3. Gọi 'validate_quiz' để đạt điểm chất lượng ≥ 90/100 trước khi lưu.
 4. Gọi 'create_quiz' để lưu thẳng vào tài khoản của tôi!`,
               },

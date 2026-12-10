@@ -428,19 +428,23 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
             currentQ.mediaType === "CLUE_VIDEO" ||
             (currentQ.videoClues && currentQ.videoClues.length > 0)
         );
+        const showRightCard = hasMedia || isQuestionFinished;
         return (
-          <div className="w-full bg-[#163C42] rounded-2xl p-5 sm:p-8 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col justify-center gap-5">
+          <div
+            className={cn(
+              "w-full",
+              showRightCard ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch" : "flex flex-col"
+            )}
+          >
+            {/* CARD 1: Question Prompt + Buzzer + Stacked Pill Options */}
             <div
               className={cn(
-                "w-full mx-auto",
-                hasMedia
-                  ? "grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
-                  : "flex flex-col items-center max-w-2xl"
+                "w-full bg-[#FFFDF9] rounded-2xl p-5 sm:p-6 border-2 border-black shadow-[3px_4px_0px_#000] flex flex-col items-center justify-center gap-4",
+                showRightCard ? "lg:col-span-6" : ""
               )}
             >
-              {/* LEFT / MAIN COLUMN: Question Prompt + Buzzer + Stacked Pill Options */}
-              <div className={cn("w-full flex flex-col items-center gap-4", hasMedia ? "lg:col-span-5" : "max-w-xl")}>
-                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug text-center drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]">
+              <div className="w-full max-w-xl flex flex-col items-center gap-4">
+                <h3 className="text-xl sm:text-2xl font-black text-slate-900 leading-snug text-center">
                   {currentQ.prompt}
                 </h3>
 
@@ -464,62 +468,50 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                         disabled={!canBuzz}
                         onClick={() => selfId && handleContestantBuzzer(selfId)}
                         className={cn(
-                          "w-full py-3 px-5 rounded-full border-2 border-black font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-[0_3px_0_#000]",
+                          "w-full py-2.5 px-5 rounded-full border-2 border-black font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all shadow-[0_3px_0_#000]",
                           canBuzz
                             ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-y-[2px] active:shadow-none animate-pulse"
-                            : iAmAnswering
+                            : answeringPlayerId && activeContestant
                             ? "bg-[#FFE58F] text-black cursor-default"
                             : iAmWinner
                             ? "bg-[#A8F5CF] text-black cursor-default"
-                            : "bg-white/15 text-white/60 border-white/20 shadow-none cursor-not-allowed"
+                            : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
                         )}
                       >
-                        <Bell className={cn("w-4 h-4", canBuzz && "animate-bounce")} />
-                        <span>
-                          {isPaused
-                            ? "⏸ Trận đấu đang tạm dừng"
-                            : isAnnouncingNext
-                            ? "📢 Đang chuẩn bị câu hỏi..."
-                            : iAmWinner
-                            ? "🎉 Bạn đã trả lời chính xác!"
-                            : iAmAnswering
-                            ? `⚡ LƯỢT CỦA BẠN — CHỌN ĐÁP ÁN (${displayAnswerTime}s)`
-                            : iAmAttempted
-                            ? "🔒 Bạn đã mất quyền câu này"
-                            : answeringPlayerId
-                            ? `⏳ ${activeContestant?.name || "Thí sinh khác"} đang trả lời (${displayAnswerTime}s)`
-                            : isQuestionFinished
-                            ? "Đã kết thúc câu hỏi"
-                            : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
-                        </span>
+                        {answeringPlayerId && activeContestant ? (
+                          <>
+                            <AvatarDisplay
+                              avatar={activeContestant.avatar}
+                              size="sm"
+                              className="w-7 h-7 rounded-full border-2 border-black shadow-none shrink-0"
+                            />
+                            <span className="normal-case text-sm font-black">
+                              {iAmAnswering
+                                ? `⚡ ${activeContestant.name} (Bạn) đang trả lời (${displayAnswerTime}s)`
+                                : `⏳ ${activeContestant.name} đang trả lời (${displayAnswerTime}s)`}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Bell className={cn("w-4 h-4", canBuzz && "animate-bounce")} />
+                            <span>
+                              {isPaused
+                                ? "⏸ Trận đấu đang tạm dừng"
+                                : isAnnouncingNext
+                                ? "📢 Đang chuẩn bị câu hỏi..."
+                                : iAmWinner
+                                ? "🎉 Bạn đã trả lời chính xác!"
+                                : iAmAttempted
+                                ? "🔒 Bạn đã mất quyền câu này"
+                                : isQuestionFinished
+                                ? "Đã kết thúc câu hỏi"
+                                : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
+                            </span>
+                          </>
+                        )}
                       </button>
                     );
                   })()}
-
-                  {/* Compact Status Banner */}
-                  {statusMessage && (
-                    <div
-                      className={cn(
-                        "px-3.5 py-2 rounded-2xl border-2 border-black text-xs font-black flex items-center gap-2 shadow-[0_2px_0_#000]",
-                        winnerPlayerId
-                          ? "bg-[#A8F5CF] text-black"
-                          : answeringPlayerId
-                          ? "bg-[#FFE58F] text-amber-950"
-                          : isQuestionFinished
-                          ? "bg-white text-slate-900"
-                          : "bg-[#FFA3A3] text-rose-950"
-                      )}
-                    >
-                      {winnerPlayerId ? (
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-800" />
-                      ) : isQuestionFinished ? (
-                        <AlertCircle className="w-4 h-4 shrink-0 text-slate-700" />
-                      ) : (
-                        <Bell className="w-4 h-4 shrink-0 text-red-700" />
-                      )}
-                      <span>{statusMessage}</span>
-                    </div>
-                  )}
 
                   {/* Vertically Stacked Pastel Pill Options */}
                   <div className="flex flex-col gap-2.5 w-full">
@@ -542,10 +534,10 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                         } else if (isSelected) {
                           btnStyle = "bg-[#FFA3A3] border-black text-rose-950 opacity-90";
                         } else {
-                          btnStyle = "bg-white/15 text-white/50 border-white/15 opacity-55 shadow-none";
+                          btnStyle = "bg-slate-100 text-slate-400 border-slate-300 opacity-75 shadow-none";
                         }
                       } else if (!answeringPlayerId) {
-                        btnStyle = `${optPalette[idx % optPalette.length]} opacity-85 border-black cursor-not-allowed shadow-[0_3px_0_#000]`;
+                        btnStyle = "bg-white text-slate-800 border-black/70 opacity-90 cursor-not-allowed shadow-[0_2px_0_#000]";
                       }
 
                       const canClickOption =
@@ -575,27 +567,32 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                   </div>
                 </div>
               </div>
-
-              {/* RIGHT COLUMN: Large Crisp 16:9 Media (Only shown if media exists) */}
-              {hasMedia && (
-                <div className="lg:col-span-7 w-full">
-                  <QuizMediaDisplay question={currentQ} />
-                </div>
-              )}
             </div>
+
+            {/* CARD 2: Media / Illustration with Explanation Overlay */}
+            {showRightCard && (
+              <div className="lg:col-span-6 w-full min-h-[260px] bg-[#FFFDF9] rounded-2xl p-4 sm:p-5 border-2 border-black shadow-[3px_4px_0px_#000] flex items-center justify-center relative overflow-hidden">
+                {hasMedia && (
+                  <div className="w-full">
+                    <QuizMediaDisplay question={currentQ} />
+                  </div>
+                )}
+                {isQuestionFinished && (
+                  <div className="absolute inset-0 z-20 bg-black/75 backdrop-blur-md p-5 sm:p-7 flex flex-col items-center justify-center text-center gap-3 animate-scaleUp">
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFE58F] text-black border-2 border-black shadow-[2px_2px_0px_#000] text-xs font-black uppercase tracking-wider">
+                      <Lightbulb className="w-4 h-4 text-amber-700" />
+                      <span>Giải thích đáp án</span>
+                    </div>
+                    <p className="text-lg sm:text-xl md:text-2xl font-bold text-white leading-relaxed max-w-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                      {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}
-
-      {isQuestionFinished && (
-        <div className="p-3.5 rounded-2xl bg-[#FFF9E6] border-2 border-black flex items-start gap-2 text-xs sm:text-sm text-slate-800">
-          <Lightbulb className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-black text-black">Giải thích:</span>{" "}
-            {currentQ.explanation || `Đáp án đúng là ${currentQ.correctAnswer}`}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

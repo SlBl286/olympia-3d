@@ -131,6 +131,25 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     tangToc: 4,
     veDichPerPlayer: 2,
   });
+  const [veDichMinPlayers, setVeDichMinPlayers] = useState<string>("");
+  const [veDichMaxPlayers, setVeDichMaxPlayers] = useState<string>("");
+
+  const resolvedPlayerRange = (() => {
+    const parsedMin = veDichMinPlayers.trim() ? Math.max(1, Math.floor(Number(veDichMinPlayers) || 0)) : null;
+    const parsedMax = veDichMaxPlayers.trim() ? Math.max(1, Math.floor(Number(veDichMaxPlayers) || 0)) : null;
+
+    if (parsedMin && parsedMax) {
+      return { min: parsedMin, max: Math.max(parsedMin, parsedMax) };
+    }
+    if (parsedMin) {
+      return { min: parsedMin, max: parsedMin + 3 };
+    }
+    if (parsedMax) {
+      return { min: Math.min(4, parsedMax), max: parsedMax };
+    }
+    return { min: 4, max: 7 };
+  })();
+  const resolvedVeDichTotal = resolvedPlayerRange.max * customCounts.veDichPerPlayer;
   const [showRoundTopics, setShowRoundTopics] = useState(false);
   const [roundTopics, setRoundTopics] = useState({
     khoiDong: "",
@@ -210,7 +229,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 khoiDong: customCounts.khoiDong,
                 cnvRows: customCounts.cnvRows,
                 tangToc: customCounts.tangToc,
-                veDich: customCounts.veDichPerPlayer * 10,
+                veDich: resolvedVeDichTotal,
+                veDichPerPlayer: customCounts.veDichPerPlayer,
+                veDichMinPlayers: resolvedPlayerRange.min,
+                veDichMaxPlayers: resolvedPlayerRange.max,
               }
             : undefined,
           roundTopics: isOlympiaReq && hasAnyRoundTopic ? roundTopics : undefined,
@@ -309,6 +331,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               isPublic,
               questions: generatedQuestions,
               cnvData: generatedCnv,
+              veDichPerPlayer: customCounts.veDichPerPlayer,
             }),
           });
           const roomData = await roomRes.json();
@@ -565,7 +588,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   ))}
                 </div>
 
-                {/* Custom per-round counts (No upper limit; Về đích = per-player × 10 reserve) */}
+                {/* Custom per-round counts (Về đích scales by player range × questions/player) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { key: "khoiDong" as const, label: "Khởi động", min: 1 },
@@ -588,13 +611,47 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                         }
                         className="w-full px-2 py-1 rounded-lg bg-slate-50 border border-black/30 text-xs font-black text-slate-900"
                       />
-                      {item.key === "veDichPerPlayer" && (
-                        <span className="text-[9px] font-bold text-indigo-700">
-                          ×10 = {customCounts.veDichPerPlayer * 10} câu dự phòng
-                        </span>
-                      )}
                     </div>
                   ))}
+                </div>
+
+                {/* Optional player range for Về Đích */}
+                <div className="p-2 rounded-xl bg-white border border-black/30 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[10px] font-black text-slate-800">
+                      👥 Khoảng số người chơi Về Đích (tuỳ chọn)
+                    </span>
+                    <span className="text-[10px] font-bold text-indigo-700">
+                      {resolvedPlayerRange.min}–{resolvedPlayerRange.max} người × {customCounts.veDichPerPlayer} câu = {resolvedVeDichTotal} câu Về Đích
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[10px] font-bold text-slate-600 shrink-0">Từ:</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={veDichMinPlayers}
+                        onChange={(e) => setVeDichMinPlayers(e.target.value)}
+                        placeholder="Mặc định 4"
+                        className="w-full px-2 py-1 rounded-lg bg-slate-50 border border-black/30 text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[10px] font-bold text-slate-600 shrink-0">Đến:</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={veDichMaxPlayers}
+                        onChange={(e) => setVeDichMaxPlayers(e.target.value)}
+                        placeholder={veDichMinPlayers.trim() ? `${resolvedPlayerRange.max}` : "Mặc định 7"}
+                        className="w-full px-2 py-1 rounded-lg bg-slate-50 border border-black/30 text-xs font-bold text-slate-900"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[9px] font-medium text-slate-500">
+                    Để trống: gen cho 4–7 người • Nhập 1 số (VD: 5): tự gen 5–8 người • Nhập đủ Từ–Đến: gen đúng khoảng • Tối đa 2 Ngôi sao hy vọng/người.
+                  </p>
                 </div>
 
                 {/* Optional per-round topics */}

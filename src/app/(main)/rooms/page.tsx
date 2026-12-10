@@ -504,38 +504,21 @@ export default function RoomsPage() {
                     </div>
                   </div>
 
-                  {/* Action Buttons: Primary 2-column CTAs + Clean Secondary Utility Row */}
+                  {/* Action Buttons: Single Primary CTA + Clean Secondary Utility Row */}
                   <div className="pt-3 border-t-2 border-slate-100 flex flex-col gap-2">
-                    {/* Primary Actions: Equal-width 2-column grid */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => handleHostLobby(quiz)}
-                        disabled={isHostingThis}
-                        className="w-full py-2 px-3 rounded-xl bg-[#183A37] hover:bg-[#1f4b47] text-white font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60"
-                        title="Tạo phòng chờ để chia sẻ PIN và mời người chơi"
-                      >
-                        {isHostingThis ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFB74D] shrink-0" />
-                        ) : (
-                          <Users className="w-3.5 h-3.5 text-[#FFB74D] shrink-0" />
-                        )}
-                        <span>Mở phòng</span>
-                      </button>
-
-                      <Link
-                        href={`/room/${quiz.id}`}
-                        onClick={() => sound.playClick()}
-                        className={cn(
-                          "w-full py-2 px-3 rounded-xl font-black text-xs border-2 border-black text-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
-                          isStandard
-                            ? "bg-[#C7F284] hover:bg-[#b8eb6a]"
-                            : "bg-[#FFB74D] hover:bg-[#ffa726]"
-                        )}
-                      >
-                        <Play className="w-3.5 h-3.5 fill-black shrink-0" />
-                        <span>Chơi ngay</span>
-                      </Link>
-                    </div>
+                    <button
+                      onClick={() => handleHostLobby(quiz)}
+                      disabled={isHostingThis}
+                      className="w-full py-2.5 px-3 rounded-xl bg-[#183A37] hover:bg-[#1f4b47] text-white font-black text-xs border-2 border-black shadow-[2px_2px_0px_#000] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+                      title="Tạo phòng chờ để chia sẻ PIN và mời người chơi"
+                    >
+                      {isHostingThis ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFB74D] shrink-0" />
+                      ) : (
+                        <Users className="w-3.5 h-3.5 text-[#FFB74D] shrink-0" />
+                      )}
+                      <span>Tạo phòng</span>
+                    </button>
 
                     {/* Secondary Utility Bar: Edit, Clone, Delete */}
                     <div className="flex items-center justify-between pt-0.5">

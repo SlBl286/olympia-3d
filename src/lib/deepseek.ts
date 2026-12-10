@@ -26,6 +26,46 @@ export interface OlympiaRoundCounts {
   cnvRows?: number;
   tangToc?: number;
   veDich?: number;
+  veDichPerPlayer?: number;
+  veDichMinPlayers?: number;
+  veDichMaxPlayers?: number;
+}
+
+/**
+ * Resolve Về Đích question count from optional player range & per-player count.
+ * - Default (no player bounds): 4 to 7 players
+ * - Only min entered (e.g. 5): 5 to 8 players (min to min + 3)
+ * - Both min & max entered (e.g. 5 to 9): 5 to 9 players
+ */
+export function resolveVeDichGenerationCount(olympiaCounts?: OlympiaRoundCounts): {
+  minPlayers: number;
+  maxPlayers: number;
+  perPlayer: number;
+  totalQuestions: number;
+} {
+  const perPlayer = Math.max(1, Math.floor(olympiaCounts?.veDichPerPlayer ?? 2));
+  const rawMin = olympiaCounts?.veDichMinPlayers;
+  const rawMax = olympiaCounts?.veDichMaxPlayers;
+
+  let minPlayers = 4;
+  let maxPlayers = 7;
+
+  if (rawMin && rawMin > 0 && rawMax && rawMax > 0) {
+    minPlayers = Math.max(1, Math.floor(rawMin));
+    maxPlayers = Math.max(minPlayers, Math.floor(rawMax));
+  } else if (rawMin && rawMin > 0) {
+    minPlayers = Math.max(1, Math.floor(rawMin));
+    maxPlayers = minPlayers + 3;
+  } else if (rawMax && rawMax > 0) {
+    maxPlayers = Math.max(1, Math.floor(rawMax));
+    minPlayers = Math.min(4, maxPlayers);
+  }
+
+  const explicitTotal = olympiaCounts?.veDich;
+  const totalQuestions =
+    explicitTotal && explicitTotal > 0 ? Math.max(1, Math.floor(explicitTotal)) : maxPlayers * perPlayer;
+
+  return { minPlayers, maxPlayers, perPlayer, totalQuestions };
 }
 
 export interface OlympiaRoundTopics {
@@ -1008,7 +1048,8 @@ Tuân thủ đầy đủ quy tắc đa dạng dạng câu hỏi (Single, Multipl
       const kdCount = Math.max(1, req.olympiaCounts?.khoiDong ?? Math.max(6, Math.round((Math.max(20, questionCount) - 4) * 0.4)));
       const cnvRowCount = Math.max(1, req.olympiaCounts?.cnvRows ?? 4);
       const ttCount = Math.max(1, req.olympiaCounts?.tangToc ?? Math.max(4, Math.round((Math.max(20, questionCount) - 4) * 0.2)));
-      const vdCount = Math.max(1, req.olympiaCounts?.veDich ?? 20);
+      const vdConfig = resolveVeDichGenerationCount(req.olympiaCounts);
+      const vdCount = vdConfig.totalQuestions;
 
       const systemPrompt = `Bạn là ban cố vấn sáng tạo của chương trình Đường Lên Đỉnh Olympia phiên bản giải trí & kiến thức đa dạng.
 Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Tiếng Việt theo đúng chủ đề/phong cách mà người dùng yêu cầu (có thể là kiến thức tổng hợp, HOẶC đố vui, đố mẹo, đoán tên bài hát, âm nhạc V-Pop/US-UK/K-Pop, phim ảnh, game, ẩm thực, văn hóa đại chúng — KHÔNG nhất thiết phải là kiến thức hàn lâm nếu prompt yêu cầu giải trí!).
@@ -1872,7 +1913,7 @@ function generateSmartFallback(
   const totalCount = Math.max(12, count || 16);
   const kdCount = Math.max(1, olympiaCounts?.khoiDong ?? Math.round((totalCount - 4) * 0.45));
   const ttCount = Math.max(1, olympiaCounts?.tangToc ?? Math.round((totalCount - 4) * 0.28));
-  const vdCount = Math.max(1, olympiaCounts?.veDich ?? Math.max(3, totalCount - 4 - kdCount - ttCount));
+  const vdCount = resolveVeDichGenerationCount(olympiaCounts).totalQuestions;
 
   const kdPool = [
     {

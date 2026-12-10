@@ -89,6 +89,8 @@ async function init() {
       score INTEGER NOT NULL DEFAULT 0,
       accuracy INTEGER NOT NULL DEFAULT 0,
       highest_streak INTEGER DEFAULT 0,
+      correct_count INTEGER DEFAULT 0,
+      total_questions INTEGER DEFAULT 0,
       created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS idx_leaderboard_score ON leaderboard(score DESC);

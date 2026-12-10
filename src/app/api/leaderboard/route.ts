@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 
+async function ensureLeaderboardColumns() {
+  try {
+    await query("ALTER TABLE leaderboard ADD COLUMN IF NOT EXISTS correct_count INTEGER DEFAULT 0");
+    await query("ALTER TABLE leaderboard ADD COLUMN IF NOT EXISTS total_questions INTEGER DEFAULT 0");
+  } catch {}
+}
+
 export async function GET(request: Request) {
   try {
+    await ensureLeaderboardColumns();
     const { searchParams } = new URL(request.url);
     const format = searchParams.get("format"); // ALL, STANDARD, OLYMPIA
 
     let sql = `
-      SELECT id, user_id, username, room_id, room_title, format, score, accuracy, highest_streak, created_at
+      SELECT id, user_id, username, room_id, room_title, format, score, accuracy, highest_streak, correct_count, total_questions, created_at
       FROM leaderboard
     `;
     const params: any[] = [];
@@ -36,8 +44,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    await ensureLeaderboardColumns();
     const body = await request.json();
-    const { userId, username, roomId, roomTitle, format, score, accuracy, highestStreak } = body;
+    const { userId, username, roomId, roomTitle, format, score, accuracy, highestStreak, correctCount, totalQuestions } = body;
 
     // Rule: Không login thì vẫn tự đặt tên được nhưng KHÔNG LƯU
     if (!userId || userId.startsWith("guest-")) {
@@ -62,8 +71,8 @@ export async function POST(request: Request) {
     const entryId = `lb-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
     await query(
-      `INSERT INTO leaderboard (id, user_id, username, room_id, room_title, format, score, accuracy, highest_streak)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      `INSERT INTO leaderboard (id, user_id, username, room_id, room_title, format, score, accuracy, highest_streak, correct_count, total_questions)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         entryId,
         userId,
@@ -74,6 +83,8 @@ export async function POST(request: Request) {
         score || 0,
         accuracy || 0,
         highestStreak || 0,
+        correctCount || 0,
+        totalQuestions || 0,
       ]
     );
 

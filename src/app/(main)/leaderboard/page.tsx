@@ -18,6 +18,8 @@ interface LeaderboardItem {
   score: number;
   accuracy: number;
   highest_streak: number;
+  correct_count?: number;
+  total_questions?: number;
   created_at: string;
 }
 
@@ -132,8 +134,8 @@ export default function LeaderboardPage() {
         <div className="bg-white rounded-3xl border-[2.5px] border-black shadow-[3px_4px_0px_#000] overflow-hidden flex flex-col">
           <div className="grid grid-cols-12 gap-2 px-5 py-3 bg-[#183A37] text-white font-black text-xs uppercase border-b-2 border-black">
             <div className="col-span-2 text-center">Hạng</div>
-            <div className="col-span-5">Thí sinh</div>
-            <div className="col-span-2 text-center">Chính xác</div>
+            <div className="col-span-5">Thí sinh / Bộ đề</div>
+            <div className="col-span-2 text-center">Trả lời đúng</div>
             <div className="col-span-3 text-right">Điểm</div>
           </div>
 
@@ -166,15 +168,16 @@ export default function LeaderboardPage() {
                   </span>
                 </div>
 
-                <div className="col-span-5 flex flex-col">
-                  <span className="font-black text-slate-900">{row.username}</span>
-                  <span className="text-[10px] text-slate-400 truncate">
-                    {row.format === "STANDARD" ? "Trắc nghiệm" : "Olympia"}
+                <div className="col-span-5 flex flex-col min-w-0">
+                  <span className="font-black text-slate-900 truncate">{row.username}</span>
+                  <span className="text-[10px] text-slate-500 truncate">
+                    {row.room_title} • {row.format === "STANDARD" ? "Trắc nghiệm" : "Olympia"}
                   </span>
                 </div>
 
-                <div className="col-span-2 text-center text-emerald-600 font-black">
-                  {row.accuracy}%
+                <div className="col-span-2 text-center text-emerald-700 font-black">
+                  <span>{row.correct_count ?? 0} câu</span>
+                  <span className="block text-[10px] text-slate-400 font-bold">({row.accuracy}%)</span>
                 </div>
 
                 <div className="col-span-3 text-right font-black text-[#B45309] text-sm">
