@@ -65,6 +65,7 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
 
   // Synced multiplayer state
   const [syncedTimeRem, setSyncedTimeRem] = useState<number>(30);
+  const [isAnnounceElapsed, setIsAnnounceElapsed] = useState<boolean>(false);
   const advanceLockRef = useRef(false);
 
   // Per-question user inputs
@@ -76,9 +77,11 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
   const [revealedCorrectUpTo, setRevealedCorrectUpTo] = useState<number>(-1);
   const [lockedMarker, setLockedMarker] = useState<{ percent: number; points: number } | null>(null);
 
-  const subPhase: "ANNOUNCE" | "OPEN" | "REVEAL" = isMultiplayer
+  const rawSubPhase: "ANNOUNCE" | "OPEN" | "REVEAL" = isMultiplayer
     ? (oly?.subPhase || "ANNOUNCE")
     : localSubPhase;
+  const subPhase: "ANNOUNCE" | "OPEN" | "REVEAL" =
+    isMultiplayer && rawSubPhase === "ANNOUNCE" && isAnnounceElapsed ? "OPEN" : rawSubPhase;
   const totalQTime = currentQ?.timeLimit || 30;
   const timeRemaining = isMultiplayer ? syncedTimeRem : localTimeRem;
   const showAnswerReveal = subPhase === "REVEAL";
@@ -130,8 +133,14 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
       const nowSynced = Date.now() + (serverOffset || 0);
       const elapsed = (nowSynced - (oly.phaseStartTime || nowSynced)) / 1000;
       const dur = oly.phaseDuration || totalQTime;
-      const rem = Math.max(0, Math.ceil(dur - elapsed));
-      setSyncedTimeRem(rem);
+      const announceDone =
+        oly.subPhase === "ANNOUNCE" &&
+        nowSynced >= (oly.phaseStartTime || 0) + (oly.phaseDuration || 1.5) * 1000;
+      setIsAnnounceElapsed((prev) => (prev === announceDone ? prev : announceDone));
+      const rem = announceDone
+        ? totalQTime
+        : Math.max(0, Math.ceil(dur - elapsed));
+      setSyncedTimeRem((prev) => (prev === rem ? prev : rem));
 
       if (elapsed >= dur && isHost && onOlympiaAction && !advanceLockRef.current) {
         advanceLockRef.current = true;
@@ -144,7 +153,7 @@ export const TangTocRoundView: React.FC<TangTocRoundViewProps> = ({
     };
 
     tick();
-    const interval = setInterval(tick, 200);
+    const interval = setInterval(tick, 50);
     return () => clearInterval(interval);
   }, [isMultiplayer, oly, currentQ, isPaused, serverOffset, isHost, onOlympiaAction, totalQTime]);
 

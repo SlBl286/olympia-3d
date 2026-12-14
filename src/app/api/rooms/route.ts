@@ -538,21 +538,35 @@ export async function PUT(request: Request) {
       const oly = gameState.olympia;
 
       if (subAction === "BUZZ") {
+        const nowMs = Date.now();
+        const announceEndMs = (oly.phaseStartTime || 0) + (oly.phaseDuration || 1.5) * 1000;
+        const canAutoOpenFromAnnounce =
+          oly.subPhase === "ANNOUNCE" && nowMs >= announceEndMs - 50;
+        const isOpenAndReady =
+          oly.subPhase === "OPEN" && (!oly.buzzOpenAt || nowMs >= oly.buzzOpenAt);
+
         if (
           !oly.isPaused &&
           !gameState.isPaused &&
           oly.round === "KHOI_DONG" &&
-          oly.subPhase === "OPEN" &&
+          (isOpenAndReady || canAutoOpenFromAnnounce) &&
           !oly.answeringPlayerId &&
           actorId &&
           !(oly.attemptedPlayerIds || []).includes(actorId)
         ) {
-          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          if (canAutoOpenFromAnnounce) {
+            oly.subPhase = "OPEN";
+            oly.phaseStartTime = announceEndMs;
+            oly.phaseDuration = 20;
+            oly.buzzOpenAt = 0;
+          }
+          const elapsed = Math.max(0, (nowMs - (oly.phaseStartTime || nowMs)) / 1000);
           const mainRem = Math.max(1, Math.ceil((oly.phaseDuration || 20) - elapsed));
           oly.mainRemainingOnBuzz = mainRem;
           oly.subPhase = "BUZZED";
           oly.answeringPlayerId = actorId;
-          oly.phaseStartTime = Date.now();
+          oly.buzzOpenAt = 0;
+          oly.phaseStartTime = nowMs;
           oly.phaseDuration = 5;
           const p = players.find((x: any) => x.id === actorId);
           oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có 5 giây để chọn đáp án)`;
@@ -604,8 +618,10 @@ export async function PUT(request: Request) {
               oly.phaseDuration = 6;
               oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else {
+              const openAt = Date.now() + 450;
               oly.subPhase = "OPEN";
-              oly.phaseStartTime = Date.now();
+              oly.buzzOpenAt = openAt;
+              oly.phaseStartTime = openAt;
               oly.phaseDuration = mainRem;
               oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ) và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
             }
@@ -618,6 +634,7 @@ export async function PUT(request: Request) {
             const currentQ = kdQuestions[oly.questionIndex || 0];
             if (oly.subPhase === "ANNOUNCE") {
               oly.subPhase = "OPEN";
+              oly.buzzOpenAt = 0;
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = 20;
               oly.mainRemainingOnBuzz = 20;
@@ -658,8 +675,10 @@ export async function PUT(request: Request) {
                 oly.phaseDuration = 6;
                 oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ)! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               } else {
+                const openAt = Date.now() + 450;
                 oly.subPhase = "OPEN";
-                oly.phaseStartTime = Date.now();
+                oly.buzzOpenAt = openAt;
+                oly.phaseStartTime = openAt;
                 oly.phaseDuration = mainRem;
                 oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ) và mất quyền. Chuông mở lại (${mainRem}s)!`;
               }
@@ -799,14 +818,16 @@ export async function PUT(request: Request) {
                 if (pIdx !== -1) players[pIdx].score = (players[pIdx].score || 0) - basePts;
               }
               if (players.length > 1) {
+                const openAt = Date.now() + 450;
                 vd.subPhase = "STEAL_OPEN";
                 vd.stealerId = null;
                 vd.stealerOption = null;
                 vd.stealAnswers = {};
                 vd.stealSkippedPlayerIds = [];
                 vd.mainPlayerStealDeducted = false;
+                vd.buzzOpenAt = openAt;
                 oly.subPhase = "STEAL_OPEN";
-                oly.phaseStartTime = Date.now();
+                oly.phaseStartTime = openAt;
                 oly.phaseDuration = 30;
                 vd.resultMessage = `⏰ Hết giờ! Mở chuông cướp điểm 30 giây (+${Math.round(basePts * 0.5)}đ) — mỗi người bấm tối đa 1 lần, đúng là dừng!`;
               } else {
@@ -860,9 +881,11 @@ export async function PUT(request: Request) {
                 oly.phaseDuration = 6;
                 vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 15 giây cướp điểm (-${stealPts}đ)! Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
               } else {
+                const openAt = Date.now() + 450;
                 vd.subPhase = "STEAL_OPEN";
+                vd.buzzOpenAt = openAt;
                 oly.subPhase = "STEAL_OPEN";
-                oly.phaseStartTime = Date.now();
+                oly.phaseStartTime = openAt;
                 oly.phaseDuration = remSec;
                 vd.resultMessage = `⏰ ${stealer?.name || "Thí sinh"} hết 15 giây cướp điểm (-${stealPts}đ) và mất quyền! Chuông mở lại (${remSec}s) cho thí sinh khác!`;
               }
@@ -1025,14 +1048,16 @@ export async function PUT(request: Request) {
               if (pIdx !== -1) players[pIdx].score = (players[pIdx].score || 0) - basePts;
             }
             if (players.length > 1) {
+              const openAt = Date.now() + 450;
               vd.subPhase = "STEAL_OPEN";
               vd.stealerId = null;
               vd.stealerOption = null;
               vd.stealAnswers = {};
               vd.stealSkippedPlayerIds = [];
               vd.mainPlayerStealDeducted = false;
+              vd.buzzOpenAt = openAt;
               oly.subPhase = "STEAL_OPEN";
-              oly.phaseStartTime = Date.now();
+              oly.phaseStartTime = openAt;
               oly.phaseDuration = 30;
               vd.resultMessage = `❌ ${activePlayer?.name || "Thí sinh"} trả lời sai! Mở chuông cướp điểm 30 giây (+${Math.round(basePts * 0.5)}đ) — mỗi người bấm tối đa 1 lần, đúng là dừng!`;
             } else {
@@ -1046,10 +1071,12 @@ export async function PUT(request: Request) {
         }
       } else if (subAction === "VD_STEAL_BUZZ") {
         const vd = oly.veDich;
+        const nowMs = Date.now();
         if (
           oly.round === "VE_DICH" &&
           vd &&
           vd.subPhase === "STEAL_OPEN" &&
+          (!vd.buzzOpenAt || nowMs >= vd.buzzOpenAt) &&
           !vd.stealerId &&
           !oly.isPaused &&
           !gameState.isPaused &&
@@ -1058,13 +1085,14 @@ export async function PUT(request: Request) {
           !(vd.stealAnswers && vd.stealAnswers[actorId]) &&
           !(vd.stealSkippedPlayerIds || []).includes(actorId)
         ) {
-          const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
+          const elapsed = Math.max(0, (nowMs - (oly.phaseStartTime || nowMs)) / 1000);
           vd.stealRemainingOnBuzz = Math.max(1, Math.ceil((oly.phaseDuration || 30) - elapsed));
           vd.stealerId = actorId;
           vd.stealerOption = null;
+          vd.buzzOpenAt = 0;
           vd.subPhase = "STEAL_ANSWER";
           oly.subPhase = "STEAL_ANSWER";
-          oly.phaseStartTime = Date.now();
+          oly.phaseStartTime = nowMs;
           oly.phaseDuration = 15;
           const stealer = players.find((p: any) => p.id === actorId);
           vd.resultMessage = `🔔 ${stealer?.name || "Thí sinh"} đã bấm chuông cướp điểm! (Có 15 giây trả lời)`;
@@ -1189,18 +1217,36 @@ export async function PUT(request: Request) {
               oly.phaseDuration = 6;
               vd.resultMessage = `❌ ${stealer?.name || "Thí sinh"} trả lời sai (-${stealPts}đ)! Hết lượt cướp điểm. Đáp án đúng: ${currentQ?.correctAnswer || ""}`;
             } else {
+              const openAt = Date.now() + 450;
               vd.subPhase = "STEAL_OPEN";
+              vd.buzzOpenAt = openAt;
               oly.subPhase = "STEAL_OPEN";
-              oly.phaseStartTime = Date.now();
+              oly.phaseStartTime = openAt;
               oly.phaseDuration = remSec;
               vd.resultMessage = `❌ ${stealer?.name || "Thí sinh"} trả lời sai (-${stealPts}đ) và mất quyền ở câu này! Chuông cướp điểm mở lại (${remSec}s) — (${doneCount}/${otherPlayers.length} đã thử/bỏ qua)`;
             }
           }
         }
       } else if (subAction === "TT_SUBMIT_ANSWER") {
-        if (oly.round === "TANG_TOC" && oly.subPhase === "OPEN" && !oly.isPaused && !gameState.isPaused && actorId) {
+        const nowMs = Date.now();
+        const ttAnnounceEndMs = (oly.phaseStartTime || 0) + (oly.phaseDuration || 1.5) * 1000;
+        const canAutoOpenTt =
+          oly.round === "TANG_TOC" && oly.subPhase === "ANNOUNCE" && nowMs >= ttAnnounceEndMs - 50;
+        if (
+          oly.round === "TANG_TOC" &&
+          (oly.subPhase === "OPEN" || canAutoOpenTt) &&
+          !oly.isPaused &&
+          !gameState.isPaused &&
+          actorId
+        ) {
           const ttQuestions = questions.filter((q: any) => q.round === "TANG_TOC");
           const currentQ = ttQuestions[oly.questionIndex || 0];
+          if (canAutoOpenTt) {
+            oly.subPhase = "OPEN";
+            oly.phaseStartTime = ttAnnounceEndMs;
+            oly.phaseDuration = currentQ?.timeLimit || 30;
+            oly.tangToc = { answers: {} };
+          }
           if (!oly.tangToc) oly.tangToc = { answers: {} };
           if (!oly.tangToc.answers) oly.tangToc.answers = {};
 

@@ -74,6 +74,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
 
   // Synced multiplayer state
   const [syncedTimeRem, setSyncedTimeRem] = useState(10);
+  const [isStealBuzzerReady, setIsStealBuzzerReady] = useState(true);
   const advanceLockRef = useRef(false);
 
   const turnIdx: number = isMultiplayer ? (vd?.turnIdx ?? 0) : localTurnIdx;
@@ -198,7 +199,11 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
       const elapsed = (nowSynced - (oly.phaseStartTime || nowSynced)) / 1000;
       const dur = oly.phaseDuration || 10;
       const rem = Math.max(0, Math.ceil(dur - elapsed));
-      setSyncedTimeRem(rem);
+      setSyncedTimeRem((prev) => (prev === rem ? prev : rem));
+
+      const stealReady =
+        vd?.subPhase !== "STEAL_OPEN" || !vd?.buzzOpenAt || nowSynced >= vd.buzzOpenAt;
+      setIsStealBuzzerReady((prev) => (prev === stealReady ? prev : stealReady));
 
       if (elapsed >= dur && isHost && onOlympiaAction && !advanceLockRef.current) {
         advanceLockRef.current = true;
@@ -211,7 +216,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
     };
 
     tick();
-    const interval = setInterval(tick, 200);
+    const interval = setInterval(tick, 50);
     return () => clearInterval(interval);
   }, [isMultiplayer, oly, isRoundFinished, isPaused, serverOffset, isHost, onOlympiaAction]);
 
@@ -348,9 +353,11 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const stealPts = Math.round(basePts * 0.5);
   const isMyMainTurn = !isMultiplayer || !currentPlayerId || currentPlayerId === activePlayerId;
   const isMyStealTurn = !isMultiplayer || !currentPlayerId || currentPlayerId === stealerId;
+  const isStealBuzzerLockedBySync = isMultiplayer && subPhase === "STEAL_OPEN" && !isStealBuzzerReady;
   const canIClickSteal =
     !isPaused &&
     subPhase === "STEAL_OPEN" &&
+    !isStealBuzzerLockedBySync &&
     (!isMultiplayer ||
       Boolean(
         currentPlayerId &&
@@ -730,6 +737,8 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                             <span>
                               {currentPlayerId === activePlayerId
                                 ? `⏳ Chờ thí sinh khác (${timeRemaining}s) — ${stealDoneCount}/${otherPlayers.length} xong`
+                                : isStealBuzzerLockedBySync
+                                ? "⏳ Chuẩn bị mở chuông..."
                                 : hasAlreadyStolen
                                 ? `❌ Đã hết lượt cướp điểm (${timeRemaining}s)`
                                 : hasAlreadySkipped

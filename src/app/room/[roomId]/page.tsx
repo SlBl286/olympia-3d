@@ -180,6 +180,7 @@ export default function ActiveRoomPage() {
     async (subAction: string, extra?: Record<string, any>) => {
       if (!room?.id) return null;
       try {
+        const reqStart = Date.now();
         const res = await fetch("/api/rooms", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -192,9 +193,10 @@ export default function ActiveRoomPage() {
           }),
         });
         const data = await res.json();
+        const reqEnd = Date.now();
         if (data.success) {
           if (typeof data.serverTime === "number") {
-            serverOffsetRef.current = data.serverTime - Date.now();
+            serverOffsetRef.current = data.serverTime - Math.round((reqStart + reqEnd) / 2);
           }
           if (data.gameState) setGameState(data.gameState);
           if (data.players) setPlayersList(data.players);
@@ -217,6 +219,7 @@ export default function ActiveRoomPage() {
 
     async function syncRoom() {
       try {
+        const reqStart = Date.now();
         const res = await fetch(`/api/rooms?id=${roomId}`);
         if (res.status === 404 || !res.ok) {
           if (!hasLeftRef.current && hasLoadedOnceRef.current) {
@@ -228,6 +231,7 @@ export default function ActiveRoomPage() {
         }
 
         const data = await res.json();
+        const reqEnd = Date.now();
         if (!isMounted) return;
         if (!data.success || !data.data) {
           if (!hasLeftRef.current && hasLoadedOnceRef.current) {
@@ -240,9 +244,9 @@ export default function ActiveRoomPage() {
 
         hasLoadedOnceRef.current = true;
 
-        // Synchronize server time offset to eliminate cross-device clock skew
+        // Synchronize server time offset with RTT/2 compensation to eliminate cross-device clock skew
         if (typeof data.serverTime === "number") {
-          serverOffsetRef.current = data.serverTime - Date.now();
+          serverOffsetRef.current = data.serverTime - Math.round((reqStart + reqEnd) / 2);
         }
 
         const liveRoom = data.data;
@@ -330,7 +334,7 @@ export default function ActiveRoomPage() {
     }
 
     syncRoom();
-    const pollInterval = (roomStatus === "STARTING" || roomStatus === "PLAYING") ? 350 : 1000;
+    const pollInterval = (roomStatus === "STARTING" || roomStatus === "PLAYING") ? 200 : 1000;
     const interval = setInterval(syncRoom, pollInterval);
 
     return () => {

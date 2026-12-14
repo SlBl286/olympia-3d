@@ -56,6 +56,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
 
   // Synced multiplayer countdown state
   const [syncedTimerSec, setSyncedTimerSec] = useState<number>(20);
+  const [isSyncBuzzerReady, setIsSyncBuzzerReady] = useState<boolean>(true);
   const advanceLockRef = React.useRef<boolean>(false);
 
   const KHOI_DONG_TIME = 20;
@@ -65,7 +66,10 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const attemptedPlayerIds: string[] = isMultiplayer ? (oly?.attemptedPlayerIds || []) : localAttemptedPlayerIds;
   const winnerPlayerId = isMultiplayer ? (oly?.winnerPlayerId ?? null) : localWinnerPlayerId;
   const selectedOption = isMultiplayer ? (oly?.selectedOption ?? null) : localSelectedOption;
-  const isAnnouncingNext = isMultiplayer ? oly?.subPhase === "ANNOUNCE" : localIsAnnouncingNext;
+  const isAnnouncingNext = isMultiplayer
+    ? oly?.subPhase === "ANNOUNCE" && !isSyncBuzzerReady
+    : localIsAnnouncingNext;
+  const isBuzzerSyncLocked = isMultiplayer && oly?.subPhase === "OPEN" && !isSyncBuzzerReady;
   const isQuestionFinished = isMultiplayer ? oly?.subPhase === "REVEAL" : localIsQuestionFinished;
   const displayMainTime = isMultiplayer
     ? oly?.subPhase === "BUZZED"
@@ -101,8 +105,18 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
 
       const nowSynced = Date.now() + (serverOffset || 0);
       const elapsed = (nowSynced - (oly.phaseStartTime || nowSynced)) / 1000;
-      const rem = Math.max(0, Math.ceil((oly.phaseDuration || 20) - elapsed));
-      setSyncedTimerSec(rem);
+      const dur = oly.phaseDuration || 20;
+      const rem = Math.max(0, Math.ceil(dur - elapsed));
+      setSyncedTimerSec((prev) => (prev === rem ? prev : rem));
+
+      let readyNow = true;
+      if (oly.subPhase === "ANNOUNCE") {
+        const openAt = (oly.phaseStartTime || 0) + (oly.phaseDuration || 1.5) * 1000;
+        readyNow = nowSynced >= openAt;
+      } else if (oly.subPhase === "OPEN" && oly.buzzOpenAt) {
+        readyNow = nowSynced >= oly.buzzOpenAt;
+      }
+      setIsSyncBuzzerReady((prev) => (prev === readyNow ? prev : readyNow));
 
       if (elapsed >= (oly.phaseDuration || 0) && isHost && onOlympiaAction && !advanceLockRef.current) {
         advanceLockRef.current = true;
@@ -115,7 +129,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     };
 
     updateSyncedClock();
-    const interval = setInterval(updateSyncedClock, 200);
+    const interval = setInterval(updateSyncedClock, 50);
     return () => clearInterval(interval);
   }, [isMultiplayer, oly, isPaused, serverOffset, isHost, onOlympiaAction]);
 
@@ -223,7 +237,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
 
   // Handle a contestant buzzing in
   const handleContestantBuzzer = (playerId: string) => {
-    if (isPaused || isQuestionFinished || isAnnouncingNext) return;
+    if (isPaused || isQuestionFinished || isAnnouncingNext || isBuzzerSyncLocked) return;
     if (attemptedPlayerIds.includes(playerId)) return;
     if (answeringPlayerId) return;
 
@@ -458,6 +472,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                       Boolean(selfId) &&
                       !isPaused &&
                       !isAnnouncingNext &&
+                      !isBuzzerSyncLocked &&
                       !isQuestionFinished &&
                       !iAmAttempted &&
                       answeringPlayerId === null;
@@ -499,6 +514,8 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                                 ? "⏸ Trận đấu đang tạm dừng"
                                 : isAnnouncingNext
                                 ? "📢 Đang chuẩn bị câu hỏi..."
+                                : isBuzzerSyncLocked
+                                ? "⏳ Chuẩn bị mở chuông..."
                                 : iAmWinner
                                 ? "🎉 Bạn đã trả lời chính xác!"
                                 : iAmAttempted
