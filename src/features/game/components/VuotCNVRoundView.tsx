@@ -392,8 +392,30 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
       : eligiblePlayers.length > 0);
   const queuedBuzzPlayer = players.find((p) => p.id === activeCnvBuzzPlayerId);
   const mainKeywordWords = (cnv.mainKeyword || "").trim().split(/\s+/).filter(Boolean);
-  const mainKeywordWordCount = mainKeywordWords.length;
-  const mainKeywordLetterCount = mainKeywordWords.reduce((acc, w) => acc + Array.from(w).length, 0);
+
+  const renderCompactMainKeywordBoxes = (darkBg = false) => (
+    <div className="flex flex-wrap items-center gap-2">
+      {mainKeywordWords.map((word, wIdx) => (
+        <div key={wIdx} className="flex items-center gap-0.5">
+          {Array.from(word).map((ch, cIdx) => (
+            <span
+              key={cIdx}
+              className={cn(
+                "w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-[4px] border font-black text-[9px] sm:text-[10px] flex items-center justify-center uppercase select-none transition-all",
+                isCnvEnded
+                  ? "bg-[#C7F284] border-black text-black"
+                  : darkBg
+                  ? "bg-slate-800 border-amber-300/80 text-transparent"
+                  : "bg-slate-900 border-black text-transparent"
+              )}
+            >
+              {isCnvEnded ? ch : ""}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
 
   const renderMainKeywordBoxes = (interactive: boolean, onFocusInput?: () => void) => {
     const words = (cnv.mainKeyword || "").trim().split(/\s+/).filter(Boolean);
@@ -453,9 +475,10 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b-2 border-black/15 pb-3">
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 border border-black text-amber-950 font-black text-xs">
-              🔑 CNV: {mainKeywordWordCount} từ • {mainKeywordLetterCount} chữ cái
-            </span>
+            <div className="px-2.5 py-1 rounded-lg bg-amber-100 border border-black text-amber-950 font-black text-xs flex items-center gap-2 flex-wrap">
+              <span className="shrink-0">🔑 CNV:</span>
+              {renderCompactMainKeywordBoxes(false)}
+            </div>
             <span className="text-xs font-black text-slate-700">
               Điểm CNV: <strong className="text-amber-600">{currentCnvPoints}đ</strong> ({revealedCount}/{piecesCount} mảnh)
             </span>
@@ -607,37 +630,6 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
         </div>
       )}
 
-      {/* Always-visible Obstacle Keyword Word/Letter Count Preview Bar */}
-      <div className="px-4 py-3 rounded-2xl bg-[#FFFDF7] border-2 border-black shadow-[2px_3px_0px_#000] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="px-2.5 py-1 rounded-xl bg-black text-[#FFE58F] font-black text-[11px] uppercase tracking-wider flex items-center gap-1.5 shrink-0">
-            <Key className="w-3.5 h-3.5" /> Chướng Ngại Vật
-          </span>
-          <span className="text-xs font-black text-slate-800">
-            {mainKeywordWordCount} từ • {mainKeywordLetterCount} chữ cái
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {mainKeywordWords.map((word, wIdx) => (
-            <div key={wIdx} className="flex items-center gap-1">
-              {Array.from(word).map((ch, cIdx) => (
-                <span
-                  key={cIdx}
-                  className={cn(
-                    "w-6 h-6 sm:w-7 sm:h-7 rounded-md border-2 font-black text-xs flex items-center justify-center uppercase select-none transition-all",
-                    isCnvEnded
-                      ? "bg-[#C7F284] border-black text-black shadow-[1px_1px_0px_#000]"
-                      : "bg-slate-900 border-black text-transparent shadow-[1px_1px_0px_#000]"
-                  )}
-                >
-                  {isCnvEnded ? ch : ""}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* CNV Winner Banner if solved */}
       {isCnvSolved && winnerPlayer && (
         <div className="p-4 rounded-2xl bg-[#C7F284] border-2 border-black text-black font-black text-sm flex items-center justify-between shadow-[3px_3px_0px_#000] animate-scaleUp">
@@ -669,9 +661,7 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
               </div>
             </div>
           </div>
-          <span className="text-xs bg-black text-[#FFE58F] px-3 py-1.5 rounded-xl font-mono">
-            {mainKeywordWordCount} từ • {mainKeywordLetterCount} chữ
-          </span>
+          {renderCompactMainKeywordBoxes(false)}
         </div>
       )}
 
@@ -1206,13 +1196,14 @@ export const VuotCNVRoundView: React.FC<VuotCNVRoundViewProps> = ({
               {/* Modal Header */}
               <div className="bg-slate-950 text-white px-5 py-4 flex items-center justify-between gap-3 border-b-[3px] border-black">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-[#C7F284] text-black text-[10px] font-black uppercase tracking-wider">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-md bg-[#C7F284] text-black text-[10px] font-black uppercase tracking-wider shrink-0">
                       Lượt chọn
                     </span>
-                    <span className="text-[11px] font-bold text-amber-300">
-                      CNV: {mainKeywordWordCount} từ • {mainKeywordLetterCount} chữ cái
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-bold text-amber-300 shrink-0">CNV:</span>
+                      {renderCompactMainKeywordBoxes(true)}
+                    </div>
                   </div>
                   <h3 className="text-base sm:text-lg font-black truncate mt-0.5">
                     🎯 {activeTurnPlayer?.name || "Bạn"} chọn 1 hàng ngang
