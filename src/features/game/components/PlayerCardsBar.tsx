@@ -103,14 +103,20 @@ export const PlayerCardsBar: React.FC<PlayerCardsBarProps> = ({ gameState }) => 
                 avatarPhaseState = stealEntry.isCorrect ? "CORRECT" : "WRONG";
               } else if (vd.activePlayerId === player.id) {
                 if (typeof delta === "number" && delta > 0) avatarPhaseState = "CORRECT";
-                else if (vd.stealScoresApplied || (typeof delta === "number" && delta < 0) || vd.resultMessage?.includes("❌") || vd.resultMessage?.includes("Hết giờ")) {
+                else if (
+                  vd.mainPlayerStealDeducted ||
+                  Object.keys(vd.stealAnswers || {}).length > 0 ||
+                  (typeof delta === "number" && delta < 0) ||
+                  vd.resultMessage?.includes("❌") ||
+                  vd.resultMessage?.includes("Hết giờ")
+                ) {
                   avatarPhaseState = "WRONG";
                 }
               }
             } else if (vd.subPhase === "STEAL_ANSWER" && vd.stealerId === player.id) {
               avatarPhaseState = "LOCKED";
             } else if (stealEntry) {
-              avatarPhaseState = "LOCKED";
+              avatarPhaseState = stealEntry.isCorrect ? "CORRECT" : "WRONG";
             }
           }
 

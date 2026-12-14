@@ -66,6 +66,8 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const [localStarsUsedByPlayer, setLocalStarsUsedByPlayer] = useState<Record<string, number>>({});
   const [localStealerId, setLocalStealerId] = useState<string | null>(null);
   const [localStealAnswers, setLocalStealAnswers] = useState<Record<string, { answer: string; isCorrect: boolean }>>({});
+  const [localStealSkippedIds, setLocalStealSkippedIds] = useState<string[]>([]);
+  const [localStealRemainingOnBuzz, setLocalStealRemainingOnBuzz] = useState<number>(30);
   const [localSelectedOption, setLocalSelectedOption] = useState<string | null>(null);
   const [localStealerOption, setLocalStealerOption] = useState<string | null>(null);
   const [localResultMsg, setLocalResultMsg] = useState<string | null>(null);
@@ -91,9 +93,15 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const stealAnswers: Record<string, { answer: string; isCorrect: boolean }> = isMultiplayer
     ? (vd?.stealAnswers || {})
     : localStealAnswers;
-  const otherPlayers = players.filter((p) => p.id !== activePlayerId);
-  const stealAnsweredCount = Object.keys(stealAnswers).length;
+  const stealSkippedPlayerIds: string[] = isMultiplayer
+    ? (vd?.stealSkippedPlayerIds || [])
+    : localStealSkippedIds;
+  const otherPlayers = players.filter((p) => p.id !== activePlayerId && !String(p.id).startsWith("bot-"));
+  const stealDoneCount = otherPlayers.filter(
+    (p) => Boolean(stealAnswers[p.id]) || stealSkippedPlayerIds.includes(p.id)
+  ).length;
   const hasAlreadyStolen = Boolean(selfId && stealAnswers[selfId]);
+  const hasAlreadySkipped = Boolean(selfId && stealSkippedPlayerIds.includes(selfId));
   const selectedOption: string | null = isMultiplayer
     ? (vd?.selectedOption ?? null)
     : localSelectedOption;
@@ -225,9 +233,12 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             }
             if (players.length > 1) {
               setLocalSubPhase("STEAL_OPEN");
+              setLocalStealerId(null);
               setLocalStealAnswers({});
+              setLocalStealSkippedIds([]);
+              setLocalStealRemainingOnBuzz(30);
               setLocalResultMsg(
-                `⏰ Hết giờ! Tất cả thí sinh khác có 30 giây trả lời cướp điểm (50% = ${Math.round(basePts * 0.5)}đ, mỗi người 1 lần)!`
+                `⏰ Hết giờ! Mở chuông cướp điểm 30 giây (+${Math.round(basePts * 0.5)}đ) — mỗi người bấm tối đa 1 lần, đúng là dừng!`
               );
               return 30;
             } else {
@@ -238,15 +249,35 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
           } else if (localSubPhase === "STEAL_OPEN") {
             setLocalSubPhase("REVEAL");
             setLocalResultMsg(
-              `Không có thí sinh nào bấm chuông cướp điểm. Đáp án đúng: ${currentQ.correctAnswer}`
+              Object.keys(localStealAnswers).length === 0
+                ? `⏰ Hết 30s! Không có thí sinh nào bấm chuông cướp điểm. Đáp án đúng: ${currentQ.correctAnswer}`
+                : `⏰ Hết giờ cướp điểm! Không có thí sinh nào cướp điểm thành công. Đáp án đúng: ${currentQ.correctAnswer}`
             );
             return 6;
           } else if (localSubPhase === "STEAL_ANSWER") {
             const stealPts = Math.round(basePts * 0.5);
-            if (localStealerId) updatePlayerScore(localStealerId, -stealPts);
+            const nextStealAnswers = localStealerId
+              ? { ...localStealAnswers, [localStealerId]: { answer: "", isCorrect: false } }
+              : localStealAnswers;
+            const failedPlayer = players.find((p) => p.id === localStealerId);
+            if (localStealerId) {
+              updatePlayerScore(localStealerId, -stealPts);
+              setLocalStealAnswers(nextStealAnswers);
+            }
+            setLocalStealerId(null);
+            const hasRemainingStealer = players.some(
+              (p) => p.id !== activePlayerId && !nextStealAnswers[p.id]
+            );
+            if (hasRemainingStealer && localStealRemainingOnBuzz > 0) {
+              setLocalSubPhase("STEAL_OPEN");
+              setLocalResultMsg(
+                `⏰ ${failedPlayer?.name || "Thí sinh"} hết 15 giây cướp điểm (-${stealPts}đ)! Chuông mở lại (${localStealRemainingOnBuzz}s) cho thí sinh khác!`
+              );
+              return localStealRemainingOnBuzz;
+            }
             setLocalSubPhase("REVEAL");
             setLocalResultMsg(
-              `⏰ Hết 15 giây cướp điểm, bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
+              `⏰ ${failedPlayer?.name || "Thí sinh"} hết 15 giây cướp điểm (-${stealPts}đ)! Đáp án đúng: ${currentQ.correctAnswer}`
             );
             return 6;
           } else if (localSubPhase === "REVEAL") {
@@ -259,6 +290,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
               setLocalStarActive(false);
               setLocalStealerId(null);
               setLocalStealAnswers({});
+              setLocalStealSkippedIds([]);
               setLocalSelectedOption(null);
               setLocalStealerOption(null);
               setLocalResultMsg(null);
@@ -281,6 +313,8 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
     localSubPhase,
     localStarActive,
     localStealerId,
+    localStealAnswers,
+    localStealRemainingOnBuzz,
     localTurnIdx,
   ]);
 
@@ -317,7 +351,23 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const canIClickSteal =
     !isPaused &&
     subPhase === "STEAL_OPEN" &&
-    (!isMultiplayer || Boolean(currentPlayerId && currentPlayerId !== activePlayerId && !stealAnswers[currentPlayerId]));
+    (!isMultiplayer ||
+      Boolean(
+        currentPlayerId &&
+          currentPlayerId !== activePlayerId &&
+          !stealAnswers[currentPlayerId] &&
+          !stealSkippedPlayerIds.includes(currentPlayerId)
+      ));
+  const canIClickSkip =
+    !isPaused &&
+    subPhase === "STEAL_OPEN" &&
+    (!isMultiplayer ||
+      Boolean(
+        currentPlayerId &&
+          currentPlayerId !== activePlayerId &&
+          !stealAnswers[currentPlayerId] &&
+          !stealSkippedPlayerIds.includes(currentPlayerId)
+      ));
 
   // Handlers
   const handleChooseStar = async (useStar: boolean) => {
@@ -367,10 +417,13 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         if (localStarActive) updatePlayerScore(activePlayerId, -basePts);
         if (players.length > 1) {
           setLocalSubPhase("STEAL_OPEN");
+          setLocalStealerId(null);
           setLocalStealAnswers({});
+          setLocalStealSkippedIds([]);
+          setLocalStealRemainingOnBuzz(30);
           setLocalTimeRem(30);
           setLocalResultMsg(
-            `❌ Chưa chính xác! Tất cả thí sinh khác có 30 giây trả lời cướp điểm (50% = ${stealPts}đ, mỗi người 1 lần)!`
+            `❌ Chưa chính xác! Mở chuông cướp điểm 30 giây (+${stealPts}đ) — mỗi người bấm tối đa 1 lần, đúng là dừng!`
           );
         } else {
           setLocalSubPhase("REVEAL");
@@ -386,14 +439,18 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
         await onOlympiaAction("VD_STEAL_ANSWER", { answer: answerVal, isCorrect });
         return;
       }
-      const soloStealer = players.find((p) => p.id !== activePlayerId) || players[0];
+      const soloStealer =
+        players.find((p) => p.id === localStealerId) ||
+        players.find((p) => p.id !== activePlayerId && !localStealAnswers[p.id]);
       const ansStr = typeof answerVal === "string" ? answerVal : JSON.stringify(answerVal);
       setLocalStealerOption(ansStr);
       if (soloStealer) {
-        setLocalStealAnswers((prev) => ({
-          ...prev,
+        const nextStealAnswers = {
+          ...localStealAnswers,
           [soloStealer.id]: { answer: ansStr, isCorrect },
-        }));
+        };
+        setLocalStealAnswers(nextStealAnswers);
+        setLocalStealerId(null);
         if (isCorrect) {
           sound.playCorrect();
           updatePlayerScore(soloStealer.id, stealPts);
@@ -401,9 +458,23 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
           setLocalResultMsg(
             `⚡ CƯỚP ĐIỂM THÀNH CÔNG! ${soloStealer.name} lấy +${stealPts}đ từ ${activePlayer?.name}!`
           );
+          setLocalSubPhase("REVEAL");
+          setLocalTimeRem(6);
+          return;
         } else {
           sound.playWrong();
           updatePlayerScore(soloStealer.id, -stealPts);
+          const hasRemainingStealer = players.some(
+            (p) => p.id !== activePlayerId && !nextStealAnswers[p.id]
+          );
+          if (hasRemainingStealer && localStealRemainingOnBuzz > 0) {
+            setLocalSubPhase("STEAL_OPEN");
+            setLocalTimeRem(localStealRemainingOnBuzz);
+            setLocalResultMsg(
+              `❌ ${soloStealer.name} trả lời sai (-${stealPts}đ) và mất quyền ở câu này! Chuông mở lại (${localStealRemainingOnBuzz}s) cho thí sinh khác!`
+            );
+            return;
+          }
           setLocalResultMsg(
             `❌ CƯỚP ĐIỂM THẤT BẠI! ${soloStealer.name} bị trừ -${stealPts}đ! Đáp án đúng: ${currentQ.correctAnswer}`
           );
@@ -426,12 +497,26 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
       await onOlympiaAction("VD_STEAL_BUZZ");
       return;
     }
-    const candidate = players.find((p) => p.id !== activePlayerId);
+    const candidate = players.find((p) => p.id !== activePlayerId && !localStealAnswers[p.id]);
     if (!candidate) return;
+    setLocalStealRemainingOnBuzz(Math.max(1, localTimeRem));
     setLocalStealerId(candidate.id);
     setLocalSubPhase("STEAL_ANSWER");
     setLocalTimeRem(15);
     setLocalResultMsg(`🔔 ${candidate.name} bấm chuông cướp điểm! (15 giây chọn đáp án)`);
+  };
+
+  const handleStealSkip = async () => {
+    if (!canIClickSkip) return;
+    sound.playClick();
+    if (isMultiplayer && onOlympiaAction) {
+      await onOlympiaAction("VD_STEAL_SKIP");
+      return;
+    }
+    setLocalStealSkippedIds(otherPlayers.map((p) => p.id));
+    setLocalSubPhase("REVEAL");
+    setLocalTimeRem(6);
+    setLocalResultMsg(`⏭️ Đã bỏ qua quyền cướp điểm. Đáp án đúng: ${currentQ.correctAnswer}`);
   };
 
   const handleStealAnswer = (opt: string) => {
@@ -455,7 +540,7 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
             </span>
           </div>
           <p className="text-[11px] font-bold text-slate-500 mt-1">
-            ⭐ Mỗi thí sinh có {questionsPerPlayer} câu hỏi ưu tiên (tối đa 2 Ngôi sao hy vọng). Nếu sai, tất cả thí sinh khác có 30s trả lời cướp 50% điểm ({stealPts}đ), mỗi người 1 lần!
+            ⭐ Mỗi thí sinh có {questionsPerPlayer} câu hỏi ưu tiên (tối đa 2 Ngôi sao hy vọng). Nếu sai, thí sinh khác bấm chuông cướp 50% điểm ({stealPts}đ), mỗi người 1 lần — ai trả lời đúng sẽ dừng ngay!
           </p>
         </div>
 
@@ -627,28 +712,49 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
                         </div>
                       )}
 
-                      {/* STEAL BUZZER BUTTON (30s window, each other player can buzz & answer 1 time) */}
+                      {/* STEAL BUZZER + SKIP BUTTONS (30s window, skip immediately advances when all remaining skip) */}
                       {subPhase === "STEAL_OPEN" && (
-                        <button
-                          type="button"
-                          disabled={!canIClickSteal}
-                          onClick={handleStealBuzz}
-                          className={cn(
-                            "w-full py-3.5 px-6 rounded-full border-2 border-black font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-[0_3px_0_#000]",
-                            canIClickSteal
-                              ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer animate-pulse active:translate-y-[2px]"
-                              : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
+                        <div className="w-full flex flex-col sm:flex-row gap-2.5">
+                          <button
+                            type="button"
+                            disabled={!canIClickSteal}
+                            onClick={handleStealBuzz}
+                            className={cn(
+                              "flex-1 py-3.5 px-5 rounded-full border-2 border-black font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-[0_3px_0_#000]",
+                              canIClickSteal
+                                ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer animate-pulse active:translate-y-[2px]"
+                                : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
+                            )}
+                          >
+                            <Bell className={cn("w-5 h-5 shrink-0", canIClickSteal && "animate-bounce")} />
+                            <span>
+                              {currentPlayerId === activePlayerId
+                                ? `⏳ Chờ thí sinh khác (${timeRemaining}s) — ${stealDoneCount}/${otherPlayers.length} xong`
+                                : hasAlreadyStolen
+                                ? `❌ Đã hết lượt cướp điểm (${timeRemaining}s)`
+                                : hasAlreadySkipped
+                                ? `⏭️ Bạn đã bỏ qua (${stealDoneCount}/${otherPlayers.length}) — ${timeRemaining}s`
+                                : `🔔 CƯỚP ĐIỂM (+${stealPts}đ) — ${timeRemaining}s`}
+                            </span>
+                          </button>
+
+                          {(!isMultiplayer || currentPlayerId !== activePlayerId) && (
+                            <button
+                              type="button"
+                              disabled={!canIClickSkip}
+                              onClick={handleStealSkip}
+                              className={cn(
+                                "sm:w-auto w-full py-3.5 px-5 rounded-full border-2 font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all shrink-0",
+                                canIClickSkip
+                                  ? "bg-white hover:bg-slate-100 text-slate-900 border-black shadow-[0_3px_0_#000] cursor-pointer active:translate-y-[2px]"
+                                  : "bg-slate-100 text-slate-400 border-slate-300 cursor-not-allowed"
+                              )}
+                            >
+                              <ArrowRight className="w-4 h-4 shrink-0" />
+                              <span>{hasAlreadySkipped ? "Đã bỏ qua" : "Bỏ qua"}</span>
+                            </button>
                           )}
-                        >
-                          <Bell className={cn("w-5 h-5", canIClickSteal && "animate-bounce")} />
-                          <span>
-                            {currentPlayerId === activePlayerId
-                              ? `⏳ Chờ thí sinh khác bấm chuông (${timeRemaining}s) — ${stealAnsweredCount}/${otherPlayers.length}`
-                              : hasAlreadyStolen
-                              ? `✅ Bạn đã sử dụng lượt cướp điểm (${timeRemaining}s)`
-                              : `🔔 BẤM CHUÔNG CƯỚP ĐIỂM (+${stealPts}đ) — ${timeRemaining}s`}
-                          </span>
-                        </button>
+                        </div>
                       )}
 
                       {subPhase === "STEAL_ANSWER" && stealerPlayer && (
