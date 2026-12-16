@@ -190,24 +190,48 @@ export function isVietnameseAnswerMatch(
   return false;
 }
 
-export function shuffleQuestionOptions<T extends { type?: string; options?: string[] }>(questions: T[]): T[] {
-  return questions.map((q) => {
-    const qType = q.type || "SINGLE";
-    if ((qType !== "SINGLE" && qType !== "MULTIPLE") || !Array.isArray(q.options) || q.options.length <= 1) {
-      return q;
+export function resolveVeDichQuestion<T extends { starQuestion?: any; points?: number; timeLimit?: number }>(
+  baseQ: T | null | undefined,
+  starActive: boolean
+): T | undefined {
+  if (!baseQ) return undefined;
+  if (starActive && baseQ.starQuestion && typeof baseQ.starQuestion === "object") {
+    return {
+      ...baseQ,
+      ...baseQ.starQuestion,
+      points: baseQ.points,
+      timeLimit: baseQ.timeLimit,
+    };
+  }
+  return baseQ;
+}
+
+export function shuffleQuestionOptions<T extends { type?: string; options?: string[]; starQuestion?: any }>(questions: T[]): T[] {
+  const shuffleSingle = (item: any) => {
+    const qType = item?.type || "SINGLE";
+    if ((qType !== "SINGLE" && qType !== "MULTIPLE") || !Array.isArray(item.options) || item.options.length <= 1) {
+      return item;
     }
 
-    const hasPositionalOpt = q.options.some((opt) =>
+    const hasPositionalOpt = item.options.some((opt: any) =>
       /(tất cả.*đúng|cả [a-d]|phương án trên|đáp án trên|tất cả các ý)/i.test(String(opt || ""))
     );
-    if (hasPositionalOpt) return q;
+    if (hasPositionalOpt) return item;
 
-    const shuffled = [...q.options];
+    const shuffled = [...item.options];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    return { ...q, options: shuffled };
+    return { ...item, options: shuffled };
+  };
+
+  return questions.map((q) => {
+    const updated = shuffleSingle(q);
+    if (updated.starQuestion && typeof updated.starQuestion === "object") {
+      return { ...updated, starQuestion: shuffleSingle(updated.starQuestion) };
+    }
+    return updated;
   });
 }
 

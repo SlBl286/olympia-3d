@@ -61,6 +61,9 @@ export interface Question {
     responseTime: number;
     isCorrect: boolean;
   }[];
+
+  // Specific to Ve Dich: harder variant used when player activates Ngôi sao hy vọng
+  starQuestion?: Omit<Question, "id" | "round" | "starQuestion">;
 }
 
 export interface CNVData {

@@ -129,8 +129,36 @@ const ANTI_BIAS_CRAFT_RULES = `CHUẨN KỸ THUẬT RA ĐỀ CAO CẤP (CHỐNG 
 - Cân bằng độ dài 4 phương án (SINGLE/MULTIPLE): KHÔNG viết đáp án đúng dài hơn hoặc chi tiết hơn hẳn 3 đáp án nhiễu.
 - Phương án nhiễu (distractors) phải CÙNG TRƯỜNG NGHĨA và hợp lý để đánh lừa nhẹ, KHÔNG dùng "Tất cả các đáp án trên" hay phương án vô lý cho có.
 - Với TYPE_ANSWER: luôn kèm "acceptedAnswers" gồm các cách gọi phổ biến/viết tắt/không dấu hợp lệ.
+- Với REORDER (sắp xếp): TUYỆT ĐỐI KHÔNG ghi kèm năm, mốc thời gian, số thứ tự hay số liệu đo lường vào trong từng mục của "options" / "correctOrder" (VD CẤM: "Chiến thắng Điện Biên Phủ (1954)", "1. Khởi nghĩa Hai Bà Trưng", "Sông Nile (6.650 km)"; PHẢI viết gọn chỉ tên sự kiện/đối tượng: "Chiến thắng Điện Biên Phủ", "Khởi nghĩa Hai Bà Trưng", "Sông Nile" và đưa năm/số liệu vào "explanation").
 - Với RANGE: luôn kèm "rangeTiers" hợp lý (VD: 2-3 nấc sai số 0.8 / 0.6 / 0.4) để người chơi đoán gần vẫn có điểm kịch tính.
 - Với explanation: viết ngắn gọn 1-2 câu kiểu "À há!" (nêu 1 chi tiết đắt giá ít người biết), không lặp lại nguyên văn câu hỏi.`;
+
+/**
+ * Strip accidental year/order/metric spoilers from REORDER items
+ * (e.g. "Điện Biên Phủ (1954)" -> "Điện Biên Phủ", "1. Sự kiện A" -> "Sự kiện A")
+ * while preserving items if stripping would create duplicates or empty strings.
+ */
+function stripReorderSpoilers(items: string[]): string[] {
+  const cleaned = items.map((item) =>
+    item
+      .replace(/^\s*(?:#?\d+\s*[.):\-]\s*|Bước\s+\d+\s*[:.\-]\s*)/i, "")
+      .replace(/\s*[\(\[]\s*(?:năm\s*|từ\s*|khoảng\s*|thế kỷ\s*|TK\s*)?\d[\d.,\s\-–]*(?:năm|km|m|kg|tấn|tỷ|triệu|%|°C|s)?\s*[\)\]]\s*$/i, "")
+      .trim()
+  );
+  const allValid = cleaned.every((s) => s.length >= 2);
+  const allUnique = new Set(cleaned.map((s) => s.toLowerCase())).size === cleaned.length;
+  return allValid && allUnique ? cleaned : items;
+}
+
+/**
+ * Guarantee identical point distribution for every player in Về Đích
+ * regardless of per-player question count (e.g. 2/player -> [20, 30], 3/player -> [20, 20, 30]).
+ */
+function getVeDichSlotPoints(slotIdx: number, perPlayer: number): 20 | 30 {
+  if (perPlayer <= 1) return 20;
+  if (perPlayer === 2) return slotIdx % 2 === 0 ? 20 : 30;
+  return slotIdx < Math.ceil(perPlayer / 2) ? 20 : 30;
+}
 
 const DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com";
 const DEFAULT_DEEPSEEK_MODEL = "deepseek-chat";
@@ -1127,7 +1155,21 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
       "rangeTolerance": 3,
       "timeLimit": 20,
       "points": 20 hoặc 30,
-      "explanation": "Giải thích sâu sắc/thú vị (1-2 câu)"
+      "explanation": "Giải thích sâu sắc/thú vị (1-2 câu)",
+      "starQuestion": {
+        "prompt": "Câu hỏi KHÓ / CHUYÊN SÂU hơn (cùng gói điểm) dùng khi thí sinh đặt NGÔI SAO HY VỌNG",
+        "type": "SINGLE" hoặc "MULTIPLE" hoặc "REORDER" hoặc "RANGE" hoặc "TYPE_ANSWER",
+        "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
+        "correctAnswer": "Đáp án đúng",
+        "correctAnswers": ["Đáp án 1", "Đáp án 2"],
+        "acceptedAnswers": ["từ đồng nghĩa"],
+        "correctOrder": ["Mục 1", "Mục 2", "Mục 3", "Mục 4"],
+        "rangeMin": 1900,
+        "rangeMax": 2000,
+        "rangeCorrect": 1954,
+        "rangeTolerance": 3,
+        "explanation": "Giải thích sâu sắc (1-2 câu)"
+      }
     }
   ]
 }
@@ -1145,7 +1187,10 @@ QUY TẮC BẮT BUỘC:
    - ĐẶC BIỆT CHO TĂNG TỐC ("tangToc"):
      + BẮT BUỘC có ít nhất 1 câu dạng "ĐÂY LÀ GÌ?" kiểu video gợi ý tuần tự: đặt "mediaType": "CLUE_VIDEO", "type": "TYPE_ANSWER", kèm mảng "videoClues" gồm 4-5 dữ kiện ngắn xếp từ khó/trừu tượng đến rõ dần (mỗi dữ kiện mở ra theo thời gian 30s) và "imageQuery" chính xác để làm ảnh nền mờ dần!
      + BẮT BUỘC có ít nhất 1 câu HỎI ĐOÁN QUY LUẬT (tìm số tiếp theo của dãy số, quy luật chữ cái, quy luật logic/biến đổi, đặt "type": "TYPE_ANSWER" hoặc "SINGLE" kèm giải thích quy luật rõ ràng).
-4. Vòng Về Đích ("veDich"): xen kẽ câu 20 điểm (timeLimit: 20) và câu 30 điểm (timeLimit: 30).
+4. Vòng Về Đích ("veDich"): mỗi câu PHẢI có 2 phiên bản:
+   - Câu chính (mức độ bình thường/vừa phải) dùng khi thí sinh KHÔNG đặt Ngôi sao hy vọng.
+   - "starQuestion" (mức độ KHÓ, suy luận sâu hoặc kiến thức chuyên sâu ít người biết) dùng khi thí sinh ĐẶT Ngôi sao hy vọng.
+   - Phân bổ gói 20 điểm (timeLimit: 20) và 30 điểm (timeLimit: 30) đều cho mỗi người chơi.
 5. CHỐNG TRÙNG LẶP & KIỂM CHỨNG: Mỗi câu hỏi ở cả 4 vòng phải khai thác ý khác nhau hoàn toàn, đáp án chính xác 100%.
 6. NGÔN NGỮ TỰ NHIÊN & TÊN RIÊNG CHUẨN: Giữ nguyên tên gốc tiếng Anh/quốc tế cho tên phim, bài hát quốc tế, thuật ngữ quen thuộc; KHÔNG dịch word-by-word tối nghĩa.
 7. ${vibeInstruction}
@@ -1197,7 +1242,7 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
       const extraVdPromises = extraVdBatches.map((batchSize, bIdx) => {
         const vdTopic = req.roundTopics?.veDich || topic;
         const batchAngles = pickRandomAngles(4).join(", ");
-        const vdSys = `Bạn là ban cố vấn Olympia. Hãy tạo ĐÚNG ${batchSize} câu hỏi Vòng 4 (Về Đích) hoàn toàn khác nhau, bằng Tiếng Việt, trả về JSON thuần túy dạng: { "veDich": [ ... ] } với cấu trúc mỗi phần tử giống hệt schema veDich (prompt, category, type: SINGLE/MULTIPLE/REORDER/RANGE/TYPE_ANSWER, mediaType, imageQuery, options, correctAnswer, correctAnswers, acceptedAnswers, correctOrder, rangeMin, rangeMax, rangeCorrect, rangeTolerance, timeLimit: 20 hoặc 30, points: 20 hoặc 30, explanation).`;
+        const vdSys = `Bạn là ban cố vấn Olympia. Hãy tạo ĐÚNG ${batchSize} câu hỏi Vòng 4 (Về Đích) hoàn toàn khác nhau, bằng Tiếng Việt, trả về JSON thuần túy dạng: { "veDich": [ ... ] } với cấu trúc mỗi phần tử giống hệt schema veDich (prompt, category, type, mediaType, imageQuery, options, correctAnswer, correctAnswers, acceptedAnswers, correctOrder, rangeMin, rangeMax, rangeCorrect, rangeTolerance, timeLimit: 20 hoặc 30, points: 20 hoặc 30, explanation, VÀ "starQuestion": { prompt, type, options, correctAnswer, correctAnswers, acceptedAnswers, correctOrder, rangeMin, rangeMax, rangeCorrect, rangeTolerance, explanation } là phiên bản câu KHÓ khi đặt Ngôi sao hy vọng).`;
         const vdPrompt = `Tạo ĐÚNG ${batchSize} câu hỏi Về Đích mới lạ (lô #${bIdx + 2}, Session #${sessionNonce}-${bIdx}) cho chủ đề: "${vdTopic}". Độ khó: ${difficulty}. Ưu tiên góc tiếp cận: ${batchAngles}. Đa dạng dạng câu hỏi.${blacklistAns ? ` CẤM lặp lại các đáp án: [${blacklistAns}].` : ""}`;
         return callAIProvider(vdPrompt, vdSys, provider, apiKey, model).catch(() => null);
       });
@@ -1224,7 +1269,8 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
           idPrefix: string,
           idx: number,
           defaultTime: number,
-          defaultPoints: number
+          defaultPoints: number,
+          allowStarNested: boolean = true
         ): Question => {
           const qType =
             (round === "TANG_TOC" || round === "VE_DICH") &&
@@ -1287,16 +1333,13 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
             correctAnswers = resolvedMulti;
             correctAnswer = resolvedMulti.join(", ");
           } else if (qType === "REORDER") {
-            const order =
+            const rawOrder =
               Array.isArray(q.correctOrder) && q.correctOrder.length > 0
                 ? q.correctOrder.map((o: any) => String(o ?? "").trim()).filter(Boolean)
                 : rawOptions;
+            const order = stripReorderSpoilers(rawOrder);
             correctOrder = order;
-            options =
-              rawOptions.length === order.length &&
-              order.every((it: string) => rawOptions.some((o) => o.toLowerCase() === it.toLowerCase()))
-                ? rawOptions
-                : [...order].sort(() => Math.random() - 0.5);
+            options = [...order].sort(() => Math.random() - 0.5);
             correctAnswer = order.join(" ➔ ");
           } else if (qType === "RANGE") {
             const rawCorrect = Number(q.rangeCorrect ?? q.correctAnswer ?? 50);
@@ -1335,6 +1378,21 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
               ? "CLUE_VIDEO"
               : "NONE";
 
+          let normalizedStarQuestion: Question["starQuestion"] | undefined;
+          if (allowStarNested && round === "VE_DICH" && q.starQuestion && typeof q.starQuestion === "object" && q.starQuestion.prompt) {
+            const normStar = normalizeOlympiaQuestion(
+              { ...q.starQuestion, category: q.starQuestion.category || q.category },
+              "VE_DICH",
+              `${idPrefix}-star`,
+              idx,
+              timeLimit,
+              points,
+              false
+            );
+            const { id: _id, round: _r, starQuestion: _sq, ...starRest } = normStar;
+            normalizedStarQuestion = starRest;
+          }
+
           return {
             id: `${idPrefix}-${Date.now()}-${idx}`,
             round,
@@ -1366,6 +1424,7 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
             timeLimit,
             points,
             explanation: String(q.explanation || "").trim(),
+            ...(normalizedStarQuestion ? { starQuestion: normalizedStarQuestion } : {}),
           };
         };
 
@@ -1454,7 +1513,13 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
 
         const finalKd = questions.filter((q) => q.round === "KHOI_DONG").slice(0, kdCount);
         const finalTt = questions.filter((q) => q.round === "TANG_TOC").slice(0, ttCount);
-        const finalVd = questions.filter((q) => q.round === "VE_DICH").slice(0, vdCount);
+        const finalVd = questions
+          .filter((q) => q.round === "VE_DICH")
+          .slice(0, vdCount)
+          .map((q, idx) => {
+            const pts = getVeDichSlotPoints(idx % vdConfig.perPlayer, vdConfig.perPlayer);
+            return { ...q, points: pts, timeLimit: pts };
+          });
         questions = shuffleQuestionOptions([...finalKd, ...finalTt, ...finalVd]);
 
         // Automatically fetch and attach real YouTube links for music questions in Olympia rounds
@@ -1913,7 +1978,8 @@ function generateSmartFallback(
   const totalCount = Math.max(12, count || 16);
   const kdCount = Math.max(1, olympiaCounts?.khoiDong ?? Math.round((totalCount - 4) * 0.45));
   const ttCount = Math.max(1, olympiaCounts?.tangToc ?? Math.round((totalCount - 4) * 0.28));
-  const vdCount = resolveVeDichGenerationCount(olympiaCounts).totalQuestions;
+  const vdConfig = resolveVeDichGenerationCount(olympiaCounts);
+  const vdCount = vdConfig.totalQuestions;
 
   const kdPool = [
     {
@@ -2063,6 +2129,8 @@ function generateSmartFallback(
 
   for (let i = 0; i < vdCount; i++) {
     const item = shuffledVd[i % shuffledVd.length];
+    const starItem = shuffledVd[(i + 1) % shuffledVd.length];
+    const pts = getVeDichSlotPoints(i % vdConfig.perPlayer, vdConfig.perPlayer);
     questions.push({
       id: `fb-vd-${Date.now()}-${i}`,
       round: "VE_DICH",
@@ -2075,9 +2143,19 @@ function generateSmartFallback(
       youtubeStart: (item as any).youtubeStart || 0,
       youtubeEnd: (item as any).youtubeEnd || 30,
       youtubeAutoplay: true,
-      timeLimit: 20,
-      points: i % 2 === 0 ? 20 : 30,
+      timeLimit: pts,
+      points: pts,
       explanation: "Câu hỏi Về đích mang tính chất quyết định cục diện trận đấu.",
+      starQuestion: {
+        type: "SINGLE",
+        prompt: `[Ngôi sao hy vọng] ${starItem.prompt}`,
+        category: starItem.category,
+        options: starItem.options,
+        correctAnswer: starItem.correctAnswer,
+        timeLimit: pts,
+        points: pts,
+        explanation: "Câu hỏi Ngôi sao hy vọng nâng cao (nhân đôi điểm số nếu trả lời đúng).",
+      },
     });
   }
 

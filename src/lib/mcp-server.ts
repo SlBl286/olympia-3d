@@ -73,6 +73,7 @@ const QUIZ_SCHEMA_DOC = `# Olympia 3D Quiz Schema Reference
 - imageEffect?: "NONE" | "BLUR" | "PIXEL" (great for Tăng Tốc / visual guessing)
 - videoClues?: string[] (4-5 progressive image URLs for CLUE_VIDEO "Đây là gì?", from vague to clear)
 - youtubeUrl?: string, youtubeStart?: number, youtubeEnd?: number, youtubeAutoplay?: boolean, youtubeSpoilerMask?: boolean
+- starQuestion?: Omit<Question, "id" | "round" | "starQuestion"> (for VE_DICH: harder question variant shown when player activates Ngôi sao hy vọng)
 - explanationMediaType?: "NONE" | "IMAGE" | "YOUTUBE"
 - explanationImageUrl?: string, explanationYoutubeUrl?: string, explanationYoutubeStart?: number, explanationYoutubeEnd?: number
 
@@ -438,6 +439,14 @@ function sanitizeQuestions(rawQuestions: any[], format: string, defaultTime: num
       clean.options = [...clean.correctOrder].sort(() => Math.random() - 0.5);
     }
 
+    if (round === "VE_DICH" && q.starQuestion && typeof q.starQuestion === "object" && q.starQuestion.prompt) {
+      const [sanitizedStar] = sanitizeQuestions([{ ...q.starQuestion, round: "VE_DICH", points: clean.points, timeLimit: clean.timeLimit }], "OLYMPIA", defaultTime);
+      if (sanitizedStar) {
+        const { id: _id, round: _r, ...starRest } = sanitizedStar;
+        clean.starQuestion = starRest;
+      }
+    }
+
     return clean;
   });
 }
@@ -548,6 +557,15 @@ async function lintQuizDraft(args: {
     } else if (qType === "REORDER") {
       if (!Array.isArray(q.correctOrder) || q.correctOrder.length < 3) {
         errors.push(`${label} (REORDER): Cần mảng correctOrder có ít nhất 3 mục.`);
+      } else {
+        const hasSpoiler = q.correctOrder.some((item: any) =>
+          /[\(\[]\s*(?:năm\s*)?\d{2,4}[^\)\]]*[\)\]]|^\s*\d+\s*[.)]\s+/i.test(String(item || ""))
+        );
+        if (hasSpoiler) {
+          warnings.push(
+            `${label} (REORDER): Không ghi kèm năm, số thứ tự hoặc số liệu trong các mục sắp xếp (tránh lộ đáp án).`
+          );
+        }
       }
     } else if (qType === "RANGE") {
       if (q.rangeMin === undefined || q.rangeMax === undefined || q.rangeCorrect === undefined) {
@@ -1095,7 +1113,7 @@ Quy trình bắt buộc:
    - Vòng 1 (KHOI_DONG): 12 câu nhanh gọn (10 điểm, 15–20s), đa dạng lĩnh vực, pha trộn câu SINGLE và 1–2 câu có ảnh/âm nhạc (dùng 'search_youtube' hoặc 'search_image' để lấy link thật).
    - Vòng 2 (VUOT_CNV / cnvData): 1 từ khóa chính ấn tượng (2–4 tiếng), 5 hàng ngang suy luận 3 tầng (hàng 1–2 gián tiếp, KHÔNG trùng bất kỳ từ nào với từ khóa chính) + 1 ảnh bối cảnh tìm qua 'search_image'.
    - Vòng 3 (TANG_TOC): 4 câu (40 điểm, 30s) gồm đủ 4 dạng đặc sản: (1) Tư duy/Quy luật TYPE_ANSWER, (2) Sắp xếp REORDER, (3) Ảnh mờ/pixel BLUR/PIXEL tìm qua 'search_image', (4) Video/Chuỗi gợi ý "Đây là gì?" CLUE_VIDEO (4–5 ảnh từ mờ đến rõ tìm qua 'search_image').
-   - Vòng 4 (VE_DICH): Mặc định 14 câu (đủ cho 4–7 người chơi, mỗi người 2 câu; hoặc số người tối đa × số câu/người nếu người dùng yêu cầu riêng), gồm gói 20 điểm và 30 điểm, 20–30s, đa dạng TYPE_ANSWER (kèm acceptedAnswers), MULTIPLE, RANGE (kèm rangeTiers), có giải thích "À há!" 1–2 câu.
+   - Vòng 4 (VE_DICH): Mặc định 14 câu (đủ cho 4–7 người chơi, mỗi người 2 câu; hoặc số người tối đa × số câu/người nếu người dùng yêu cầu riêng), gồm gói 20 điểm và 30 điểm chia đều cho từng người chơi, 20–30s, đa dạng TYPE_ANSWER (kèm acceptedAnswers), MULTIPLE, RANGE (kèm rangeTiers), có giải thích "À há!" 1–2 câu. Mỗi câu Về Đích nên kèm thêm "starQuestion" (câu hỏi khó/chuyên sâu hơn dùng khi thí sinh đặt Ngôi sao hy vọng, còn câu chính là mức bình thường).
 3. Gọi 'validate_quiz' để đạt điểm chất lượng ≥ 90/100 trước khi lưu.
 4. Gọi 'create_quiz' để lưu thẳng vào tài khoản của tôi!`,
               },

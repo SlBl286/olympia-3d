@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { DEFAULT_ROOMS } from "@/data/defaultRooms";
-import { normalizeCnvAnswer, isVietnameseAnswerMatch, shuffleQuestionOptions } from "@/lib/utils";
+import { normalizeCnvAnswer, isVietnameseAnswerMatch, shuffleQuestionOptions, resolveVeDichQuestion } from "@/lib/utils";
 
 const ROOM_EMPTY_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const PLAYER_REJOIN_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -559,17 +559,42 @@ export async function PUT(request: Request) {
             oly.phaseStartTime = announceEndMs;
             oly.phaseDuration = 20;
             oly.buzzOpenAt = 0;
+            oly.kdBuzzes = [];
           }
-          const elapsed = Math.max(0, (nowMs - (oly.phaseStartTime || nowMs)) / 1000);
-          const mainRem = Math.max(1, Math.ceil((oly.phaseDuration || 20) - elapsed));
-          oly.mainRemainingOnBuzz = mainRem;
-          oly.subPhase = "BUZZED";
-          oly.answeringPlayerId = actorId;
-          oly.buzzOpenAt = 0;
-          oly.phaseStartTime = nowMs;
-          oly.phaseDuration = 5;
-          const p = players.find((x: any) => x.id === actorId);
-          oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có 5 giây để chọn đáp án)`;
+          if (!Array.isArray(oly.kdBuzzes)) oly.kdBuzzes = [];
+          const alreadyBuzzed = oly.kdBuzzes.some((b: any) => b.playerId === actorId);
+          if (!alreadyBuzzed) {
+            const elapsedMs = Math.max(0, Math.round(nowMs - (oly.phaseStartTime || nowMs)));
+            oly.kdBuzzes.push({ playerId: actorId, reactionMs: elapsedMs });
+          }
+
+          const attemptedIds: string[] = oly.attemptedPlayerIds || [];
+          const eligibleHumanPlayers = players.filter(
+            (p: any) => !String(p.id).startsWith("bot-") && !attemptedIds.includes(p.id)
+          );
+          const allEligibleBuzzed =
+            eligibleHumanPlayers.length > 0 &&
+            eligibleHumanPlayers.every((p: any) => oly.kdBuzzes.some((b: any) => b.playerId === p.id));
+
+          if (allEligibleBuzzed) {
+            const sortedBuzzes = [...oly.kdBuzzes]
+              .filter((b: any) => !attemptedIds.includes(b.playerId))
+              .sort((a: any, b: any) => a.reactionMs - b.reactionMs);
+            const fastest = sortedBuzzes[0];
+            if (fastest) {
+              const elapsedSec = Math.max(0, (nowMs - (oly.phaseStartTime || nowMs)) / 1000);
+              const mainRem = Math.max(0, Math.ceil((oly.phaseDuration || 20) - elapsedSec));
+              oly.mainRemainingOnBuzz = mainRem;
+              oly.kdBuzzes = sortedBuzzes;
+              oly.subPhase = "BUZZED";
+              oly.answeringPlayerId = fastest.playerId;
+              oly.buzzOpenAt = 0;
+              oly.phaseStartTime = nowMs;
+              oly.phaseDuration = 5;
+              const p = players.find((x: any) => x.id === fastest.playerId);
+              oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông nhanh nhất (${(fastest.reactionMs / 1000).toFixed(2)}s)!`;
+            }
+          }
         }
       } else if (subAction === "ANSWER" || subAction === "BUZZ_TIMEOUT") {
         if (oly.round === "KHOI_DONG" && oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
@@ -612,13 +637,26 @@ export async function PUT(request: Request) {
             const failed = players.find((p: any) => p.id === activeId);
             const mainRem = oly.mainRemainingOnBuzz ?? 0;
 
-            if (attempted.length >= players.length || mainRem <= 0) {
+            const remainingBuzzes = (oly.kdBuzzes || [])
+              .filter((b: any) => !attempted.includes(b.playerId))
+              .sort((a: any, b: any) => a.reactionMs - b.reactionMs);
+
+            if (remainingBuzzes.length > 0) {
+              const nextBuzzer = remainingBuzzes[0];
+              oly.subPhase = "BUZZED";
+              oly.answeringPlayerId = nextBuzzer.playerId;
+              oly.phaseStartTime = Date.now();
+              oly.phaseDuration = 5;
+              const nextP = players.find((p: any) => p.id === nextBuzzer.playerId);
+              oly.statusMessage = `🔔 ${nextP?.name || "Thí sinh"} bấm nhanh tiếp theo (${(nextBuzzer.reactionMs / 1000).toFixed(2)}s)!`;
+            } else if (attempted.length >= players.length || mainRem <= 0) {
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = 6;
               oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else {
               const openAt = Date.now() + 450;
+              oly.kdBuzzes = [];
               oly.subPhase = "OPEN";
               oly.buzzOpenAt = openAt;
               oly.phaseStartTime = openAt;
@@ -635,29 +673,33 @@ export async function PUT(request: Request) {
             if (oly.subPhase === "ANNOUNCE") {
               oly.subPhase = "OPEN";
               oly.buzzOpenAt = 0;
+              oly.kdBuzzes = [];
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = 20;
               oly.mainRemainingOnBuzz = 20;
               oly.statusMessage = "⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!";
             } else if (oly.subPhase === "OPEN") {
-              if (!oly.tangToc?.scoresApplied) {
-                const ttAnsMap = oly.tangToc?.answers || {};
-                for (const [pid, rec] of Object.entries<any>(ttAnsMap)) {
-                  if (rec?.isCorrect && rec?.points > 0) {
-                    const pIdx = players.findIndex((p: any) => p.id === pid);
-                    if (pIdx !== -1) {
-                      players[pIdx].score = (players[pIdx].score || 0) + rec.points;
-                      players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
-                    }
-                  }
-                }
-                if (!oly.tangToc) oly.tangToc = { answers: {} };
-                oly.tangToc.scoresApplied = true;
+              const attemptedIds: string[] = oly.attemptedPlayerIds || [];
+              const sortedBuzzes = [...(oly.kdBuzzes || [])]
+                .filter((b: any) => !attemptedIds.includes(b.playerId))
+                .sort((a: any, b: any) => a.reactionMs - b.reactionMs);
+              if (sortedBuzzes.length > 0) {
+                const fastest = sortedBuzzes[0];
+                oly.kdBuzzes = sortedBuzzes;
+                oly.mainRemainingOnBuzz = 0;
+                oly.subPhase = "BUZZED";
+                oly.answeringPlayerId = fastest.playerId;
+                oly.buzzOpenAt = 0;
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 5;
+                const p = players.find((x: any) => x.id === fastest.playerId);
+                oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông nhanh nhất (${(fastest.reactionMs / 1000).toFixed(2)}s)!`;
+              } else {
+                oly.subPhase = "REVEAL";
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 6;
+                oly.statusMessage = `⏰ Hết 20 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               }
-              oly.subPhase = "REVEAL";
-              oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 6;
-              oly.statusMessage = `⏰ Hết 20 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else if (oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
               const activeId = oly.answeringPlayerId;
               const pIdx = players.findIndex((p: any) => p.id === activeId);
@@ -669,13 +711,26 @@ export async function PUT(request: Request) {
               oly.answeringPlayerId = null;
               const failed = players.find((p: any) => p.id === activeId);
               const mainRem = oly.mainRemainingOnBuzz ?? 0;
-              if (attempted.length >= players.length || mainRem <= 0) {
+              const remainingBuzzes = (oly.kdBuzzes || [])
+                .filter((b: any) => !attempted.includes(b.playerId))
+                .sort((a: any, b: any) => a.reactionMs - b.reactionMs);
+
+              if (remainingBuzzes.length > 0) {
+                const nextBuzzer = remainingBuzzes[0];
+                oly.subPhase = "BUZZED";
+                oly.answeringPlayerId = nextBuzzer.playerId;
+                oly.phaseStartTime = Date.now();
+                oly.phaseDuration = 5;
+                const nextP = players.find((p: any) => p.id === nextBuzzer.playerId);
+                oly.statusMessage = `🔔 ${nextP?.name || "Thí sinh"} bấm nhanh tiếp theo (${(nextBuzzer.reactionMs / 1000).toFixed(2)}s)!`;
+              } else if (attempted.length >= players.length || mainRem <= 0) {
                 oly.subPhase = "REVEAL";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 6;
                 oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ)! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               } else {
                 const openAt = Date.now() + 450;
+                oly.kdBuzzes = [];
                 oly.subPhase = "OPEN";
                 oly.buzzOpenAt = openAt;
                 oly.phaseStartTime = openAt;
@@ -712,6 +767,7 @@ export async function PUT(request: Request) {
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 1.5;
                 oly.mainRemainingOnBuzz = 20;
+                oly.kdBuzzes = [];
                 oly.answeringPlayerId = null;
                 oly.attemptedPlayerIds = [];
                 oly.winnerPlayerId = null;
@@ -798,7 +854,8 @@ export async function PUT(request: Request) {
             resultMessage: null,
           };
           const turnIdx = vd.turnIdx || 0;
-          const currentQ = vdQuestions.length > 0 ? vdQuestions[turnIdx % vdQuestions.length] : null;
+          const baseQ = vdQuestions.length > 0 ? vdQuestions[turnIdx % vdQuestions.length] : null;
+          const currentQ = resolveVeDichQuestion(baseQ, Boolean(vd.starActive));
           const basePts = currentQ?.points || 20;
           const activeId = vd.activePlayerId || players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id;
           const activePlayer = players.find((p: any) => p.id === activeId);
@@ -985,7 +1042,8 @@ export async function PUT(request: Request) {
             return NextResponse.json({ success: false, message: "Không phải lượt của bạn" }, { status: 403 });
           }
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
-          const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const baseQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const currentQ = resolveVeDichQuestion(baseQ, Boolean(vd.starActive));
           const starsUsedByPlayer: Record<string, number> = { ...(vd.starsUsedByPlayer || {}) };
           const activePid = vd.activePlayerId || "";
           const usedCount = starsUsedByPlayer[activePid] || 0;
@@ -1017,7 +1075,8 @@ export async function PUT(request: Request) {
             return NextResponse.json({ success: false, message: "Không phải lượt của bạn" }, { status: 403 });
           }
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
-          const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const baseQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const currentQ = resolveVeDichQuestion(baseQ, Boolean(vd.starActive));
           const basePts = currentQ?.points || 20;
           const opt = body.answer !== undefined ? body.answer : String(body.option || "");
           const isCorrect =
@@ -1155,7 +1214,8 @@ export async function PUT(request: Request) {
           }
 
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
-          const currentQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const baseQ = vdQuestions[(vd.turnIdx || 0) % Math.max(1, vdQuestions.length)];
+          const currentQ = resolveVeDichQuestion(baseQ, Boolean(vd.starActive));
           const basePts = currentQ?.points || 20;
           const stealPts = Math.round(basePts * 0.5);
           const opt = body.answer !== undefined ? body.answer : String(body.option || "");

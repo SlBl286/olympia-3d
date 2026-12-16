@@ -64,6 +64,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   // Derived unified state (multiplayer server-authoritative vs local solo)
   const answeringPlayerId = isMultiplayer ? (oly?.answeringPlayerId ?? null) : localAnsweringPlayerId;
   const attemptedPlayerIds: string[] = isMultiplayer ? (oly?.attemptedPlayerIds || []) : localAttemptedPlayerIds;
+  const kdBuzzes: { playerId: string; reactionMs: number }[] = isMultiplayer ? (oly?.kdBuzzes || []) : [];
   const winnerPlayerId = isMultiplayer ? (oly?.winnerPlayerId ?? null) : localWinnerPlayerId;
   const selectedOption = isMultiplayer ? (oly?.selectedOption ?? null) : localSelectedOption;
   const isAnnouncingNext = isMultiplayer
@@ -468,6 +469,11 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                     const iAmAttempted = attemptedPlayerIds.includes(selfId);
                     const iAmAnswering = answeringPlayerId === selfId;
                     const iAmWinner = winnerPlayerId === selfId;
+                    const myBuzz = kdBuzzes.find((b) => b.playerId === selfId);
+                    const showBuzzLeaderboard =
+                      isMultiplayer &&
+                      kdBuzzes.length > 0 &&
+                      (Boolean(answeringPlayerId) || isQuestionFinished);
                     const canBuzz =
                       Boolean(selfId) &&
                       !isPaused &&
@@ -475,7 +481,92 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                       !isBuzzerSyncLocked &&
                       !isQuestionFinished &&
                       !iAmAttempted &&
+                      !myBuzz &&
                       answeringPlayerId === null;
+
+                    if (showBuzzLeaderboard) {
+                      const sortedBuzzes = [...kdBuzzes].sort((a, b) => a.reactionMs - b.reactionMs);
+                      return (
+                        <div className="w-full py-2 px-3 rounded-2xl bg-[#FFF8DB]/70 border-2 border-black shadow-[0_3px_0_#000] flex flex-col items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-4 w-full">
+                            {sortedBuzzes.map((buzz, bIdx) => {
+                              const p = players.find((x) => x.id === buzz.playerId);
+                              if (!p) return null;
+                              const isFastestActive = answeringPlayerId === p.id;
+                              const isBuzzWinner = winnerPlayerId === p.id;
+                              const isBuzzFailed = attemptedPlayerIds.includes(p.id);
+                              const secStr = `${(buzz.reactionMs / 1000).toFixed(2)}s`;
+
+                              return (
+                                <div
+                                  key={p.id}
+                                  className={cn(
+                                    "flex flex-col items-center transition-all duration-300",
+                                    isFastestActive
+                                      ? "scale-110 opacity-100"
+                                      : isBuzzWinner
+                                      ? "scale-105 opacity-100"
+                                      : "opacity-55"
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      "-mb-2 z-10 px-2 py-0.5 rounded-full border border-black text-[10px] font-black truncate max-w-[84px]",
+                                      isFastestActive
+                                        ? "bg-[#C7F284] text-black"
+                                        : isBuzzWinner
+                                        ? "bg-emerald-300 text-black"
+                                        : isBuzzFailed
+                                        ? "bg-[#FFA3A3] text-rose-950"
+                                        : "bg-white text-slate-800"
+                                    )}
+                                  >
+                                    {p.name}
+                                  </span>
+                                  <div className="relative">
+                                    <AvatarDisplay
+                                      avatar={p.avatar}
+                                      size="sm"
+                                      className={cn(
+                                        "w-12 h-12 rounded-full border-2 border-black shadow-sm transition-all",
+                                        isFastestActive &&
+                                          "ring-4 ring-[#C7F284] shadow-[0_0_14px_rgba(199,242,132,0.95)]",
+                                        isBuzzWinner && "ring-4 ring-emerald-400"
+                                      )}
+                                    />
+                                    <span className="absolute -top-1 -left-1.5 w-4 h-4 rounded-full bg-black text-white text-[9px] font-black flex items-center justify-center">
+                                      {bIdx + 1}
+                                    </span>
+                                    {isFastestActive && (
+                                      <span className="absolute -top-1 -right-2 px-1.5 py-0.5 rounded-full bg-rose-500 text-white border border-black text-[9px] font-mono font-black animate-pulse">
+                                        {displayAnswerTime}s
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={cn(
+                                      "-mt-2 z-10 px-2 py-0.5 rounded-full border border-black text-[10px] font-mono font-black",
+                                      isFastestActive
+                                        ? "bg-black text-[#C7F284]"
+                                        : "bg-[#FFE58F] text-slate-900"
+                                    )}
+                                  >
+                                    {secStr}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {answeringPlayerId && activeContestant && (
+                            <span className="text-[11px] font-black text-slate-800">
+                              {iAmAnswering
+                                ? `⚡ Lượt của bạn (${activeContestant.name}) — Chọn đáp án trong ${displayAnswerTime}s!`
+                                : `⏳ ${activeContestant.name} bấm sớm nhất và đang trả lời (${displayAnswerTime}s)`}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    }
 
                     return (
                       <button
@@ -488,6 +579,8 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                             ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-y-[2px] active:shadow-none animate-pulse"
                             : answeringPlayerId && activeContestant
                             ? "bg-[#FFE58F] text-black cursor-default"
+                            : myBuzz
+                            ? "bg-[#C7F284] text-black cursor-default"
                             : iAmWinner
                             ? "bg-[#A8F5CF] text-black cursor-default"
                             : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
@@ -516,6 +609,8 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                                 ? "📢 Đang chuẩn bị câu hỏi..."
                                 : isBuzzerSyncLocked
                                 ? "⏳ Chuẩn bị mở chuông..."
+                                : myBuzz
+                                ? `✅ Đã bấm (${(myBuzz.reactionMs / 1000).toFixed(2)}s) — Chờ người khác...`
                                 : iAmWinner
                                 ? "🎉 Bạn đã trả lời chính xác!"
                                 : iAmAttempted

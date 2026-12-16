@@ -20,7 +20,7 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 import { sound } from "@/lib/sound";
-import { cn, isVietnameseAnswerMatch } from "@/lib/utils";
+import { cn, isVietnameseAnswerMatch, resolveVeDichQuestion } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
 import { ReorderDragList } from "@/components/common/ReorderDragList";
 import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
@@ -113,9 +113,10 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const timeRemaining = isMultiplayer ? syncedTimeRem : localTimeRem;
 
   const isRoundFinished = turnIdx >= totalTurns || roundQuestions.length === 0;
-  const currentQ = !isRoundFinished
+  const baseQ = !isRoundFinished
     ? roundQuestions[turnIdx % roundQuestions.length]
     : undefined;
+  const currentQ = resolveVeDichQuestion(baseQ, starActive);
   const qType = currentQ?.type || "SINGLE";
   const activePlayer = players.find((p) => p.id === activePlayerId);
   const stealerPlayer = players.find((p) => p.id === stealerId);
@@ -128,11 +129,12 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const [reorderItems, setReorderItems] = useState<string[]>([]);
   const [revealedCorrectUpTo, setRevealedCorrectUpTo] = useState<number>(-1);
 
-  const lastTurnResetRef = useRef<number>(-1);
+  const lastTurnResetRef = useRef<string>("");
   useEffect(() => {
     if (!currentQ) return;
-    if (lastTurnResetRef.current !== turnIdx) {
-      lastTurnResetRef.current = turnIdx;
+    const resetKey = `${turnIdx}-${starActive ? 1 : 0}`;
+    if (lastTurnResetRef.current !== resetKey) {
+      lastTurnResetRef.current = resetKey;
       setSelectedMultiple([]);
       setTypedAnswer("");
       setRevealedCorrectUpTo(-1);
