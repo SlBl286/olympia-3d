@@ -544,56 +544,49 @@ export async function PUT(request: Request) {
           oly.subPhase === "ANNOUNCE" && nowMs >= announceEndMs - 50;
         const isOpenAndReady =
           oly.subPhase === "OPEN" && (!oly.buzzOpenAt || nowMs >= oly.buzzOpenAt);
+        const isBuzzedPhase = oly.subPhase === "BUZZED";
 
         if (
           !oly.isPaused &&
           !gameState.isPaused &&
           oly.round === "KHOI_DONG" &&
-          (isOpenAndReady || canAutoOpenFromAnnounce) &&
-          !oly.answeringPlayerId &&
+          (isOpenAndReady || canAutoOpenFromAnnounce || isBuzzedPhase) &&
           actorId &&
           !(oly.attemptedPlayerIds || []).includes(actorId)
         ) {
           if (canAutoOpenFromAnnounce) {
             oly.subPhase = "OPEN";
             oly.phaseStartTime = announceEndMs;
+            oly.openStartTime = announceEndMs;
             oly.phaseDuration = 20;
+            oly.openDuration = 20;
             oly.buzzOpenAt = 0;
             oly.kdBuzzes = [];
           }
           if (!Array.isArray(oly.kdBuzzes)) oly.kdBuzzes = [];
+          const openStartMs = oly.openStartTime || oly.phaseStartTime || nowMs;
           const alreadyBuzzed = oly.kdBuzzes.some((b: any) => b.playerId === actorId);
+          let elapsedMs = Math.max(0, Math.round(nowMs - openStartMs));
           if (!alreadyBuzzed) {
-            const elapsedMs = Math.max(0, Math.round(nowMs - (oly.phaseStartTime || nowMs)));
             oly.kdBuzzes.push({ playerId: actorId, reactionMs: elapsedMs });
+          } else {
+            const existing = oly.kdBuzzes.find((b: any) => b.playerId === actorId);
+            if (existing) elapsedMs = existing.reactionMs;
           }
 
-          const attemptedIds: string[] = oly.attemptedPlayerIds || [];
-          const eligibleHumanPlayers = players.filter(
-            (p: any) => !String(p.id).startsWith("bot-") && !attemptedIds.includes(p.id)
-          );
-          const allEligibleBuzzed =
-            eligibleHumanPlayers.length > 0 &&
-            eligibleHumanPlayers.every((p: any) => oly.kdBuzzes.some((b: any) => b.playerId === p.id));
-
-          if (allEligibleBuzzed) {
-            const sortedBuzzes = [...oly.kdBuzzes]
-              .filter((b: any) => !attemptedIds.includes(b.playerId))
-              .sort((a: any, b: any) => a.reactionMs - b.reactionMs);
-            const fastest = sortedBuzzes[0];
-            if (fastest) {
-              const elapsedSec = Math.max(0, (nowMs - (oly.phaseStartTime || nowMs)) / 1000);
-              const mainRem = Math.max(0, Math.ceil((oly.phaseDuration || 20) - elapsedSec));
-              oly.mainRemainingOnBuzz = mainRem;
-              oly.kdBuzzes = sortedBuzzes;
-              oly.subPhase = "BUZZED";
-              oly.answeringPlayerId = fastest.playerId;
-              oly.buzzOpenAt = 0;
-              oly.phaseStartTime = nowMs;
-              oly.phaseDuration = 5;
-              const p = players.find((x: any) => x.id === fastest.playerId);
-              oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông nhanh nhất (${(fastest.reactionMs / 1000).toFixed(2)}s)!`;
-            }
+          // As soon as 1 person presses, they can answer immediately;
+          // subsequent buzzers while someone is answering are queued in oly.kdBuzzes.
+          if (!oly.answeringPlayerId) {
+            const elapsedSec = Math.max(0, (nowMs - openStartMs) / 1000);
+            const mainRem = Math.max(0, Math.ceil((oly.openDuration || oly.phaseDuration || 20) - elapsedSec));
+            oly.mainRemainingOnBuzz = mainRem;
+            oly.subPhase = "BUZZED";
+            oly.answeringPlayerId = actorId;
+            oly.buzzOpenAt = 0;
+            oly.phaseStartTime = nowMs;
+            oly.phaseDuration = 5;
+            const p = players.find((x: any) => x.id === actorId);
+            oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông giành quyền trả lời (${(elapsedMs / 1000).toFixed(2)}s)!`;
           }
         }
       } else if (subAction === "ANSWER" || subAction === "BUZZ_TIMEOUT") {
@@ -660,7 +653,9 @@ export async function PUT(request: Request) {
               oly.subPhase = "OPEN";
               oly.buzzOpenAt = openAt;
               oly.phaseStartTime = openAt;
+              oly.openStartTime = openAt;
               oly.phaseDuration = mainRem;
+              oly.openDuration = mainRem;
               oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ) và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
             }
           }
@@ -671,11 +666,14 @@ export async function PUT(request: Request) {
           if (elapsed >= (oly.phaseDuration || 0) - 0.35) {
             const currentQ = kdQuestions[oly.questionIndex || 0];
             if (oly.subPhase === "ANNOUNCE") {
+              const nowMs = Date.now();
               oly.subPhase = "OPEN";
               oly.buzzOpenAt = 0;
               oly.kdBuzzes = [];
-              oly.phaseStartTime = Date.now();
+              oly.phaseStartTime = nowMs;
+              oly.openStartTime = nowMs;
               oly.phaseDuration = 20;
+              oly.openDuration = 20;
               oly.mainRemainingOnBuzz = 20;
               oly.statusMessage = "⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!";
             } else if (oly.subPhase === "OPEN") {
@@ -734,7 +732,9 @@ export async function PUT(request: Request) {
                 oly.subPhase = "OPEN";
                 oly.buzzOpenAt = openAt;
                 oly.phaseStartTime = openAt;
+                oly.openStartTime = openAt;
                 oly.phaseDuration = mainRem;
+                oly.openDuration = mainRem;
                 oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ) và mất quyền. Chuông mở lại (${mainRem}s)!`;
               }
             } else if (oly.subPhase === "REVEAL") {

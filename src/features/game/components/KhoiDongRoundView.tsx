@@ -240,7 +240,8 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const handleContestantBuzzer = (playerId: string) => {
     if (isPaused || isQuestionFinished || isAnnouncingNext || isBuzzerSyncLocked) return;
     if (attemptedPlayerIds.includes(playerId)) return;
-    if (answeringPlayerId) return;
+    if (!isMultiplayer && answeringPlayerId) return;
+    if (isMultiplayer && kdBuzzes.some((b) => b.playerId === playerId)) return;
 
     // In multiplayer, prevent buzzing on behalf of another player
     if (isMultiplayer && currentPlayerId && playerId !== currentPlayerId) return;
@@ -470,10 +471,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                     const iAmAnswering = answeringPlayerId === selfId;
                     const iAmWinner = winnerPlayerId === selfId;
                     const myBuzz = kdBuzzes.find((b) => b.playerId === selfId);
-                    const showBuzzLeaderboard =
-                      isMultiplayer &&
-                      kdBuzzes.length > 0 &&
-                      (Boolean(answeringPlayerId) || isQuestionFinished);
+                    const showBuzzLeaderboard = isMultiplayer && kdBuzzes.length > 0;
                     const canBuzz =
                       Boolean(selfId) &&
                       !isPaused &&
@@ -482,146 +480,151 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                       !isQuestionFinished &&
                       !iAmAttempted &&
                       !myBuzz &&
-                      answeringPlayerId === null;
+                      (isMultiplayer || answeringPlayerId === null);
 
-                    if (showBuzzLeaderboard) {
-                      const sortedBuzzes = [...kdBuzzes].sort((a, b) => a.reactionMs - b.reactionMs);
-                      return (
-                        <div className="w-full py-2 px-3 rounded-2xl bg-[#FFF8DB]/70 border-2 border-black shadow-[0_3px_0_#000] flex flex-col items-center gap-2">
-                          <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-4 w-full">
-                            {sortedBuzzes.map((buzz, bIdx) => {
-                              const p = players.find((x) => x.id === buzz.playerId);
-                              if (!p) return null;
-                              const isFastestActive = answeringPlayerId === p.id;
-                              const isBuzzWinner = winnerPlayerId === p.id;
-                              const isBuzzFailed = attemptedPlayerIds.includes(p.id);
-                              const secStr = `${(buzz.reactionMs / 1000).toFixed(2)}s`;
-
-                              return (
-                                <div
-                                  key={p.id}
-                                  className={cn(
-                                    "flex flex-col items-center transition-all duration-300",
-                                    isFastestActive
-                                      ? "scale-110 opacity-100"
-                                      : isBuzzWinner
-                                      ? "scale-105 opacity-100"
-                                      : "opacity-55"
-                                  )}
-                                >
-                                  <span
-                                    className={cn(
-                                      "-mb-2 z-10 px-2 py-0.5 rounded-full border border-black text-[10px] font-black truncate max-w-[84px]",
-                                      isFastestActive
-                                        ? "bg-[#C7F284] text-black"
-                                        : isBuzzWinner
-                                        ? "bg-emerald-300 text-black"
-                                        : isBuzzFailed
-                                        ? "bg-[#FFA3A3] text-rose-950"
-                                        : "bg-white text-slate-800"
-                                    )}
-                                  >
-                                    {p.name}
-                                  </span>
-                                  <div className="relative">
-                                    <AvatarDisplay
-                                      avatar={p.avatar}
-                                      size="sm"
-                                      className={cn(
-                                        "w-12 h-12 rounded-full border-2 border-black shadow-sm transition-all",
-                                        isFastestActive &&
-                                          "ring-4 ring-[#C7F284] shadow-[0_0_14px_rgba(199,242,132,0.95)]",
-                                        isBuzzWinner && "ring-4 ring-emerald-400"
-                                      )}
-                                    />
-                                    <span className="absolute -top-1 -left-1.5 w-4 h-4 rounded-full bg-black text-white text-[9px] font-black flex items-center justify-center">
-                                      {bIdx + 1}
-                                    </span>
-                                    {isFastestActive && (
-                                      <span className="absolute -top-1 -right-2 px-1.5 py-0.5 rounded-full bg-rose-500 text-white border border-black text-[9px] font-mono font-black animate-pulse">
-                                        {displayAnswerTime}s
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span
-                                    className={cn(
-                                      "-mt-2 z-10 px-2 py-0.5 rounded-full border border-black text-[10px] font-mono font-black",
-                                      isFastestActive
-                                        ? "bg-black text-[#C7F284]"
-                                        : "bg-[#FFE58F] text-slate-900"
-                                    )}
-                                  >
-                                    {secStr}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          {answeringPlayerId && activeContestant && (
-                            <span className="text-[11px] font-black text-slate-800">
-                              {iAmAnswering
-                                ? `⚡ Lượt của bạn (${activeContestant.name}) — Chọn đáp án trong ${displayAnswerTime}s!`
-                                : `⏳ ${activeContestant.name} bấm sớm nhất và đang trả lời (${displayAnswerTime}s)`}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    }
+                    const sortedBuzzes = showBuzzLeaderboard
+                      ? [...kdBuzzes].sort((a, b) => a.reactionMs - b.reactionMs)
+                      : [];
 
                     return (
-                      <button
-                        type="button"
-                        disabled={!canBuzz}
-                        onClick={() => selfId && handleContestantBuzzer(selfId)}
-                        className={cn(
-                          "w-full py-2.5 px-5 rounded-full border-2 border-black font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all shadow-[0_3px_0_#000]",
-                          canBuzz
-                            ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-y-[2px] active:shadow-none animate-pulse"
-                            : answeringPlayerId && activeContestant
-                            ? "bg-[#FFE58F] text-black cursor-default"
-                            : myBuzz
-                            ? "bg-[#C7F284] text-black cursor-default"
-                            : iAmWinner
-                            ? "bg-[#A8F5CF] text-black cursor-default"
-                            : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
+                      <>
+                        {showBuzzLeaderboard && (
+                          <div className="w-full py-2 px-3 rounded-2xl bg-[#FFF8DB]/70 border-2 border-black shadow-[0_3px_0_#000] flex flex-col items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-center gap-3.5 sm:gap-4 w-full">
+                              {sortedBuzzes.map((buzz, bIdx) => {
+                                const p = players.find((x) => x.id === buzz.playerId);
+                                if (!p) return null;
+                                const isFastestActive = answeringPlayerId === p.id;
+                                const isBuzzWinner = winnerPlayerId === p.id;
+                                const isBuzzFailed = attemptedPlayerIds.includes(p.id);
+                                const secStr = `${(buzz.reactionMs / 1000).toFixed(2)}s`;
+
+                                return (
+                                  <div
+                                    key={p.id}
+                                    className={cn(
+                                      "flex flex-col items-center transition-all duration-300",
+                                      isFastestActive
+                                        ? "scale-110 opacity-100"
+                                        : isBuzzWinner
+                                        ? "scale-105 opacity-100"
+                                        : "opacity-55"
+                                    )}
+                                  >
+                                    <span
+                                      className={cn(
+                                        "-mb-2 z-10 px-2 py-0.5 rounded-full border border-black text-[10px] font-black truncate max-w-[84px]",
+                                        isFastestActive
+                                          ? "bg-[#C7F284] text-black"
+                                          : isBuzzWinner
+                                          ? "bg-emerald-300 text-black"
+                                          : isBuzzFailed
+                                          ? "bg-[#FFA3A3] text-rose-950"
+                                          : "bg-white text-slate-800"
+                                      )}
+                                    >
+                                      {p.name}
+                                    </span>
+                                    <div className="relative">
+                                      <AvatarDisplay
+                                        avatar={p.avatar}
+                                        size="sm"
+                                        className={cn(
+                                          "w-12 h-12 rounded-full border-2 border-black shadow-sm transition-all",
+                                          isFastestActive &&
+                                            "ring-4 ring-[#C7F284] shadow-[0_0_14px_rgba(199,242,132,0.95)]",
+                                          isBuzzWinner && "ring-4 ring-emerald-400"
+                                        )}
+                                      />
+                                      <span className="absolute -top-1 -left-1.5 w-4 h-4 rounded-full bg-black text-white text-[9px] font-black flex items-center justify-center">
+                                        {bIdx + 1}
+                                      </span>
+                                      {isFastestActive && (
+                                        <span className="absolute -top-1 -right-2 px-1.5 py-0.5 rounded-full bg-rose-500 text-white border border-black text-[9px] font-mono font-black animate-pulse">
+                                          {displayAnswerTime}s
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span
+                                      className={cn(
+                                        "-mt-2 z-10 px-2 py-0.5 rounded-full border border-black text-[10px] font-mono font-black",
+                                        isFastestActive
+                                          ? "bg-black text-[#C7F284]"
+                                          : "bg-[#FFE58F] text-slate-900"
+                                      )}
+                                    >
+                                      {secStr}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            {answeringPlayerId && activeContestant && (
+                              <span className="text-[11px] font-black text-slate-800">
+                                {iAmAnswering
+                                  ? `⚡ Lượt của bạn (${activeContestant.name}) — Chọn đáp án trong ${displayAnswerTime}s!`
+                                  : `⏳ ${activeContestant.name} đang trả lời (${displayAnswerTime}s)`}
+                              </span>
+                            )}
+                          </div>
                         )}
-                      >
-                        {answeringPlayerId && activeContestant ? (
-                          <>
-                            <AvatarDisplay
-                              avatar={activeContestant.avatar}
-                              size="sm"
-                              className="w-7 h-7 rounded-full border-2 border-black shadow-none shrink-0"
-                            />
-                            <span className="normal-case text-sm font-black">
-                              {iAmAnswering
-                                ? `⚡ ${activeContestant.name} (Bạn) đang trả lời (${displayAnswerTime}s)`
-                                : `⏳ ${activeContestant.name} đang trả lời (${displayAnswerTime}s)`}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Bell className={cn("w-4 h-4", canBuzz && "animate-bounce")} />
-                            <span>
-                              {isPaused
-                                ? "⏸ Trận đấu đang tạm dừng"
-                                : isAnnouncingNext
-                                ? "📢 Đang chuẩn bị câu hỏi..."
-                                : isBuzzerSyncLocked
-                                ? "⏳ Chuẩn bị mở chuông..."
+
+                        {(!showBuzzLeaderboard || canBuzz) && (
+                          <button
+                            type="button"
+                            disabled={!canBuzz}
+                            onClick={() => selfId && handleContestantBuzzer(selfId)}
+                            className={cn(
+                              "w-full py-2.5 px-5 rounded-full border-2 border-black font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all shadow-[0_3px_0_#000]",
+                              canBuzz
+                                ? "bg-rose-500 hover:bg-rose-600 text-white cursor-pointer active:translate-y-[2px] active:shadow-none animate-pulse"
+                                : answeringPlayerId && activeContestant
+                                ? "bg-[#FFE58F] text-black cursor-default"
                                 : myBuzz
-                                ? `✅ Đã bấm (${(myBuzz.reactionMs / 1000).toFixed(2)}s) — Chờ người khác...`
+                                ? "bg-[#C7F284] text-black cursor-default"
                                 : iAmWinner
-                                ? "🎉 Bạn đã trả lời chính xác!"
-                                : iAmAttempted
-                                ? "🔒 Bạn đã mất quyền câu này"
-                                : isQuestionFinished
-                                ? "Đã kết thúc câu hỏi"
-                                : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
-                            </span>
-                          </>
+                                ? "bg-[#A8F5CF] text-black cursor-default"
+                                : "bg-slate-100 text-slate-500 border-slate-300 shadow-none cursor-not-allowed"
+                            )}
+                          >
+                            {answeringPlayerId && activeContestant && !canBuzz ? (
+                              <>
+                                <AvatarDisplay
+                                  avatar={activeContestant.avatar}
+                                  size="sm"
+                                  className="w-7 h-7 rounded-full border-2 border-black shadow-none shrink-0"
+                                />
+                                <span className="normal-case text-sm font-black">
+                                  {iAmAnswering
+                                    ? `⚡ ${activeContestant.name} (Bạn) đang trả lời (${displayAnswerTime}s)`
+                                    : `⏳ ${activeContestant.name} đang trả lời (${displayAnswerTime}s)`}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Bell className={cn("w-4 h-4", canBuzz && "animate-bounce")} />
+                                <span>
+                                  {isPaused
+                                    ? "⏸ Trận đấu đang tạm dừng"
+                                    : isAnnouncingNext
+                                    ? "📢 Đang chuẩn bị câu hỏi..."
+                                    : isBuzzerSyncLocked
+                                    ? "⏳ Chuẩn bị mở chuông..."
+                                    : myBuzz
+                                    ? `✅ Đã bấm (${(myBuzz.reactionMs / 1000).toFixed(2)}s)`
+                                    : iAmWinner
+                                    ? "🎉 Bạn đã trả lời chính xác!"
+                                    : iAmAttempted
+                                    ? "🔒 Bạn đã mất quyền câu này"
+                                    : isQuestionFinished
+                                    ? "Đã kết thúc câu hỏi"
+                                    : "🔔 BẤM CHUÔNG GIÀNH QUYỀN TRẢ LỜI!"}
+                                </span>
+                              </>
+                            )}
+                          </button>
                         )}
-                      </button>
+                      </>
                     );
                   })()}
 
