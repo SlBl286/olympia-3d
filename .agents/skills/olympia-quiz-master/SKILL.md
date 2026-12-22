@@ -41,9 +41,16 @@ Use this workflow whenever the user asks you to create or upgrade a quiz set for
      - **Hard rule**: No row answer may contain any word from `mainKeyword`, and no row prompt may refer to "từ khóa chính" or "nhân vật này".
    - **Tăng Tốc 4 Specialties (`OLYMPIA`)**:
      1. Logic / Pattern (`TYPE_ANSWER` or `SINGLE`)
-     2. Chronological / Magnitude Ordering (`REORDER`)
+     2. Chronological / Magnitude Ordering (`REORDER` — NEVER put years, numbers, or step indices inside item labels)
      3. Blurred / Pixelated Visual (`IMAGE` + `imageEffect: "BLUR"` or `"PIXEL"`)
      4. Progressive "Đây là gì?" (`CLUE_VIDEO` + 4–5 progressive `videoClues` from vague to clear)
+   - **Về Đích Equal Point Structure & Ngôi Sao Hy Vọng (`OLYMPIA`)**:
+     - Default **14 questions** (for 4–7 players × 2 questions/player; or `maxPlayers × veDichPerPlayer` if specified).
+     - **Identical point package per player**:
+       - `2 questions/player` → repeating `[20đ/20s, 30đ/30s]` (`20, 30, 20, 30, ...`).
+       - `3 questions/player` → repeating `[20đ/20s, 20đ/20s, 30đ/30s]`.
+       - `timeLimit` MUST match `points` (`20s` for `20đ`, `30s` for `30đ`).
+     - **Ngôi sao hy vọng (`starQuestion`)**: Every `VE_DICH` question should include `starQuestion` — a harder, deeper variant (same `points` and `timeLimit`) shown when the contestant activates Ngôi sao hy vọng, while the main question stays at normal difficulty.
    - **Rich Mechanics (`STANDARD` & `VE_DICH`)**:
      - Always include `acceptedAnswers` (synonyms, unaccented/short variants) for `TYPE_ANSWER`.
      - Always include `rangeTiers` (e.g. `[{"tolerance": 1, "ratio": 0.8}, {"tolerance": 3, "ratio": 0.5}]`) for `RANGE`.

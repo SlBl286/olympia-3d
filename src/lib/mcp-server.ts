@@ -37,7 +37,7 @@ Workflow for creating high-quality quizzes without touching code:
 5. Call 'create_quiz' (or 'update_quiz') to save directly to the user's account in PostgreSQL.
 
 Formats:
-- OLYMPIA: 4 rounds -> KHOI_DONG (10-12 fast questions, 10pts), VUOT_CNV (defined in cnvData: 4-5 rows + 1 mainKeyword + master imageUrl), TANG_TOC (4 questions: logic/pattern, REORDER, BLUR/PIXEL image, CLUE_VIDEO with 4-5 progressive videoClues, 40pts), VE_DICH (default 14 questions for 4-7 players × 2 questions/player; or maxPlayers × questionsPerPlayer if specified; 20pt/30pt deeper questions, TYPE_ANSWER / SINGLE / RANGE / MULTIPLE).
+- OLYMPIA: 4 rounds -> KHOI_DONG (10-12 fast questions, 10pts), VUOT_CNV (defined in cnvData: 4-5 rows + 1 mainKeyword + master imageUrl), TANG_TOC (4 questions: logic/pattern, REORDER, BLUR/PIXEL image, CLUE_VIDEO with 4-5 progressive videoClues, 40pts), VE_DICH (default 14 questions for 4-7 players × 2 questions/player; or maxPlayers × veDichPerPlayer if specified; IDENTICAL point package per player: 2/player -> [20pt/20s, 30pt/30s] alternating, 3/player -> [20pt/20s, 20pt/20s, 30pt/30s]; each question should include a harder starQuestion for Ngôi sao hy vọng; TYPE_ANSWER / SINGLE / RANGE / MULTIPLE).
 - STANDARD: Kahoot-style mixed rounds (round: "STANDARD") with rich question types: SINGLE, MULTIPLE, TYPE_ANSWER, REORDER, RANGE, plus IMAGE (NONE/BLUR/PIXEL) and YOUTUBE media.`;
 
 const QUIZ_SCHEMA_DOC = `# Olympia 3D Quiz Schema Reference
@@ -65,8 +65,8 @@ const QUIZ_SCHEMA_DOC = `# Olympia 3D Quiz Schema Reference
 - correctOrder?: string[] (required for REORDER: exact ordered items matching options)
 - rangeMin?: number, rangeMax?: number, rangeCorrect?: number, rangeTolerance?: number (required for RANGE)
 - rangeTiers?: { tolerance: number; ratio: number }[] (optional tiered scoring for RANGE)
-- timeLimit: number (seconds: Khởi động 15-20s, Tăng tốc 30s, Về đích 20-30s, Standard 15-30s)
-- points: number (Khởi động 10, Tăng tốc 40, Về đích 20 or 30, Standard 1000)
+- timeLimit: number (seconds: Khởi động 15-20s, Tăng tốc 30s, Về đích matches points: 20s for 20pt & 30s for 30pt, Standard 15-30s)
+- points: number (Khởi động 10, Tăng tốc 40, Về đích strictly 20 or 30 with identical package per player: 2/player -> [20, 30] repeating, 3/player -> [20, 20, 30] repeating; Standard 1000)
 - explanation?: string (concise, insightful 1-2 sentence explanation)
 - mediaType?: "NONE" | "IMAGE" | "YOUTUBE" | "CLUE_VIDEO"
 - imageUrl?: string (for IMAGE)
@@ -199,6 +199,10 @@ const MCP_TOOLS = [
         difficulty: { type: "string" },
         questions: { type: "array", items: { type: "object" } },
         cnvData: { type: "object" },
+        veDichPerPlayer: {
+          type: "number",
+          description: "Questions per player in Về Đích for point-package validation (default: 2 -> [20, 30] per player)",
+        },
       },
       required: ["title", "topic", "questions"],
     },
@@ -239,6 +243,10 @@ const MCP_TOOLS = [
           type: "object",
           description: "Required for OLYMPIA format: { mainKeyword, imageUrl, piecesCount, rows: [{ rowNumber, question, answer }] }",
         },
+        veDichPerPlayer: {
+          type: "number",
+          description: "Questions per player in Về Đích (default: 2). Enforces identical per-player point packages (2 -> [20, 30], 3 -> [20, 20, 30]) with timeLimit matching points.",
+        },
         autoShuffleOptions: {
           type: "boolean",
           description: "Automatically shuffle multiple-choice options to avoid answer-position bias (default: true)",
@@ -267,6 +275,10 @@ const MCP_TOOLS = [
         isPublic: { type: "boolean" },
         questions: { type: "array", items: { type: "object" } },
         cnvData: { type: "object" },
+        veDichPerPlayer: {
+          type: "number",
+          description: "Questions per player in Về Đích (default: 2) for equal per-player point normalization",
+        },
         autoShuffleOptions: { type: "boolean", description: "Default: false on update to preserve intentional ordering unless requested" },
       },
       required: ["quizId"],
@@ -378,7 +390,26 @@ function sanitizeCnvData(rawCnv: any): CNVData | undefined {
   };
 }
 
-function sanitizeQuestions(rawQuestions: any[], format: string, defaultTime: number): Question[] {
+/**
+ * Guarantee identical point distribution for every player in Về Đích
+ * regardless of per-player question count (e.g. 2/player -> [20, 30], 3/player -> [20, 20, 30]).
+ */
+function getVeDichSlotPoints(slotIdx: number, perPlayer: number): 20 | 30 {
+  if (perPlayer <= 1) return 20;
+  if (perPlayer === 2) return slotIdx % 2 === 0 ? 20 : 30;
+  return slotIdx < Math.ceil(perPlayer / 2) ? 20 : 30;
+}
+
+function sanitizeQuestions(
+  rawQuestions: any[],
+  format: string,
+  defaultTime: number,
+  veDichPerPlayer = 2,
+  isNestedStar = false
+): Question[] {
+  const safePerPlayer = Math.max(1, Math.floor(Number(veDichPerPlayer) || 2));
+  let veDichIdx = 0;
+
   return rawQuestions.map((q, idx) => {
     const round =
       q.round ||
@@ -387,14 +418,24 @@ function sanitizeQuestions(rawQuestions: any[], format: string, defaultTime: num
     const defaultPoints =
       round === "TANG_TOC" ? 40 : round === "VE_DICH" ? 20 : round === "STANDARD" ? 1000 : 10;
 
+    let resolvedPoints = Number(q.points) > 0 ? Number(q.points) : defaultPoints;
+    let resolvedTimeLimit = Number(q.timeLimit) > 0 ? Number(q.timeLimit) : defaultTime;
+
+    if (round === "VE_DICH" && !isNestedStar) {
+      const slotPts = getVeDichSlotPoints(veDichIdx % safePerPlayer, safePerPlayer);
+      veDichIdx += 1;
+      resolvedPoints = slotPts;
+      resolvedTimeLimit = slotPts;
+    }
+
     const clean: Question = {
       id: typeof q.id === "string" && q.id.trim() ? q.id.trim() : `mcp-q-${Date.now()}-${idx + 1}`,
       round,
       type,
       prompt: String(q.prompt || "").trim(),
       correctAnswer: String(q.correctAnswer ?? "").trim(),
-      timeLimit: Number(q.timeLimit) > 0 ? Number(q.timeLimit) : defaultTime,
-      points: Number(q.points) > 0 ? Number(q.points) : defaultPoints,
+      timeLimit: resolvedTimeLimit,
+      points: resolvedPoints,
       category: q.category ? String(q.category).trim() : "Tổng hợp",
       explanation: q.explanation ? String(q.explanation).trim() : "",
       mediaType: q.mediaType || "NONE",
@@ -439,8 +480,14 @@ function sanitizeQuestions(rawQuestions: any[], format: string, defaultTime: num
       clean.options = [...clean.correctOrder].sort(() => Math.random() - 0.5);
     }
 
-    if (round === "VE_DICH" && q.starQuestion && typeof q.starQuestion === "object" && q.starQuestion.prompt) {
-      const [sanitizedStar] = sanitizeQuestions([{ ...q.starQuestion, round: "VE_DICH", points: clean.points, timeLimit: clean.timeLimit }], "OLYMPIA", defaultTime);
+    if (!isNestedStar && round === "VE_DICH" && q.starQuestion && typeof q.starQuestion === "object" && q.starQuestion.prompt) {
+      const [sanitizedStar] = sanitizeQuestions(
+        [{ ...q.starQuestion, round: "VE_DICH", points: clean.points, timeLimit: clean.timeLimit }],
+        "OLYMPIA",
+        defaultTime,
+        safePerPlayer,
+        true
+      );
       if (sanitizedStar) {
         const { id: _id, round: _r, ...starRest } = sanitizedStar;
         clean.starQuestion = starRest;
@@ -481,6 +528,7 @@ async function lintQuizDraft(args: {
   questions?: any[];
   cnvData?: any;
   verifyMedia?: boolean;
+  veDichPerPlayer?: number;
 }): Promise<{ valid: boolean; errors: string[]; warnings: string[]; score: number }> {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -603,6 +651,42 @@ async function lintQuizDraft(args: {
       if (normUsedAnswers.has(normAns)) {
         warnings.push(`${label}: Đáp án "${q.correctAnswer}" đã xuất hiện trong các bộ đề gần đây trong DB.`);
       }
+    }
+
+    if (q.round === "VE_DICH") {
+      const pts = Number(q.points);
+      if (pts !== 20 && pts !== 30) {
+        warnings.push(
+          `${label} (VE_DICH): Điểm Về Đích phải là 20 hoặc 30 (hiện tại: ${q.points ?? "chưa đặt"}); khi lưu sẽ tự động chuẩn hóa theo gói từng người chơi.`
+        );
+      } else if (q.timeLimit !== undefined && Number(q.timeLimit) !== pts) {
+        warnings.push(
+          `${label} (VE_DICH): Thời gian câu ${pts}đ nên là ${pts}s (hiện tại: ${q.timeLimit}s).`
+        );
+      }
+      if (!q.starQuestion || typeof q.starQuestion !== "object" || !String(q.starQuestion.prompt || "").trim()) {
+        warnings.push(
+          `${label} (VE_DICH): Nên bổ sung starQuestion (câu hỏi khó hơn khi thí sinh đặt Ngôi sao hy vọng).`
+        );
+      }
+    }
+  }
+
+  // Validate Về Đích per-player point package parity
+  const vdQuestions = args.questions.filter((q) => q?.round === "VE_DICH");
+  if (vdQuestions.length > 0) {
+    const perPlayer = Math.max(1, Math.floor(Number(args.veDichPerPlayer) || 2));
+    const expectedPattern = Array.from({ length: perPlayer }, (_, s) => getVeDichSlotPoints(s, perPlayer));
+    const playerTotals: number[] = [];
+    for (let start = 0; start + perPlayer <= vdQuestions.length; start += perPlayer) {
+      const slice = vdQuestions.slice(start, start + perPlayer);
+      const total = slice.reduce((sum, q) => sum + (Number(q?.points) || 20), 0);
+      playerTotals.push(total);
+    }
+    if (playerTotals.length > 1 && new Set(playerTotals).size > 1) {
+      warnings.push(
+        `VE_DICH: Tổng điểm các lượt thí sinh chưa đều (${playerTotals.join("đ / ")}đ). Nên chia đều theo mẫu [${expectedPattern.join(", ")}] cho mỗi người chơi (${perPlayer} câu/người); khi lưu hệ thống sẽ tự chuẩn hóa.`
+      );
     }
   }
 
@@ -804,6 +888,7 @@ async function executeTool(
         questions: args.questions,
         cnvData: args.cnvData,
         verifyMedia: false,
+        veDichPerPlayer: args.veDichPerPlayer,
       });
       return {
         text: JSON.stringify(lint, null, 2),
@@ -816,6 +901,7 @@ async function executeTool(
       const difficulty = args.difficulty ? String(args.difficulty) : "Trung bình";
       const isPublic = args.isPublic !== undefined ? Boolean(args.isPublic) : true;
       const autoShuffle = args.autoShuffleOptions !== false;
+      const veDichPerPlayer = Math.max(1, Math.floor(Number(args.veDichPerPlayer) || 2));
 
       const lint = await lintQuizDraft({
         title: args.title,
@@ -824,6 +910,7 @@ async function executeTool(
         questions: args.questions,
         cnvData: args.cnvData,
         verifyMedia: Boolean(args.verifyMedia),
+        veDichPerPlayer,
       });
 
       if (!lint.valid) {
@@ -842,7 +929,7 @@ async function executeTool(
         };
       }
 
-      let cleanQuestions = sanitizeQuestions(args.questions, format, timePerQuestion);
+      let cleanQuestions = sanitizeQuestions(args.questions, format, timePerQuestion, veDichPerPlayer);
       if (autoShuffle) {
         cleanQuestions = shuffleQuestionOptions(cleanQuestions);
       }
@@ -927,7 +1014,8 @@ async function executeTool(
         if (!Array.isArray(args.questions) || args.questions.length === 0) {
           return { text: "questions phải là mảng không rỗng.", isError: true };
         }
-        finalQuestions = sanitizeQuestions(args.questions, format, timePerQuestion);
+        const veDichPerPlayer = Math.max(1, Math.floor(Number(args.veDichPerPlayer) || 2));
+        finalQuestions = sanitizeQuestions(args.questions, format, timePerQuestion, veDichPerPlayer);
         if (args.autoShuffleOptions === true) {
           finalQuestions = shuffleQuestionOptions(finalQuestions);
         }
@@ -1113,7 +1201,7 @@ Quy trình bắt buộc:
    - Vòng 1 (KHOI_DONG): 12 câu nhanh gọn (10 điểm, 15–20s), đa dạng lĩnh vực, pha trộn câu SINGLE và 1–2 câu có ảnh/âm nhạc (dùng 'search_youtube' hoặc 'search_image' để lấy link thật).
    - Vòng 2 (VUOT_CNV / cnvData): 1 từ khóa chính ấn tượng (2–4 tiếng), 5 hàng ngang suy luận 3 tầng (hàng 1–2 gián tiếp, KHÔNG trùng bất kỳ từ nào với từ khóa chính) + 1 ảnh bối cảnh tìm qua 'search_image'.
    - Vòng 3 (TANG_TOC): 4 câu (40 điểm, 30s) gồm đủ 4 dạng đặc sản: (1) Tư duy/Quy luật TYPE_ANSWER, (2) Sắp xếp REORDER, (3) Ảnh mờ/pixel BLUR/PIXEL tìm qua 'search_image', (4) Video/Chuỗi gợi ý "Đây là gì?" CLUE_VIDEO (4–5 ảnh từ mờ đến rõ tìm qua 'search_image').
-   - Vòng 4 (VE_DICH): Mặc định 14 câu (đủ cho 4–7 người chơi, mỗi người 2 câu; hoặc số người tối đa × số câu/người nếu người dùng yêu cầu riêng), gồm gói 20 điểm và 30 điểm chia đều cho từng người chơi, 20–30s, đa dạng TYPE_ANSWER (kèm acceptedAnswers), MULTIPLE, RANGE (kèm rangeTiers), có giải thích "À há!" 1–2 câu. Mỗi câu Về Đích nên kèm thêm "starQuestion" (câu hỏi khó/chuyên sâu hơn dùng khi thí sinh đặt Ngôi sao hy vọng, còn câu chính là mức bình thường).
+   - Vòng 4 (VE_DICH): Mặc định 14 câu (đủ cho 4–7 người chơi, mỗi người 2 câu; hoặc số người tối đa × số câu/người nếu người dùng yêu cầu riêng). Cấu trúc điểm PHẢI chia đều giống hệt nhau cho từng thí sinh: 2 câu/người theo mẫu lặp [20đ/20s, 30đ/30s] (nếu 3 câu/người thì [20đ/20s, 20đ/20s, 30đ/30s]), timeLimit luôn bằng points (20s cho 20đ, 30s cho 30đ). Đa dạng TYPE_ANSWER (kèm acceptedAnswers), MULTIPLE, RANGE (kèm rangeTiers), có giải thích "À há!" 1–2 câu. Mỗi câu Về Đích nên kèm thêm "starQuestion" (câu hỏi khó/chuyên sâu hơn cùng mức điểm/thời gian dùng khi thí sinh đặt Ngôi sao hy vọng, còn câu chính là mức bình thường).
 3. Gọi 'validate_quiz' để đạt điểm chất lượng ≥ 90/100 trước khi lưu.
 4. Gọi 'create_quiz' để lưu thẳng vào tài khoản của tôi!`,
               },
