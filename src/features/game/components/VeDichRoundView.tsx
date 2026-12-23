@@ -54,7 +54,19 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
 
   const roundQuestions = questions.filter((q) => q.round === "VE_DICH");
   const questionsPerPlayer = Math.max(1, Number(oly?.veDichPerPlayer ?? gameState?.veDichPerPlayer ?? 2));
-  const totalTurns = Math.max(1, players.length) * questionsPerPlayer;
+
+  // Snapshot descending Round 3 standings once when entering Về Đích in solo mode
+  const [localTurnOrderIds] = useState<string[]>(() =>
+    [...players].sort((a, b) => (b.score || 0) - (a.score || 0)).map((p) => p.id)
+  );
+  const turnOrderPlayerIds: string[] = isMultiplayer
+    ? Array.isArray(vd?.turnOrderPlayerIds) && vd.turnOrderPlayerIds.length > 0
+      ? vd.turnOrderPlayerIds
+      : [...players].sort((a, b) => (b.score || 0) - (a.score || 0)).map((p) => p.id)
+    : localTurnOrderIds.length > 0
+    ? localTurnOrderIds
+    : players.map((p) => p.id);
+  const totalTurns = Math.max(1, turnOrderPlayerIds.length || players.length) * questionsPerPlayer;
 
   // Solo state
   const [localTurnIdx, setLocalTurnIdx] = useState(0);
@@ -81,8 +93,8 @@ export const VeDichRoundView: React.FC<VeDichRoundViewProps> = ({
   const subPhase: "STAR_CHOICE" | "MAIN_ANSWER" | "STEAL_OPEN" | "STEAL_ANSWER" | "REVEAL" =
     isMultiplayer ? (vd?.subPhase || "STAR_CHOICE") : localSubPhase;
   const activePlayerId: string = isMultiplayer
-    ? (vd?.activePlayerId || players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id || "")
-    : (players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id || "");
+    ? (vd?.activePlayerId || turnOrderPlayerIds[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, turnOrderPlayerIds.length)] || "")
+    : (turnOrderPlayerIds[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, turnOrderPlayerIds.length)] || "");
   const starActive: boolean = isMultiplayer ? Boolean(vd?.starActive) : localStarActive;
   const starsUsedByPlayer: Record<string, number> = isMultiplayer
     ? (vd?.starsUsedByPlayer || {})

@@ -807,6 +807,9 @@ export async function PUT(request: Request) {
             } else if (oly.subPhase === "REVEAL") {
               const nextIdx = (oly.questionIndex || 0) + 1;
               if (nextIdx >= ttQuestions.length) {
+                const vdTurnOrderPlayerIds = [...players]
+                  .sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
+                  .map((p: any) => p.id);
                 oly.round = "VE_DICH";
                 oly.questionIndex = 0;
                 oly.subPhase = "STAR_CHOICE";
@@ -815,7 +818,8 @@ export async function PUT(request: Request) {
                 oly.veDich = {
                   turnIdx: 0,
                   subPhase: "STAR_CHOICE",
-                  activePlayerId: players[0]?.id || null,
+                  turnOrderPlayerIds: vdTurnOrderPlayerIds,
+                  activePlayerId: vdTurnOrderPlayerIds[0] || players[0]?.id || null,
                   starActive: false,
                   starsUsedByPlayer: {},
                   stealerId: null,
@@ -838,11 +842,14 @@ export async function PUT(request: Request) {
         } else if (oly.round === "VE_DICH") {
           const vdQuestions = questions.filter((q: any) => q.round === "VE_DICH");
           const questionsPerPlayer = Math.max(1, Number(oly.veDichPerPlayer ?? gameState.veDichPerPlayer ?? 2));
-          const totalTurns = Math.max(1, players.length) * questionsPerPlayer;
+          const fallbackTurnOrderPlayerIds = [...players]
+            .sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
+            .map((p: any) => p.id);
           const vd = oly.veDich || {
             turnIdx: 0,
             subPhase: "STAR_CHOICE",
-            activePlayerId: players[0]?.id || null,
+            turnOrderPlayerIds: fallbackTurnOrderPlayerIds,
+            activePlayerId: fallbackTurnOrderPlayerIds[0] || players[0]?.id || null,
             starActive: false,
             starsUsedByPlayer: {},
             stealerId: null,
@@ -853,11 +860,19 @@ export async function PUT(request: Request) {
             stealerOption: null,
             resultMessage: null,
           };
+          const turnOrderPlayerIds: string[] =
+            Array.isArray(vd.turnOrderPlayerIds) && vd.turnOrderPlayerIds.length > 0
+              ? vd.turnOrderPlayerIds
+              : fallbackTurnOrderPlayerIds;
+          const totalTurns = Math.max(1, turnOrderPlayerIds.length || players.length) * questionsPerPlayer;
           const turnIdx = vd.turnIdx || 0;
           const baseQ = vdQuestions.length > 0 ? vdQuestions[turnIdx % vdQuestions.length] : null;
           const currentQ = resolveVeDichQuestion(baseQ, Boolean(vd.starActive));
           const basePts = currentQ?.points || 20;
-          const activeId = vd.activePlayerId || players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id;
+          const activeId =
+            vd.activePlayerId ||
+            turnOrderPlayerIds[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, turnOrderPlayerIds.length)] ||
+            players[Math.floor(turnIdx / questionsPerPlayer) % Math.max(1, players.length)]?.id;
           const activePlayer = players.find((p: any) => p.id === activeId);
 
           const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
@@ -952,7 +967,10 @@ export async function PUT(request: Request) {
                 oly.round = "FINISHED";
                 oly.questionIndex = 0;
               } else {
-                const nextPlayer = players[Math.floor(nextTurn / questionsPerPlayer) % Math.max(1, players.length)];
+                const nextPlayerId =
+                  turnOrderPlayerIds[Math.floor(nextTurn / questionsPerPlayer) % Math.max(1, turnOrderPlayerIds.length)] ||
+                  players[Math.floor(nextTurn / questionsPerPlayer) % Math.max(1, players.length)]?.id ||
+                  null;
                 oly.questionIndex = nextTurn % vdQuestions.length;
                 oly.subPhase = "STAR_CHOICE";
                 oly.phaseStartTime = Date.now();
@@ -960,7 +978,8 @@ export async function PUT(request: Request) {
                 oly.veDich = {
                   turnIdx: nextTurn,
                   subPhase: "STAR_CHOICE",
-                  activePlayerId: nextPlayer?.id || null,
+                  turnOrderPlayerIds,
+                  activePlayerId: nextPlayerId,
                   starActive: false,
                   starsUsedByPlayer: vd.starsUsedByPlayer || {},
                   stealerId: null,
@@ -997,13 +1016,17 @@ export async function PUT(request: Request) {
           oly.tangToc = { answers: {} };
         }
         if (targetRound === "VE_DICH") {
+          const vdTurnOrderPlayerIds = [...players]
+            .sort((a: any, b: any) => (b.score || 0) - (a.score || 0))
+            .map((p: any) => p.id);
           oly.subPhase = "STAR_CHOICE";
           oly.phaseStartTime = Date.now();
           oly.phaseDuration = 10;
           oly.veDich = {
             turnIdx: 0,
             subPhase: "STAR_CHOICE",
-            activePlayerId: players[0]?.id || null,
+            turnOrderPlayerIds: vdTurnOrderPlayerIds,
+            activePlayerId: vdTurnOrderPlayerIds[0] || players[0]?.id || null,
             starActive: false,
             starsUsedByPlayer: {},
             stealerId: null,

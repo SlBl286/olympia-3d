@@ -61,7 +61,10 @@ export const PlayerCardsBar: React.FC<PlayerCardsBarProps> = ({ gameState }) => 
     };
   }, []);
 
-  const activePlayerId = players[activePlayerIndex]?.id;
+  const activePlayerId =
+    currentRound === "VE_DICH" && oly?.round === "VE_DICH" && oly?.veDich?.activePlayerId
+      ? oly.veDich.activePlayerId
+      : players[activePlayerIndex]?.id;
   const sorted = [...players].sort((a, b) => (b.score || 0) - (a.score || 0));
 
   return (
