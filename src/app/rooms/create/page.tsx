@@ -62,7 +62,7 @@ import {
   Search,
   Music,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, getKhoiDongTimeConfig } from "@/lib/utils";
 
 // Quick media presets for question slides
 const SAMPLE_IMAGES = [
@@ -428,7 +428,7 @@ export default function CreateRoomPage() {
     if (format === "OLYMPIA") {
       roundType = activeOlympiaRound;
       if (activeOlympiaRound === "KHOI_DONG") {
-        defaultTime = 10;
+        defaultTime = getKhoiDongTimeConfig(type).mainTime;
         defaultPoints = 10;
       } else if (activeOlympiaRound === "TANG_TOC") {
         defaultTime = Math.min(40, 10 * newIdx);
@@ -446,8 +446,11 @@ export default function CreateRoomPage() {
       prompt: `Nội dung câu hỏi số ${newIdx}...`,
       category: topic || "Tổng hợp",
       options: ["Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D"],
-      correctAnswer: "Đáp án A",
+      correctAnswer: type === "RANGE" ? "1954" : "Đáp án A",
       correctAnswers: ["Đáp án A"],
+      ...(type === "TYPE_ANSWER" ? { acceptedAnswers: ["Đáp án A"] } : {}),
+      ...(type === "REORDER" ? { correctOrder: ["Mục 1", "Mục 2", "Mục 3", "Mục 4"], options: ["Mục 1", "Mục 2", "Mục 3", "Mục 4"] } : {}),
+      ...(type === "RANGE" ? { rangeMin: 1900, rangeMax: 2000, rangeCorrect: 1954, rangeTolerance: 2 } : {}),
       timeLimit: defaultTime,
       points: defaultPoints,
       mediaType: "NONE",
@@ -1094,7 +1097,7 @@ export default function CreateRoomPage() {
               </div>
 
               <div className="text-[11px] font-bold text-slate-500 whitespace-nowrap hidden lg:block">
-                {activeOlympiaRound === "KHOI_DONG" && "10s/câu • 10 điểm"}
+                {activeOlympiaRound === "KHOI_DONG" && "15–25s/câu theo dạng • 10 điểm"}
                 {activeOlympiaRound === "VUOT_CNV" && "1 bức tranh to bị che 5-10 mảnh mở dần"}
                 {activeOlympiaRound === "TANG_TOC" && "4 câu: 10s - 20s - 30s - 40s"}
                 {activeOlympiaRound === "VE_DICH" && "Gói câu hỏi 20đ & 30đ"}
@@ -1688,7 +1691,46 @@ export default function CreateRoomPage() {
                     value={activeQuestion.type || "SINGLE"}
                     onChange={(e) => {
                       sound.playClick();
-                      updateActiveQuestion({ type: e.target.value as QuestionType });
+                      const nextType = e.target.value as QuestionType;
+                      const patch: Partial<Question> = { type: nextType };
+                      if (format === "OLYMPIA" && activeOlympiaRound === "KHOI_DONG") {
+                        patch.timeLimit = getKhoiDongTimeConfig(nextType).mainTime;
+                      }
+                      if (nextType === "MULTIPLE") {
+                        if (!activeQuestion.options || activeQuestion.options.length < 2) {
+                          patch.options = ["Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D"];
+                        }
+                        if (!activeQuestion.correctAnswers || activeQuestion.correctAnswers.length === 0) {
+                          patch.correctAnswers = [activeQuestion.correctAnswer || (patch.options || activeQuestion.options)?.[0] || "Đáp án A"];
+                        }
+                      } else if (nextType === "REORDER") {
+                        if (!activeQuestion.correctOrder || activeQuestion.correctOrder.length === 0) {
+                          const baseItems =
+                            activeQuestion.options && activeQuestion.options.length >= 2
+                              ? activeQuestion.options
+                              : ["Mục 1", "Mục 2", "Mục 3", "Mục 4"];
+                          patch.correctOrder = [...baseItems];
+                          patch.options = [...baseItems];
+                          patch.correctAnswer = baseItems.join(" ➔ ");
+                        }
+                      } else if (nextType === "RANGE") {
+                        if (activeQuestion.rangeMin === undefined) patch.rangeMin = 1900;
+                        if (activeQuestion.rangeMax === undefined) patch.rangeMax = 2000;
+                        if (activeQuestion.rangeCorrect === undefined) {
+                          patch.rangeCorrect = 1954;
+                          patch.correctAnswer = "1954";
+                        }
+                        if (activeQuestion.rangeTolerance === undefined) patch.rangeTolerance = 2;
+                      } else if (nextType === "TYPE_ANSWER") {
+                        if (!activeQuestion.acceptedAnswers || activeQuestion.acceptedAnswers.length === 0) {
+                          patch.acceptedAnswers = activeQuestion.correctAnswer ? [activeQuestion.correctAnswer] : [];
+                        }
+                      } else if (nextType === "SINGLE") {
+                        if (!activeQuestion.options || activeQuestion.options.length < 2) {
+                          patch.options = ["Đáp án A", "Đáp án B", "Đáp án C", "Đáp án D"];
+                        }
+                      }
+                      updateActiveQuestion(patch);
                     }}
                     className="px-3 py-1.5 rounded-xl bg-white border-2 border-black text-xs font-black text-slate-900 focus:outline-none shadow-[1px_2px_0px_#000]"
                   >

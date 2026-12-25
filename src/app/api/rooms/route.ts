@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { DEFAULT_ROOMS } from "@/data/defaultRooms";
-import { normalizeCnvAnswer, isVietnameseAnswerMatch, shuffleQuestionOptions, resolveVeDichQuestion } from "@/lib/utils";
+import { normalizeCnvAnswer, isVietnameseAnswerMatch, shuffleQuestionOptions, resolveVeDichQuestion, getKhoiDongTimeConfig, gradeQuestionAnswer } from "@/lib/utils";
 
 const ROOM_EMPTY_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const PLAYER_REJOIN_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -416,13 +416,20 @@ export async function PUT(request: Request) {
         veDichPerPlayer: vdPerPlayer,
       };
       if (room.format === "OLYMPIA") {
+        const firstKdQ = Array.isArray(questions)
+          ? questions.find((q: any) => q.round === "KHOI_DONG")
+          : null;
+        const firstKdMainTime = Math.max(
+          5,
+          Number(firstKdQ?.timeLimit) || getKhoiDongTimeConfig(firstKdQ?.type).mainTime
+        );
         initialGameState.olympia = {
           round: "KHOI_DONG",
           questionIndex: 0,
           subPhase: "ANNOUNCE",
           phaseStartTime: Date.now() + 3000,
           phaseDuration: 1.5,
-          mainRemainingOnBuzz: 20,
+          mainRemainingOnBuzz: firstKdMainTime,
           answeringPlayerId: null,
           attemptedPlayerIds: [],
           winnerPlayerId: null,
@@ -513,19 +520,27 @@ export async function PUT(request: Request) {
       });
     }
 
-    // 1.2b OLYMPIA REALTIME ACTIONS (Sync buzzer, 20s/5s timers, answers, scores across all players)
+    // 1.2b OLYMPIA REALTIME ACTIONS (Sync buzzer, dynamic timers per type, answers, scores across all players)
     if (action === "OLYMPIA_ACTION") {
       const { subAction, playerId: actorId, option, round: targetRound, delta } = body;
       const kdQuestions = questions.filter((q: any) => q.round === "KHOI_DONG");
+      const getKdTimings = (q: any) => {
+        const cfg = getKhoiDongTimeConfig(q?.type);
+        return {
+          mainTime: Math.max(5, Number(q?.timeLimit) || cfg.mainTime),
+          answerTime: cfg.answerTime,
+        };
+      };
 
       if (!gameState.olympia) {
+        const firstKdTimings = getKdTimings(kdQuestions[0]);
         gameState.olympia = {
           round: "KHOI_DONG",
           questionIndex: 0,
           subPhase: "ANNOUNCE",
           phaseStartTime: Date.now(),
           phaseDuration: 1.5,
-          mainRemainingOnBuzz: 20,
+          mainRemainingOnBuzz: firstKdTimings.mainTime,
           answeringPlayerId: null,
           attemptedPlayerIds: [],
           winnerPlayerId: null,
@@ -538,6 +553,8 @@ export async function PUT(request: Request) {
       const oly = gameState.olympia;
 
       if (subAction === "BUZZ") {
+        const currentQ = kdQuestions[oly.questionIndex || 0];
+        const { mainTime: kdMainTime, answerTime: kdAnswerTime } = getKdTimings(currentQ);
         const nowMs = Date.now();
         const announceEndMs = (oly.phaseStartTime || 0) + (oly.phaseDuration || 1.5) * 1000;
         const canAutoOpenFromAnnounce =
@@ -558,8 +575,8 @@ export async function PUT(request: Request) {
             oly.subPhase = "OPEN";
             oly.phaseStartTime = announceEndMs;
             oly.openStartTime = announceEndMs;
-            oly.phaseDuration = 20;
-            oly.openDuration = 20;
+            oly.phaseDuration = kdMainTime;
+            oly.openDuration = kdMainTime;
             oly.buzzOpenAt = 0;
             oly.kdBuzzes = [];
           }
@@ -578,15 +595,15 @@ export async function PUT(request: Request) {
           // subsequent buzzers while someone is answering are queued in oly.kdBuzzes.
           if (!oly.answeringPlayerId) {
             const elapsedSec = Math.max(0, (nowMs - openStartMs) / 1000);
-            const mainRem = Math.max(0, Math.ceil((oly.openDuration || oly.phaseDuration || 20) - elapsedSec));
+            const mainRem = Math.max(0, Math.ceil((oly.openDuration || oly.phaseDuration || kdMainTime) - elapsedSec));
             oly.mainRemainingOnBuzz = mainRem;
             oly.subPhase = "BUZZED";
             oly.answeringPlayerId = actorId;
             oly.buzzOpenAt = 0;
             oly.phaseStartTime = nowMs;
-            oly.phaseDuration = 5;
+            oly.phaseDuration = kdAnswerTime;
             const p = players.find((x: any) => x.id === actorId);
-            oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông giành quyền trả lời (${(elapsedMs / 1000).toFixed(2)}s)!`;
+            oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông giành quyền trả lời (${(elapsedMs / 1000).toFixed(2)}s — có ${kdAnswerTime}s)!`;
           }
         }
       } else if (subAction === "ANSWER" || subAction === "BUZZ_TIMEOUT") {
@@ -597,11 +614,22 @@ export async function PUT(request: Request) {
           }
 
           const currentQ = kdQuestions[oly.questionIndex || 0];
+          const { answerTime: kdAnswerTime } = getKdTimings(currentQ);
           const isTimeout = subAction === "BUZZ_TIMEOUT";
+          const submittedAnswer = body.answer !== undefined ? body.answer : option;
+          const submittedStr =
+            typeof submittedAnswer === "string"
+              ? submittedAnswer
+              : submittedAnswer !== undefined && submittedAnswer !== null
+              ? JSON.stringify(submittedAnswer)
+              : null;
           const isCorrect =
             !isTimeout &&
-            currentQ &&
-            String(option || "").normalize("NFC").trim().toLowerCase() === String(currentQ.correctAnswer || "").normalize("NFC").trim().toLowerCase();
+            Boolean(
+              typeof body.isCorrect === "boolean"
+                ? body.isCorrect
+                : gradeQuestionAnswer(currentQ, submittedAnswer)
+            );
 
           if (isCorrect) {
             const pts = currentQ?.points || 10;
@@ -611,7 +639,7 @@ export async function PUT(request: Request) {
               players[pIdx].correctCount = (players[pIdx].correctCount || 0) + 1;
             }
             const winner = players.find((p: any) => p.id === activeId);
-            oly.selectedOption = option;
+            oly.selectedOption = submittedStr;
             oly.winnerPlayerId = activeId;
             oly.answeringPlayerId = null;
             oly.subPhase = "REVEAL";
@@ -626,7 +654,7 @@ export async function PUT(request: Request) {
             const attempted = [...(oly.attemptedPlayerIds || []), activeId];
             oly.attemptedPlayerIds = attempted;
             oly.answeringPlayerId = null;
-            oly.selectedOption = isTimeout ? null : option;
+            oly.selectedOption = isTimeout ? null : submittedStr;
             const failed = players.find((p: any) => p.id === activeId);
             const mainRem = oly.mainRemainingOnBuzz ?? 0;
 
@@ -639,14 +667,14 @@ export async function PUT(request: Request) {
               oly.subPhase = "BUZZED";
               oly.answeringPlayerId = nextBuzzer.playerId;
               oly.phaseStartTime = Date.now();
-              oly.phaseDuration = 5;
+              oly.phaseDuration = kdAnswerTime;
               const nextP = players.find((p: any) => p.id === nextBuzzer.playerId);
-              oly.statusMessage = `🔔 ${nextP?.name || "Thí sinh"} bấm nhanh tiếp theo (${(nextBuzzer.reactionMs / 1000).toFixed(2)}s)!`;
+              oly.statusMessage = `🔔 ${nextP?.name || "Thí sinh"} bấm nhanh tiếp theo (${(nextBuzzer.reactionMs / 1000).toFixed(2)}s — có ${kdAnswerTime}s)!`;
             } else if (attempted.length >= players.length || mainRem <= 0) {
               oly.subPhase = "REVEAL";
               oly.phaseStartTime = Date.now();
               oly.phaseDuration = 6;
-              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? `hết ${kdAnswerTime} giây` : "trả lời sai"} (-5đ). Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
             } else {
               const openAt = Date.now() + 450;
               oly.kdBuzzes = [];
@@ -656,7 +684,7 @@ export async function PUT(request: Request) {
               oly.openStartTime = openAt;
               oly.phaseDuration = mainRem;
               oly.openDuration = mainRem;
-              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? "hết 5 giây" : "trả lời sai"} (-5đ) và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
+              oly.statusMessage = `❌ ${failed?.name || "Thí sinh"} ${isTimeout ? `hết ${kdAnswerTime} giây` : "trả lời sai"} (-5đ) và mất quyền ở câu này. Chuông mở lại (${mainRem}s)!`;
             }
           }
         }
@@ -665,6 +693,7 @@ export async function PUT(request: Request) {
           const elapsed = (Date.now() - (oly.phaseStartTime || Date.now())) / 1000;
           if (elapsed >= (oly.phaseDuration || 0) - 0.35) {
             const currentQ = kdQuestions[oly.questionIndex || 0];
+            const { mainTime: kdMainTime, answerTime: kdAnswerTime } = getKdTimings(currentQ);
             if (oly.subPhase === "ANNOUNCE") {
               const nowMs = Date.now();
               oly.subPhase = "OPEN";
@@ -672,10 +701,10 @@ export async function PUT(request: Request) {
               oly.kdBuzzes = [];
               oly.phaseStartTime = nowMs;
               oly.openStartTime = nowMs;
-              oly.phaseDuration = 20;
-              oly.openDuration = 20;
-              oly.mainRemainingOnBuzz = 20;
-              oly.statusMessage = "⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!";
+              oly.phaseDuration = kdMainTime;
+              oly.openDuration = kdMainTime;
+              oly.mainRemainingOnBuzz = kdMainTime;
+              oly.statusMessage = `⏱️ Bắt đầu đếm ngược ${kdMainTime} giây! Hãy bấm chuông giành quyền trả lời!`;
             } else if (oly.subPhase === "OPEN") {
               const attemptedIds: string[] = oly.attemptedPlayerIds || [];
               const sortedBuzzes = [...(oly.kdBuzzes || [])]
@@ -689,14 +718,14 @@ export async function PUT(request: Request) {
                 oly.answeringPlayerId = fastest.playerId;
                 oly.buzzOpenAt = 0;
                 oly.phaseStartTime = Date.now();
-                oly.phaseDuration = 5;
+                oly.phaseDuration = kdAnswerTime;
                 const p = players.find((x: any) => x.id === fastest.playerId);
-                oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông nhanh nhất (${(fastest.reactionMs / 1000).toFixed(2)}s)!`;
+                oly.statusMessage = `🔔 ${p?.name || "Thí sinh"} bấm chuông nhanh nhất (${(fastest.reactionMs / 1000).toFixed(2)}s — có ${kdAnswerTime}s)!`;
               } else {
                 oly.subPhase = "REVEAL";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 6;
-                oly.statusMessage = `⏰ Hết 20 giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+                oly.statusMessage = `⏰ Hết ${kdMainTime} giây! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               }
             } else if (oly.subPhase === "BUZZED" && oly.answeringPlayerId) {
               const activeId = oly.answeringPlayerId;
@@ -718,14 +747,14 @@ export async function PUT(request: Request) {
                 oly.subPhase = "BUZZED";
                 oly.answeringPlayerId = nextBuzzer.playerId;
                 oly.phaseStartTime = Date.now();
-                oly.phaseDuration = 5;
+                oly.phaseDuration = kdAnswerTime;
                 const nextP = players.find((p: any) => p.id === nextBuzzer.playerId);
-                oly.statusMessage = `🔔 ${nextP?.name || "Thí sinh"} bấm nhanh tiếp theo (${(nextBuzzer.reactionMs / 1000).toFixed(2)}s)!`;
+                oly.statusMessage = `🔔 ${nextP?.name || "Thí sinh"} bấm nhanh tiếp theo (${(nextBuzzer.reactionMs / 1000).toFixed(2)}s — có ${kdAnswerTime}s)!`;
               } else if (attempted.length >= players.length || mainRem <= 0) {
                 oly.subPhase = "REVEAL";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 6;
-                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ)! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
+                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết ${kdAnswerTime} giây (-5đ)! Đáp án đúng là: ${currentQ?.correctAnswer || ""}`;
               } else {
                 const openAt = Date.now() + 450;
                 oly.kdBuzzes = [];
@@ -735,7 +764,7 @@ export async function PUT(request: Request) {
                 oly.openStartTime = openAt;
                 oly.phaseDuration = mainRem;
                 oly.openDuration = mainRem;
-                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết 5 giây (-5đ) và mất quyền. Chuông mở lại (${mainRem}s)!`;
+                oly.statusMessage = `⏰ ${failed?.name || "Thí sinh"} hết ${kdAnswerTime} giây (-5đ) và mất quyền. Chuông mở lại (${mainRem}s)!`;
               }
             } else if (oly.subPhase === "REVEAL") {
               const nextIdx = (oly.questionIndex || 0) + 1;
@@ -762,11 +791,12 @@ export async function PUT(request: Request) {
                   cnvWinnerPlayerId: null,
                 };
               } else {
+                const nextKdTimings = getKdTimings(kdQuestions[nextIdx]);
                 oly.questionIndex = nextIdx;
                 oly.subPhase = "ANNOUNCE";
                 oly.phaseStartTime = Date.now();
                 oly.phaseDuration = 1.5;
-                oly.mainRemainingOnBuzz = 20;
+                oly.mainRemainingOnBuzz = nextKdTimings.mainTime;
                 oly.kdBuzzes = [];
                 oly.answeringPlayerId = null;
                 oly.attemptedPlayerIds = [];

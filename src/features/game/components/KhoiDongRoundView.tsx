@@ -1,11 +1,29 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useGameStore } from "@/features/game/stores/useGameStore";
-import { Play, RotateCcw, ArrowRight, CheckCircle2, XCircle, Clock, Lightbulb, Bell, AlertCircle, Sparkles } from "lucide-react";
+import {
+  Play,
+  RotateCcw,
+  ArrowRight,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Lightbulb,
+  Bell,
+  AlertCircle,
+  Sparkles,
+  Check,
+  Send,
+  Minus,
+  Plus,
+  Sliders,
+  ArrowUpDown,
+} from "lucide-react";
 import { sound } from "@/lib/sound";
-import { cn } from "@/lib/utils";
+import { cn, getKhoiDongTimeConfig, gradeQuestionAnswer } from "@/lib/utils";
 import { QuizMediaDisplay } from "@/components/common/QuizMediaDisplay";
+import { ReorderDragList } from "@/components/common/ReorderDragList";
 import { AvatarDisplay } from "@/features/rooms/components/AvatarDisplay";
 
 interface KhoiDongRoundViewProps {
@@ -43,6 +61,17 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const roundQuestions = questions.filter((q) => q.round === currentRound);
   const effectiveQIndex = isMultiplayer ? (oly?.questionIndex ?? 0) : currentQuestionIndex;
   const currentQ = roundQuestions[effectiveQIndex];
+  const qType = currentQ?.type || "SINGLE";
+  const kdTimeCfg = getKhoiDongTimeConfig(qType);
+  const KHOI_DONG_MAIN_TIME = Math.max(5, Number(currentQ?.timeLimit) || kdTimeCfg.mainTime);
+  const KHOI_DONG_ANSWER_TIME = kdTimeCfg.answerTime;
+
+  // Input states for MULTIPLE / REORDER / RANGE / TYPE_ANSWER
+  const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]);
+  const [typedAnswer, setTypedAnswer] = useState("");
+  const [sliderValue, setSliderValue] = useState<number>(0);
+  const [reorderItems, setReorderItems] = useState<string[]>([]);
+  const [revealedCorrectUpTo, setRevealedCorrectUpTo] = useState<number>(-1);
 
   // Local fallback state (used only in solo/offline mode)
   const [localAnsweringPlayerId, setLocalAnsweringPlayerId] = useState<string | null>(null);
@@ -52,14 +81,13 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const [localIsQuestionFinished, setLocalIsQuestionFinished] = useState(false);
   const [localIsAnnouncingNext, setLocalIsAnnouncingNext] = useState(true);
   const [localStatusMessage, setLocalStatusMessage] = useState<string | null>(null);
-  const [localAnswerTimeRemaining, setLocalAnswerTimeRemaining] = useState<number>(5);
+  const [localAnswerTimeRemaining, setLocalAnswerTimeRemaining] = useState<number>(KHOI_DONG_ANSWER_TIME);
 
   // Synced multiplayer countdown state
-  const [syncedTimerSec, setSyncedTimerSec] = useState<number>(20);
+  const [syncedTimerSec, setSyncedTimerSec] = useState<number>(KHOI_DONG_MAIN_TIME);
   const [isSyncBuzzerReady, setIsSyncBuzzerReady] = useState<boolean>(true);
-  const advanceLockRef = React.useRef<boolean>(false);
-
-  const KHOI_DONG_TIME = 20;
+  const advanceLockRef = useRef<boolean>(false);
+  const lastQResetRef = useRef<string>("");
 
   // Derived unified state (multiplayer server-authoritative vs local solo)
   const answeringPlayerId = isMultiplayer ? (oly?.answeringPlayerId ?? null) : localAnsweringPlayerId;
@@ -74,9 +102,9 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const isQuestionFinished = isMultiplayer ? oly?.subPhase === "REVEAL" : localIsQuestionFinished;
   const displayMainTime = isMultiplayer
     ? oly?.subPhase === "BUZZED"
-      ? (oly?.mainRemainingOnBuzz ?? 20)
+      ? (oly?.mainRemainingOnBuzz ?? KHOI_DONG_MAIN_TIME)
       : oly?.subPhase === "ANNOUNCE"
-      ? 20
+      ? KHOI_DONG_MAIN_TIME
       : oly?.subPhase === "REVEAL"
       ? 0
       : syncedTimerSec
@@ -84,13 +112,69 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
   const displayAnswerTime = isMultiplayer
     ? oly?.subPhase === "BUZZED"
       ? syncedTimerSec
-      : 5
+      : KHOI_DONG_ANSWER_TIME
     : localAnswerTimeRemaining;
   const statusMessage = isMultiplayer
     ? oly?.subPhase === "ANNOUNCE"
       ? `📢 Câu hỏi tiếp theo: Câu ${effectiveQIndex + 1}/${roundQuestions.length} (${currentQ?.category || "Tổng hợp"}) — Chuẩn bị bấm chuông!`
       : oly?.statusMessage || null
     : localStatusMessage;
+
+  // Reset per-question inputs when question changes
+  useEffect(() => {
+    if (!currentQ) return;
+    const resetKey = `${effectiveQIndex}-${currentQ.id}`;
+    if (lastQResetRef.current !== resetKey) {
+      lastQResetRef.current = resetKey;
+      setSelectedMultiple([]);
+      setTypedAnswer("");
+      setRevealedCorrectUpTo(-1);
+      const srcReorder =
+        currentQ.options && currentQ.options.length > 0
+          ? currentQ.options
+          : currentQ.correctOrder || [];
+      if (qType === "REORDER" && srcReorder.length > 0) {
+        setReorderItems([...srcReorder].sort(() => Math.random() - 0.5));
+      }
+      if (qType === "RANGE") {
+        setSliderValue(currentQ.rangeMin ?? 0);
+      }
+    }
+  }, [effectiveQIndex, currentQ, qType]);
+
+  // Step-by-step reorder animation on REVEAL
+  const rawTargetReorder = currentQ?.correctOrder?.length
+    ? currentQ.correctOrder
+    : currentQ?.options || [];
+  const targetReorderKey = JSON.stringify(rawTargetReorder);
+  const targetReorder = useMemo(() => rawTargetReorder, [targetReorderKey]);
+
+  useEffect(() => {
+    if (!isQuestionFinished || qType !== "REORDER" || !targetReorder.length) {
+      setRevealedCorrectUpTo(-1);
+      return;
+    }
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (let step = 0; step < targetReorder.length; step++) {
+      const t = setTimeout(() => {
+        setReorderItems((prev) => {
+          const next = prev.length > 0 ? [...prev] : [...targetReorder];
+          const targetItem = targetReorder[step];
+          const currIdx = next.findIndex(
+            (it) => it.trim().toLowerCase() === targetItem.trim().toLowerCase()
+          );
+          if (currIdx !== -1 && currIdx !== step) {
+            const [moved] = next.splice(currIdx, 1);
+            next.splice(step, 0, moved);
+          }
+          return next;
+        });
+        setRevealedCorrectUpTo(step);
+      }, 250 + step * 400);
+      timers.push(t);
+    }
+    return () => timers.forEach(clearTimeout);
+  }, [isQuestionFinished, qType, effectiveQIndex, targetReorderKey]);
 
   // Multiplayer realtime synchronized clock & host auto-advance
   useEffect(() => {
@@ -134,7 +218,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     return () => clearInterval(interval);
   }, [isMultiplayer, oly, isPaused, serverOffset, isHost, onOlympiaAction]);
 
-  // Solo mode: Reset state, announce question, and automatically start 20s timer
+  // Solo mode: Reset state, announce question, and automatically start dynamic main timer
   useEffect(() => {
     if (isMultiplayer) return;
     setLocalAnsweringPlayerId(null);
@@ -142,7 +226,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     setLocalWinnerPlayerId(null);
     setLocalSelectedOption(null);
     setLocalIsQuestionFinished(false);
-    setLocalAnswerTimeRemaining(5);
+    setLocalAnswerTimeRemaining(KHOI_DONG_ANSWER_TIME);
 
     if (!currentQ) {
       setLocalIsAnnouncingNext(false);
@@ -157,8 +241,8 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
 
     const announceTimer = setTimeout(() => {
       setLocalIsAnnouncingNext(false);
-      setLocalStatusMessage("⏱️ Bắt đầu đếm ngược 20 giây! Hãy bấm chuông giành quyền trả lời!");
-      startTimer(KHOI_DONG_TIME);
+      setLocalStatusMessage(`⏱️ Bắt đầu đếm ngược ${KHOI_DONG_MAIN_TIME} giây! Hãy bấm chuông giành quyền trả lời!`);
+      startTimer(KHOI_DONG_MAIN_TIME);
     }, 1400);
 
     return () => clearTimeout(announceTimer);
@@ -179,7 +263,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     };
   }, [isMultiplayer, isPaused, isTimerRunning, localIsQuestionFinished, localAnsweringPlayerId, localIsAnnouncingNext, tickTimer]);
 
-  // Solo mode: Auto-close question when 20s main timer expires
+  // Solo mode: Auto-close question when main timer expires
   useEffect(() => {
     if (isMultiplayer) return;
     if (
@@ -191,9 +275,9 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
       timeRemaining === 0
     ) {
       setLocalIsQuestionFinished(true);
-      setLocalStatusMessage(`⏰ Hết 20 giây! Đáp án đúng là: ${currentQ.correctAnswer}`);
+      setLocalStatusMessage(`⏰ Hết ${KHOI_DONG_MAIN_TIME} giây! Đáp án đúng là: ${currentQ.correctAnswer}`);
     }
-  }, [isMultiplayer, currentQ, localIsAnnouncingNext, localIsQuestionFinished, localAnsweringPlayerId, isTimerRunning, timeRemaining]);
+  }, [isMultiplayer, currentQ, localIsAnnouncingNext, localIsQuestionFinished, localAnsweringPlayerId, isTimerRunning, timeRemaining, KHOI_DONG_MAIN_TIME]);
 
   // Solo mode: Auto-advance to next question after 2.5s
   useEffect(() => {
@@ -215,7 +299,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMultiplayer, currentQ]);
 
-  // Solo mode: Answering player countdown (5s)
+  // Solo mode: Answering player countdown (balanced per question type)
   useEffect(() => {
     if (isMultiplayer || isPaused) return;
     let timer: NodeJS.Timeout | null = null;
@@ -223,7 +307,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
       timer = setInterval(() => {
         setLocalAnswerTimeRemaining((prev) => {
           if (prev <= 1) {
-            handleWrongAnswer(localAnsweringPlayerId, "Hết 5 giây trả lời!");
+            handleWrongAnswer(localAnsweringPlayerId, `Hết ${KHOI_DONG_ANSWER_TIME} giây trả lời!`);
             return 0;
           }
           return prev - 1;
@@ -254,9 +338,11 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
 
     pauseTimer();
     setLocalAnsweringPlayerId(playerId);
-    setLocalAnswerTimeRemaining(5);
+    setLocalAnswerTimeRemaining(KHOI_DONG_ANSWER_TIME);
     const p = players.find((x) => x.id === playerId);
-    setLocalStatusMessage(`🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có 5 giây để chọn đáp án)`);
+    setLocalStatusMessage(
+      `🔔 ${p?.name || "Thí sinh"} đã bấm chuông giành quyền trả lời! (Có ${KHOI_DONG_ANSWER_TIME} giây để trả lời)`
+    );
   };
 
   // Handle wrong answer submission or timeout (solo mode)
@@ -275,7 +361,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
       );
     } else {
       setLocalAnsweringPlayerId(null);
-      setLocalAnswerTimeRemaining(5);
+      setLocalAnswerTimeRemaining(KHOI_DONG_ANSWER_TIME);
       startTimer(timeRemaining);
       setLocalStatusMessage(
         `❌ ${failedPlayer?.name || "Thí sinh"} trả lời sai${reason ? ` (${reason})` : ""} (-5đ) và mất quyền ở câu này. Chuông mở lại cho các thí sinh còn lại!`
@@ -283,23 +369,26 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     }
   };
 
-  // Handle answer option selection
-  const handleSelectOption = (option: string) => {
-    if (isPaused || !answeringPlayerId || isQuestionFinished) return;
+  // Unified answer submission for all 5 question types
+  const submitUnifiedAnswer = (answerVal: any, explicitIsCorrect?: boolean) => {
+    if (isPaused || !answeringPlayerId || isQuestionFinished || !currentQ) return;
     if (isMultiplayer && currentPlayerId && answeringPlayerId !== currentPlayerId) return;
 
     sound.playClick();
+    const isCorrect =
+      typeof explicitIsCorrect === "boolean"
+        ? explicitIsCorrect
+        : gradeQuestionAnswer(currentQ, answerVal);
+    const answerStr = typeof answerVal === "string" ? answerVal : JSON.stringify(answerVal);
 
     if (isMultiplayer && onOlympiaAction) {
-      const isCorrect = option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
       if (isCorrect) sound.playCorrect();
       else sound.playWrong();
-      onOlympiaAction("ANSWER", { option });
+      onOlympiaAction("ANSWER", { answer: answerVal, option: answerStr, isCorrect });
       return;
     }
 
-    setLocalSelectedOption(option);
-    const isCorrect = option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+    setLocalSelectedOption(answerStr);
 
     if (isCorrect) {
       sound.playCorrect();
@@ -313,6 +402,11 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
     } else {
       handleWrongAnswer(answeringPlayerId);
     }
+  };
+
+  // Handle single-choice option selection
+  const handleSelectOption = (option: string) => {
+    submitUnifiedAnswer(option);
   };
 
   // Host manual skip
@@ -416,7 +510,7 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
         {(() => {
           const isBuzzing = Boolean(answeringPlayerId) && !isQuestionFinished;
           const activeSec = isQuestionFinished ? 0 : isBuzzing ? displayAnswerTime : displayMainTime;
-          const totalSec = isBuzzing ? 5 : currentQ.timeLimit || 20;
+          const totalSec = isBuzzing ? KHOI_DONG_ANSWER_TIME : KHOI_DONG_MAIN_TIME;
           const pct = Math.max(0, Math.min(100, Math.round((activeSec / Math.max(1, totalSec)) * 100)));
           return (
             <div className="w-full h-3 rounded-full bg-slate-200 border border-black overflow-hidden">
@@ -543,58 +637,245 @@ export const KhoiDongRoundView: React.FC<KhoiDongRoundViewProps> = ({
                           )}
                         </button>
 
-                        {/* Vertically Stacked Pastel Pill Options */}
-                        <div className="flex flex-col gap-2.5 w-full">
-                          {currentQ.options?.map((option, idx) => {
-                            const isSelected = selectedOption === option;
-                            const isCorrectAnswer =
-                              option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+                        {/* Answer Input Area (Supports all 5 Quiz formats) */}
+                        {(() => {
+                          const canInteractNow =
+                            !isPaused &&
+                            Boolean(answeringPlayerId) &&
+                            (!isMultiplayer || !currentPlayerId || answeringPlayerId === currentPlayerId) &&
+                            !isQuestionFinished;
 
-                            const optPalette = [
-                              "bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950",
-                              "bg-[#CEEE7A] hover:bg-[#c1e85e] text-slate-950",
-                              "bg-[#FFC371] hover:bg-[#ffb552] text-slate-950",
-                              "bg-[#FFA3A3] hover:bg-[#ff8c8c] text-slate-950",
-                            ];
-                            let btnStyle = `${optPalette[idx % optPalette.length]} border-black shadow-[0_3px_0_#000]`;
-
-                            if (isQuestionFinished) {
-                              if (isCorrectAnswer) {
-                                btnStyle = "bg-[#A8F5CF] border-black text-slate-950 ring-4 ring-emerald-300 font-black shadow-[0_3px_0_#000]";
-                              } else if (isSelected) {
-                                btnStyle = "bg-[#FFA3A3] border-black text-rose-950 opacity-90";
-                              } else {
-                                btnStyle = "bg-slate-100 text-slate-400 border-slate-300 opacity-75 shadow-none";
-                              }
-                            } else if (!answeringPlayerId) {
-                              btnStyle = "bg-white text-slate-800 border-black/70 opacity-90 cursor-not-allowed shadow-[0_2px_0_#000]";
-                            }
-
-                            const canClickOption =
-                              !isPaused &&
-                              Boolean(answeringPlayerId) &&
-                              (!isMultiplayer || !currentPlayerId || answeringPlayerId === currentPlayerId) &&
-                              !isQuestionFinished;
-
+                          if (qType === "MULTIPLE") {
                             return (
-                              <button
-                                key={idx}
-                                type="button"
-                                disabled={!canClickOption}
-                                onClick={() => handleSelectOption(option)}
-                                className={cn(
-                                  "w-full py-3.5 px-6 rounded-full border-2 transition-all font-black text-sm sm:text-base text-center flex items-center justify-center gap-2 active:translate-y-[2px] active:shadow-none",
-                                  btnStyle
+                              <div className="flex flex-col gap-2.5 w-full">
+                                {currentQ.options?.map((opt, idx) => {
+                                  const isChecked = selectedMultiple.includes(opt);
+                                  const isCorrectOpt = (
+                                    currentQ.correctAnswers && currentQ.correctAnswers.length > 0
+                                      ? currentQ.correctAnswers
+                                      : [currentQ.correctAnswer]
+                                  ).some((a) => a.trim().toLowerCase() === opt.trim().toLowerCase());
+                                  const multiColors = [
+                                    "bg-[#A8F5CF]",
+                                    "bg-[#CEEE7A]",
+                                    "bg-[#FFC371]",
+                                    "bg-[#FFA3A3]",
+                                    "bg-[#D8B4FE]",
+                                  ];
+                                  const optColor = multiColors[idx % multiColors.length];
+                                  return (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      disabled={!canInteractNow}
+                                      onClick={() => {
+                                        sound.playClick();
+                                        setSelectedMultiple((p) =>
+                                          p.includes(opt) ? p.filter((x) => x !== opt) : [...p, opt]
+                                        );
+                                      }}
+                                      className={cn(
+                                        "w-full py-3 px-5 rounded-full border-2 border-black font-black text-sm text-left flex items-center gap-3 shadow-[0_3px_0_#000] text-slate-950 transition-all",
+                                        isQuestionFinished
+                                          ? isCorrectOpt
+                                            ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
+                                            : isChecked
+                                            ? "bg-[#FFA3A3]"
+                                            : "bg-slate-100 text-slate-600 border-slate-300 opacity-85 shadow-none"
+                                          : isChecked
+                                          ? `${optColor} ring-4 ring-white scale-[1.01]`
+                                          : canInteractNow
+                                          ? "bg-white/95 hover:bg-white cursor-pointer"
+                                          : "bg-white/80 opacity-75 cursor-not-allowed"
+                                      )}
+                                    >
+                                      <span className="w-6 h-6 rounded-full border-2 border-black flex items-center justify-center bg-white shrink-0">
+                                        {isChecked && <Check className="w-4 h-4 text-black" />}
+                                      </span>
+                                      <span className="flex-1 leading-snug">{opt}</span>
+                                    </button>
+                                  );
+                                })}
+                                {canInteractNow && (
+                                  <button
+                                    type="button"
+                                    disabled={selectedMultiple.length === 0}
+                                    onClick={() => submitUnifiedAnswer(selectedMultiple)}
+                                    className="mt-1 w-full py-3 rounded-full bg-[#FFE58F] hover:bg-[#ffd966] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] disabled:opacity-50"
+                                  >
+                                    Xác nhận ({selectedMultiple.length} đã chọn)
+                                  </button>
                                 )}
-                              >
-                                {isQuestionFinished && isCorrectAnswer && (
-                                  <CheckCircle2 className="w-5 h-5 text-emerald-800 shrink-0" />
-                                )}
-                                <span className="leading-snug">{option}</span>
-                              </button>
+                              </div>
                             );
-                          })}
-                        </div>
+                          }
+
+                          if (qType === "REORDER") {
+                            return (
+                              <div className="flex flex-col gap-3 w-full">
+                                <ReorderDragList
+                                  items={reorderItems}
+                                  originalItems={currentQ.options || currentQ.correctOrder}
+                                  canInteract={canInteractNow}
+                                  showReveal={isQuestionFinished}
+                                  revealedUpTo={revealedCorrectUpTo}
+                                  onReorder={setReorderItems}
+                                />
+                                {canInteractNow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => submitUnifiedAnswer(reorderItems)}
+                                    className="w-full py-3 rounded-full bg-[#FFE58F] hover:bg-[#ffd966] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] flex items-center justify-center gap-1.5"
+                                  >
+                                    <ArrowUpDown className="w-4 h-4" /> Xác nhận thứ tự
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          }
+
+                          if (qType === "RANGE") {
+                            return (
+                              <div className="p-4 rounded-2xl bg-white/95 border-2 border-black flex flex-col gap-3 items-center shadow-[0_4px_0_#000] w-full">
+                                <div className="px-5 py-1.5 rounded-full bg-[#D8B4FE] border-2 border-black text-2xl font-black font-mono">
+                                  {isQuestionFinished ? currentQ.rangeCorrect ?? currentQ.correctAnswer : sliderValue}
+                                </div>
+                                <div className="w-full flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={!canInteractNow}
+                                    onClick={() => setSliderValue((v) => Math.max(currentQ.rangeMin ?? 0, v - 1))}
+                                    className="w-8 h-8 rounded-full bg-slate-100 border-2 border-black flex items-center justify-center disabled:opacity-40"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <input
+                                    type="range"
+                                    disabled={!canInteractNow}
+                                    min={currentQ.rangeMin ?? 0}
+                                    max={currentQ.rangeMax ?? 100}
+                                    value={sliderValue}
+                                    onChange={(e) => setSliderValue(parseInt(e.target.value) || 0)}
+                                    className="flex-1 accent-black"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!canInteractNow}
+                                    onClick={() => setSliderValue((v) => Math.min(currentQ.rangeMax ?? 100, v + 1))}
+                                    className="w-8 h-8 rounded-full bg-slate-100 border-2 border-black flex items-center justify-center disabled:opacity-40"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <div className="w-full flex justify-between text-[11px] font-bold text-slate-500 px-1">
+                                  <span>{currentQ.rangeMin ?? 0}</span>
+                                  <span>Sai số: ±{currentQ.rangeTolerance ?? 2}</span>
+                                  <span>{currentQ.rangeMax ?? 100}</span>
+                                </div>
+                                {canInteractNow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => submitUnifiedAnswer(sliderValue)}
+                                    className="w-full py-2.5 rounded-full bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] flex items-center justify-center gap-1.5"
+                                  >
+                                    <Sliders className="w-4 h-4" /> Xác nhận {sliderValue}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          }
+
+                          if (qType === "TYPE_ANSWER") {
+                            return (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  if (!canInteractNow || !typedAnswer.trim()) return;
+                                  submitUnifiedAnswer(typedAnswer.trim());
+                                }}
+                                className="flex flex-col gap-2.5 w-full"
+                              >
+                                <input
+                                  type="text"
+                                  disabled={!canInteractNow}
+                                  value={isQuestionFinished ? currentQ.correctAnswer : typedAnswer}
+                                  onChange={(e) => setTypedAnswer(e.target.value)}
+                                  placeholder={
+                                    canInteractNow
+                                      ? "Gõ đáp án của bạn..."
+                                      : "Bấm chuông để mở ô nhập đáp án..."
+                                  }
+                                  className={cn(
+                                    "w-full px-5 py-3.5 rounded-full border-2 border-black font-black text-sm sm:text-base text-center text-slate-950 focus:outline-none focus:ring-4 focus:ring-[#A8F5CF] shadow-[0_3px_0_#000]",
+                                    isQuestionFinished
+                                      ? "bg-[#A8F5CF] ring-4 ring-emerald-300"
+                                      : canInteractNow
+                                      ? "bg-white"
+                                      : "bg-slate-100 opacity-75"
+                                  )}
+                                />
+                                {canInteractNow && (
+                                  <button
+                                    type="submit"
+                                    disabled={!typedAnswer.trim()}
+                                    className="w-full py-3 rounded-full bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950 font-black text-sm border-2 border-black shadow-[0_3px_0_#000] flex items-center justify-center gap-1.5 disabled:opacity-50"
+                                  >
+                                    <Send className="w-4 h-4" /> Gửi đáp án
+                                  </button>
+                                )}
+                              </form>
+                            );
+                          }
+
+                          // Default: SINGLE choice
+                          return (
+                            <div className="flex flex-col gap-2.5 w-full">
+                              {currentQ.options?.map((option, idx) => {
+                                const isSelected = selectedOption === option;
+                                const isCorrectAnswer =
+                                  option.trim().toLowerCase() === currentQ.correctAnswer.trim().toLowerCase();
+
+                                const optPalette = [
+                                  "bg-[#A8F5CF] hover:bg-[#91efc0] text-slate-950",
+                                  "bg-[#CEEE7A] hover:bg-[#c1e85e] text-slate-950",
+                                  "bg-[#FFC371] hover:bg-[#ffb552] text-slate-950",
+                                  "bg-[#FFA3A3] hover:bg-[#ff8c8c] text-slate-950",
+                                ];
+                                let btnStyle = `${optPalette[idx % optPalette.length]} border-black shadow-[0_3px_0_#000]`;
+
+                                if (isQuestionFinished) {
+                                  if (isCorrectAnswer) {
+                                    btnStyle = "bg-[#A8F5CF] border-black text-slate-950 ring-4 ring-emerald-300 font-black shadow-[0_3px_0_#000]";
+                                  } else if (isSelected) {
+                                    btnStyle = "bg-[#FFA3A3] border-black text-rose-950 opacity-90";
+                                  } else {
+                                    btnStyle = "bg-slate-100 text-slate-400 border-slate-300 opacity-75 shadow-none";
+                                  }
+                                } else if (!answeringPlayerId) {
+                                  btnStyle = "bg-white text-slate-800 border-black/70 opacity-90 cursor-not-allowed shadow-[0_2px_0_#000]";
+                                }
+
+                                return (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    disabled={!canInteractNow}
+                                    onClick={() => handleSelectOption(option)}
+                                    className={cn(
+                                      "w-full py-3.5 px-6 rounded-full border-2 transition-all font-black text-sm sm:text-base text-center flex items-center justify-center gap-2 active:translate-y-[2px] active:shadow-none",
+                                      btnStyle
+                                    )}
+                                  >
+                                    {isQuestionFinished && isCorrectAnswer && (
+                                      <CheckCircle2 className="w-5 h-5 text-emerald-800 shrink-0" />
+                                    )}
+                                    <span className="leading-snug">{option}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
 
                         {/* Buzz Leaderboard placed below options so it never shifts the buzzer or answer buttons */}
                         {showBuzzLeaderboard && (

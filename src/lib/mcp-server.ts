@@ -4,7 +4,7 @@ import { Question, CNVData } from "@/features/questions/types";
 import { searchYouTubeVideo, verifyYouTubeEmbeddable } from "./youtube";
 import { searchStrictImageForKeyword, searchImageForKeyword } from "./unsplash";
 import { extractYouTubeId } from "./media";
-import { normalizeQuizText, normalizeCnvAnswer, shuffleQuestionOptions } from "./utils";
+import { normalizeQuizText, normalizeCnvAnswer, shuffleQuestionOptions, getKhoiDongTimeConfig } from "./utils";
 import { SAMPLE_ROOM_IDS } from "@/data/defaultRooms";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
@@ -419,7 +419,12 @@ function sanitizeQuestions(
       round === "TANG_TOC" ? 40 : round === "VE_DICH" ? 20 : round === "STANDARD" ? 1000 : 10;
 
     let resolvedPoints = Number(q.points) > 0 ? Number(q.points) : defaultPoints;
-    let resolvedTimeLimit = Number(q.timeLimit) > 0 ? Number(q.timeLimit) : defaultTime;
+    let resolvedTimeLimit =
+      Number(q.timeLimit) > 0
+        ? Number(q.timeLimit)
+        : round === "KHOI_DONG"
+        ? getKhoiDongTimeConfig(type).mainTime
+        : defaultTime;
 
     if (round === "VE_DICH" && !isNestedStar) {
       const slotPts = getVeDichSlotPoints(veDichIdx % safePerPlayer, safePerPlayer);

@@ -3,7 +3,7 @@ import { searchYouTubeVideo, verifyYouTubeEmbeddable } from "./youtube";
 import { extractYouTubeId, isValidImageUrl } from "./media";
 import { getUnsplashImageForQuestion, searchImageForKeyword, searchStrictImageForKeyword } from "./unsplash";
 import { getVerifiedMusicQuizQuestions } from "./vpop-music-database";
-import { shuffleQuestionOptions } from "./utils";
+import { shuffleQuestionOptions, getKhoiDongTimeConfig } from "./utils";
 
 export type AIProvider = "DEEPSEEK" | "GEMINI";
 
@@ -1088,14 +1088,22 @@ Hãy biên soạn TRỌN BỘ đề thi Olympia 4 vòng hoàn chỉnh bằng Ti�
   "difficulty": "${difficulty}",
   "khoiDong": [
     {
-      "prompt": "Câu hỏi Khởi động ngắn gọn, súc tích, đọc nhanh trong 10-20 giây",
+      "prompt": "Câu hỏi Khởi động ngắn gọn, súc tích, phản xạ nhanh (đa dạng dạng: chọn 1, chọn nhiều, điền từ, sắp xếp, khoảng số)",
       "category": "Lĩnh vực (Âm nhạc / Đố mẹo / Phim ảnh / Game / Lịch sử / Khoa học / Đời sống...)",
+      "type": "SINGLE" hoặc "MULTIPLE" hoặc "TYPE_ANSWER" hoặc "REORDER" hoặc "RANGE",
       "mediaType": "NONE" hoặc "YOUTUBE",
       "musicQuery": "Tên bài hát - Ca sĩ official audio (nếu là câu hỏi Âm nhạc)",
       "imageQuery": "Từ khóa ngắn (2-3 từ) để tìm ảnh minh họa đúng chủ đề câu hỏi (KHÔNG lộ đáp án)",
       "options": ["Đáp án 1", "Đáp án 2", "Đáp án 3", "Đáp án 4"],
-      "correctAnswer": "Đáp án 1 (BẮT BUỘC trùng khớp 100% chuỗi với 1 trong 4 phần tử của options)",
-      "timeLimit": 20,
+      "correctAnswer": "Đáp án 1 (hoặc chuỗi đáp án đúng)",
+      "correctAnswers": ["Đáp án 1", "Đáp án 2"],
+      "acceptedAnswers": ["từ đồng nghĩa"],
+      "correctOrder": ["Mục 1", "Mục 2", "Mục 3", "Mục 4"],
+      "rangeMin": 1900,
+      "rangeMax": 2000,
+      "rangeCorrect": 1954,
+      "rangeTolerance": 3,
+      "timeLimit": 15 (SINGLE) hoặc 20 (MULTIPLE/TYPE_ANSWER/RANGE) hoặc 25 (REORDER),
       "points": 10,
       "explanation": "Giải thích ngắn gọn, thú vị (1-2 câu)"
     }
@@ -1183,7 +1191,8 @@ QUY TẮC BẮT BUỘC:
    - TUYỆT ĐỐI CẤM đáp án hàng ngang chứa bất kỳ từ cốt lõi nào của "mainKeyword" (VD: mainKeyword = "CÀ PHÊ" thì CẤM đáp án "CÀ PHÊ SỮA", "HẠT CÀ PHÊ"; thay vào đó dùng: "BUÔN MA THUỘT", "ROBUSTA", "PHIN", "TÂY NGUYÊN").
    - Bắt buộc cung cấp "imageQuery" bằng tiếng Anh (2-4 từ) mô tả một hình ảnh GỢI Ý GIÁN TIẾP / BỐI CẢNH / BIỂU TƯỢNG liên quan chặt chẽ tới "mainKeyword" (VD: mainKeyword = "NGUYỄN DU" -> "Vietnamese calligraphy brush ink"; mainKeyword = "QUANG HỢP" -> "sunlight green leaf forest"; mainKeyword = "ĐIỆN BIÊN PHỦ" -> "Muong Thanh valley mountains"). Tuyệt đối tránh từ khóa chung chung không liên quan và tránh ảnh có chữ lộ đáp án!
    - Với các câu hỏi Khởi động / Tăng tốc / Về đích: CHỈ điền "imageQuery" (bằng tiếng Anh, 2-4 từ cụ thể, không lộ đáp án) cho câu cần minh họa trực quan (địa danh, tác phẩm, hiện tượng, "CLUE_VIDEO"); câu hỏi chữ/toán/logic thuần túy thì để "imageQuery": "" để không chèn ảnh linh tinh.
-3. Vòng Tăng Tốc ("tangToc") và Về Đích ("veDich"): ĐA DẠNG HÓA 5 dạng câu hỏi ("SINGLE", "MULTIPLE", "REORDER", "RANGE", "TYPE_ANSWER"), đảm bảo "options" / "correctOrder" / "correctAnswers" / "rangeCorrect" khớp chuẩn xác.
+3. Vòng Khởi Động ("khoiDong"), Tăng Tốc ("tangToc") và Về Đích ("veDich"): ĐA DẠNG HÓA 5 dạng câu hỏi ("SINGLE", "MULTIPLE", "REORDER", "RANGE", "TYPE_ANSWER"), đảm bảo "options" / "correctOrder" / "correctAnswers" / "rangeCorrect" khớp chuẩn xác.
+   - ĐẶC BIỆT CHO KHỞI ĐỘNG ("khoiDong"): Giữ câu hỏi ngắn gọn, nhịp nhanh nhưng vẫn phân bổ đều các dạng (SINGLE, TYPE_ANSWER, MULTIPLE, RANGE, REORDER), tự cân đối thời gian: SINGLE = 15s, MULTIPLE/TYPE_ANSWER/RANGE = 20s, REORDER = 25s.
    - ĐẶC BIỆT CHO TĂNG TỐC ("tangToc"):
      + BẮT BUỘC có ít nhất 1 câu dạng "ĐÂY LÀ GÌ?" kiểu video gợi ý tuần tự: đặt "mediaType": "CLUE_VIDEO", "type": "TYPE_ANSWER", kèm mảng "videoClues" gồm 4-5 dữ kiện ngắn xếp từ khó/trừu tượng đến rõ dần (mỗi dữ kiện mở ra theo thời gian 30s) và "imageQuery" chính xác để làm ảnh nền mờ dần!
      + BẮT BUỘC có ít nhất 1 câu HỎI ĐOÁN QUY LUẬT (tìm số tiếp theo của dãy số, quy luật chữ cái, quy luật logic/biến đổi, đặt "type": "TYPE_ANSWER" hoặc "SINGLE" kèm giải thích quy luật rõ ràng).
@@ -1217,7 +1226,7 @@ QUY TẮC BẮT BUỘC:
 Độ khó: ${difficulty}. Mã phiên tạo đề mới: [Session #${sessionNonce}].
 
 SỐ LƯỢNG CHÍNH XÁC CHO TỪNG VÒNG:
-- Vòng 1 (khoiDong): ĐÚNG ${kdCount} câu hỏi phản xạ nhanh (10 giây/câu, 10 điểm/câu).
+- Vòng 1 (khoiDong): ĐÚNG ${kdCount} câu hỏi phản xạ nhanh, ĐA DẠNG 5 dạng (SINGLE, TYPE_ANSWER, MULTIPLE, RANGE, REORDER), 10 điểm/câu (thời gian tự cân đối: 15s SINGLE, 20s MULTIPLE/TYPE_ANSWER/RANGE, 25s REORDER).
 - Vòng 2 (cnv): 1 từ khóa chính (mainKeyword) và ĐÚNG ${cnvRowCount} hàng ngang gợi ý (rows).
 - Vòng 3 (tangToc): ĐÚNG ${ttCount} câu hỏi tư duy, sắp xếp, logic, đoán quy luật hoặc video "Đây là gì?" (30 giây/câu, 40 điểm/câu).
 - Vòng 4 (veDich): ĐÚNG ${firstBatchVd} câu hỏi chuyên sâu (xen kẽ gói 20 điểm/20 giây và 30 điểm/30 giây).
@@ -1273,7 +1282,7 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
           allowStarNested: boolean = true
         ): Question => {
           const qType =
-            (round === "TANG_TOC" || round === "VE_DICH") &&
+            (round === "KHOI_DONG" || round === "TANG_TOC" || round === "VE_DICH") &&
             (q.type === "MULTIPLE" ||
               q.type === "TYPE_ANSWER" ||
               q.type === "REORDER" ||
@@ -1366,6 +1375,8 @@ ${blacklistAns ? `- TUYỆT ĐỐI CẤM lặp lại các đáp án/chủ thể 
               ? points === 30
                 ? 30
                 : 20
+              : round === "KHOI_DONG"
+              ? getKhoiDongTimeConfig(qType).mainTime
               : defaultTime;
 
           const cleanClues = Array.isArray(q.videoClues)

@@ -235,6 +235,89 @@ export function shuffleQuestionOptions<T extends { type?: string; options?: stri
   });
 }
 
+export function getKhoiDongTimeConfig(type?: string): {
+  mainTime: number;
+  answerTime: number;
+} {
+  switch (type) {
+    case "MULTIPLE":
+      return { mainTime: 20, answerTime: 10 };
+    case "RANGE":
+      return { mainTime: 20, answerTime: 10 };
+    case "TYPE_ANSWER":
+      return { mainTime: 20, answerTime: 12 };
+    case "REORDER":
+      return { mainTime: 25, answerTime: 15 };
+    case "SINGLE":
+    default:
+      return { mainTime: 15, answerTime: 5 };
+  }
+}
+
+export function gradeQuestionAnswer(question: any, answerVal: any): boolean {
+  if (!question) return false;
+  const qType = question.type || "SINGLE";
+
+  if (qType === "MULTIPLE") {
+    const expected: string[] = (
+      Array.isArray(question.correctAnswers) && question.correctAnswers.length > 0
+        ? question.correctAnswers
+        : [question.correctAnswer]
+    )
+      .map((s: any) => String(s ?? "").normalize("NFC").trim().toLowerCase())
+      .filter(Boolean);
+    const chosen: string[] = (Array.isArray(answerVal) ? answerVal : [answerVal])
+      .map((s: any) => String(s ?? "").normalize("NFC").trim().toLowerCase())
+      .filter(Boolean);
+    return (
+      expected.length > 0 &&
+      expected.length === chosen.length &&
+      expected.every((item) => chosen.includes(item))
+    );
+  }
+
+  if (qType === "REORDER") {
+    const targetOrder: string[] = (
+      Array.isArray(question.correctOrder) && question.correctOrder.length > 0
+        ? question.correctOrder
+        : Array.isArray(question.options)
+        ? question.options
+        : []
+    ).map((s: any) => String(s ?? "").normalize("NFC").trim().toLowerCase());
+    const chosenOrder: string[] = (Array.isArray(answerVal) ? answerVal : []).map((s: any) =>
+      String(s ?? "").normalize("NFC").trim().toLowerCase()
+    );
+    return (
+      targetOrder.length > 0 &&
+      targetOrder.length === chosenOrder.length &&
+      targetOrder.every((item, idx) => item === chosenOrder[idx])
+    );
+  }
+
+  if (qType === "RANGE") {
+    const numVal = Number(answerVal);
+    if (!Number.isFinite(numVal)) return false;
+    const target = Number(question.rangeCorrect ?? question.correctAnswer);
+    if (!Number.isFinite(target)) return false;
+    const tol = Math.max(0, Number(question.rangeTolerance ?? 2));
+    return Math.abs(numVal - target) <= tol;
+  }
+
+  if (qType === "TYPE_ANSWER") {
+    return isVietnameseAnswerMatch(
+      String(answerVal ?? ""),
+      String(question.correctAnswer ?? ""),
+      question.acceptedAnswers
+    );
+  }
+
+  // SINGLE (default)
+  return (
+    String(answerVal ?? "").normalize("NFC").trim().toLowerCase() ===
+    String(question.correctAnswer ?? "").normalize("NFC").trim().toLowerCase()
+  );
+}
+
 export function playConfetti() {
   if (typeof window === "undefined") return;
   import("canvas-confetti").then((confettiModule) => {
