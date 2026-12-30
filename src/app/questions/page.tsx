@@ -126,7 +126,7 @@ export default function QuestionsPage() {
         {/* Filter & Search Bar */}
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
           {/* Round Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto no-scrollbar">
+          <div className="flex flex-wrap md:flex-nowrap items-center gap-1.5 w-full md:w-auto no-scrollbar">
             {[
               { id: "ALL", label: "Tất cả" },
               { id: "KHOI_DONG", label: "Khởi Động" },

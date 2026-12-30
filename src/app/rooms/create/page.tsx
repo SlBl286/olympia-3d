@@ -758,10 +758,10 @@ export default function CreateRoomPage() {
   return (
     <div className="min-h-screen bg-[#FDFBF7] flex flex-col antialiased">
       {/* ================= 1. CREATOR TOP BAR (STICKY TOP-0) ================= */}
-      <header className="sticky top-0 z-30 h-14 bg-[#FFFDF9] border-b-2 border-black px-4 flex items-center shadow-sm">
-        <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-[#FFFDF9] border-b-2 border-black px-3 sm:px-4 py-2 sm:py-0 h-auto sm:h-14 flex items-center shadow-sm">
+        <div className="max-w-7xl mx-auto w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
           {/* Back button & Title info */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 sm:flex-1">
             <Link
               href="/rooms"
               onClick={() => sound.playClick()}
@@ -796,7 +796,7 @@ export default function CreateRoomPage() {
           </div>
 
           {/* Action Buttons: AI generator, Settings toggle, Save options */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto justify-end sm:justify-end flex-wrap">
             <button
               type="button"
               onClick={() => {
@@ -829,8 +829,7 @@ export default function CreateRoomPage() {
                 title="Đăng nhập để lưu bộ đề vào hệ thống"
               >
                 <Lock className="w-3.5 h-3.5 text-amber-800" />
-                <span className="hidden lg:inline">Chưa đăng nhập (Đăng nhập để lưu)</span>
-                <span className="lg:hidden">Đăng nhập</span>
+                <span className="hidden sm:inline lg:hidden">Đăng nhập</span>
               </button>
             )}
 
@@ -1892,12 +1891,12 @@ export default function CreateRoomPage() {
                     </div>
 
                     {/* Image Effect Selector */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[11px] font-bold text-slate-500">Hiệu ứng mở ảnh:</span>
                       <select
                         value={activeQuestion.imageEffect || "NONE"}
                         onChange={(e) => updateActiveQuestion({ imageEffect: e.target.value as ImageEffectType })}
-                        className="px-2 py-0.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                        className="min-w-0 flex-1 px-2 py-0.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
                       >
                         <option value="NONE">Rõ nét ngay từ đầu</option>
                         <option value="BLUR">Mờ dần (Blur Reveal - rõ dần theo thời gian)</option>

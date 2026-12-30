@@ -84,7 +84,7 @@ export default function HomePage() {
                 value={pinCode}
                 onChange={(e) => setPinCode(e.target.value)}
                 placeholder="123 456"
-                className="flex-1 px-4 py-2.5 rounded-full bg-white border-2 border-black text-black font-black text-base text-center tracking-widest uppercase focus:outline-none"
+                className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-white border-2 border-black text-black font-black text-base text-center tracking-widest uppercase focus:outline-none"
               />
               <button
                 type="submit"
